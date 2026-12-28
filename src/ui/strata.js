@@ -127,6 +127,7 @@ export function strata(data, { height = 150, period = null, onPeriod = () => {},
   plot.addEventListener('dblclick', () => pick(null));
 
   root.append(plot, dates ? axis : '');
+  select(period); // names the slider values before the first drawing
   new ResizeObserver(draw).observe(plot);
   if (animate && !still()) plot.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 900, easing: 'cubic-bezier(.3,.7,.2,1)' });
   root.setPeriod = select;

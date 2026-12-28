@@ -61,7 +61,7 @@ The built-in sample, which has skip information. It was written alongside the re
 | Build a playlist | 25 ms |
 | Search | 3 ms, 23 ms the first time |
 | Longest pause of the window during all of this | 24 ms |
-| Reopen the app to a visible playlist | 0.65 s |
+| Reopen the app to a visible playlist | 0.7 s |
 | Stored size | 3.4 MB, against about 20 MB as JSON |
 
 ## What this does not show
