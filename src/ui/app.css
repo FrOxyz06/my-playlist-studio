@@ -59,6 +59,7 @@ kbd { font: inherit; font-size: 12px; font-stretch: 90%; color: var(--ink-3); }
 .button.primary { background: var(--accent); color: var(--on-accent); font-weight: 640; }
 .button.primary:hover:not(:disabled) { background: var(--accent-hover); }
 .button.quiet { background: none; padding: 0 10px; }
+.block > .button.quiet { margin-left: -10px; } /* its words line up with the list above */
 .button.quiet:hover:not(:disabled) { background: var(--hover); }
 .button.danger { color: var(--danger); }
 .icon-button { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-s); color: var(--ink-2); transition: background var(--quick), color var(--quick); }

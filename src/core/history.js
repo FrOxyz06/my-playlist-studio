@@ -24,8 +24,8 @@ function flagsOf(row) {
 // Spotify started in 2006. One play dated 1970 or 2090 would stretch every timeline and make real listening look old.
 const EARLIEST = Date.UTC(2006, 0, 1), possible = (date) => date >= EARLIEST && date <= Date.now() + 86400000;
 /** Names as plain, bounded text. Real titles are far shorter; endless ones only slow matching down. */
-// eslint-disable-next-line no-control-regex
-const name = (value) => value.slice(0, 2000).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 500);
+const odd = /[\u0000-\u001f]|^\s|\s$/;
+const name = (value) => (value.length <= 500 && !odd.test(value)) ? value : value.slice(0, 2000).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 500);
 
 /** Read one exported file, in either Spotify format. Podcasts, videos and malformed rows are ignored. */
 export function parseRows(rows) {

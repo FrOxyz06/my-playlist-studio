@@ -4,7 +4,6 @@ const MAX_TRACKS = 5000, MAX_BYTES = 5 * 1024 * 1024;
 const size = (text) => new TextEncoder().encode(text).length;
 
 function clean(value, label, max = 500) {
-  // eslint-disable-next-line no-control-regex
   if (typeof value !== 'string' || !value.trim() || value.length > max || /[\u0000-\u001f]/.test(value)) throw new Error('This file has an invalid ' + label + '.');
   return value.trim();
 }
@@ -17,7 +16,6 @@ function cleanTrack(t) {
 }
 
 // Exporting must not fail because one song has an odd name, so names are tidied here. Opening a file stays strict.
-// eslint-disable-next-line no-control-regex
 const neat = (t) => ({ ...t, title: String(t.title ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 500), artist: String(t.artist ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 500) });
 /** Links in someone else's file can point at any track, so they are checked with Spotify before use. */
 const received = (t) => ({ ...t, key: songKey(t.artist, t.title), ...(t.uri ? { unchecked: true } : {}) });
