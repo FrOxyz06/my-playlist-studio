@@ -6,9 +6,10 @@
   "description": "Playlists from your own Spotify listening history, made on your computer",
   "scripts": {
     "start": "node server/server.js",
-    "test": "node --test \"test/*.test.js\"",
-    "bench": "node bench/run.js",
     "desktop": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "test:app": "node test/app/start.js",
+    "bench": "node bench/run.js",
     "dist:win": "electron-builder --win nsis --x64 --publish never"
   },
   "engines": {
@@ -62,5 +63,9 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/FrOxyz06/my-playlist-studio.git"
+  },
+  "overrides": {
+    "semver@7": "^7.8.6",
+    "tar@7": "^8.2.3"
   }
 }

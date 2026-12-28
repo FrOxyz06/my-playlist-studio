@@ -229,7 +229,7 @@ export function describe(engine, s) {
 }
 
 const listNames = (names) => (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]);
-const newReason = (track) => (track.because?.length ? 'Listeners of ' + listNames(track.because.slice(0, 2)) + ' play this' : 'New to you');
+const newReason = (track) => (track.because?.length ? 'Goes with ' + listNames(track.because.slice(0, 2)) : 'New to you');
 const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : n + ' times');
 const monthOf = (time, now) =>
   new Date(time).toLocaleDateString('en', new Date(time).getFullYear() === new Date(now).getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' });

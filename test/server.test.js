@@ -7,11 +7,11 @@ import { after, before, test } from 'node:test';
 import { createServer } from '../server/server.js';
 import { createSources } from '../server/sources.js';
 
-let dir, server, callbacks = [], upstream;
+let cleared = 0, dir, server, callbacks = [], upstream;
 const HOST = '127.0.0.1:8791', ORIGIN = 'http://' + HOST, KEY = 'a'.repeat(32);
 before(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-server-'));
-  const sources = { similar: async () => ({ reached: true, lists: [] }), genres: async () => ['jazz'], spotifyUri: async () => null, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
+  const sources = { similar: async () => ({ reached: true, lists: [] }), genres: async () => ['jazz'], spotifyUri: async () => null, clearCache: async () => { cleared++; }, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
   server = createServer({ dataDir: dir, sources, onCallback: (q) => callbacks.push(q), fetch: (...a) => upstream(...a) });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
 });
@@ -38,6 +38,11 @@ test('other hosts, other sites and other methods are refused', async () => {
   assert.equal((await call('/', { method: 'DELETE' })).status, 405);
   assert.equal((await call('/api/similar?artist=A')).status, 400);
   assert.equal((await call('/api/similar?artist=A&title=B', { headers: { 'Sec-Fetch-Site': 'same-origin' } })).status, 200);
+});
+test('saved lookups can be deleted, but only by this app', async () => {
+  assert.equal((await call('/api/lookups', { method: 'DELETE', headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' } })).status, 403);
+  assert.equal((await call('/api/lookups', { method: 'DELETE', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } })).status, 200);
+  assert.equal(cleared, 1);
 });
 test('failures do not reveal internals', async () => { const r = await call('/api/artwork?artist=Boom&title=B'); assert.equal(r.status, 502); assert.ok(!/secret|C:/.test(r.text)); });
 test('the sign-in return is passed on once and shows nothing sensitive', async () => { const r = await call('/callback?code=abc&state=def', { headers: { 'Sec-Fetch-Site': 'cross-site' } }); assert.equal(r.status, 200); assert.ok(!/abc/.test(r.text)); assert.deepEqual(callbacks, ['?code=abc&state=def']); });

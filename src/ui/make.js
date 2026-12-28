@@ -20,7 +20,7 @@ export function renderMake(main, playlist = null, { animate = false } = {}) {
   history.length = 0;
   const own = playlist || (state.draft ??= { id: 'draft', name: '', recipe: newRecipe(), tracks: [], sent: {} });
   page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), notes: h('div', {}), root: null, run: 0 };
-  page.root = h('div', { class: 'page' }, playlist ? null : [timeline(animate), recipeBar()], page.head, page.notes, page.list);
+  page.root = h('div', { class: 'page' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), playlist ? null : [timeline(animate), recipeBar()], page.head, page.notes, page.list);
   wireList(page.list);
   main.replaceChildren(page.root);
   if (!playlist && !own.tracks.length) recompose(); else drawPlaylist();
@@ -197,7 +197,7 @@ function art(track) {
   const box = h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(track) } }, [...track.artist.replace(/^the /i, '')][0]?.toUpperCase());
   if (online.on()) {
     const image = new Image(40, 40);
-    image.loading = 'lazy'; image.decoding = 'async'; image.alt = '';
+    image.decoding = 'async'; image.alt = ''; // the observer below decides when to load, so no lazy flag: it would never fire off-page
     image.onload = () => box.append(image);
     observer.observe(box);
     box.load = () => { image.src = '/api/artwork?' + new URLSearchParams({ artist: track.artist, title: track.title }); };
@@ -278,14 +278,16 @@ function rowMenu(i, anchor) {
     { label: 'More like this', glyph: 'plus', run: () => say(1, 'Noted. Future playlists will lean this way.') },
     { label: 'Less like this', glyph: 'less', run: () => say(-1, 'Noted. This will come up less.') },
     '-',
+    { label: 'Move up', hint: 'Alt Up', disabled: !i, run: () => move(i, i - 1) },
+    { label: 'Move down', hint: 'Alt Down', disabled: i === current().tracks.length - 1, run: () => move(i, i + 1) },
     { label: 'Remove', glyph: 'close', hint: 'Del', run: () => removeTrack(i) },
     { label: 'Never suggest this song', run: () => never('songs', track.key, '“' + track.title + '”') },
     { label: 'Never suggest ' + track.artist, run: () => never('artists', artistKey(track.artist), track.artist) },
   ], { align: 'end', label: track.title });
 }
 async function keepIt() {
+  clearTimeout(saving);
   const saved = await keep(current());
-  state.draft = null;
   page.open(saved.id);
   toast('Kept in your playlists.');
 }

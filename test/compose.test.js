@@ -108,7 +108,7 @@ test('discovery offers only unheard songs and rewards agreement between lists', 
   const pool = mergeCandidates(engine, [{ anchor: a, tracks: [{ title: known.title, artist: known.artist }, ...list('Solo', 'Both')] }, { anchor: b, tracks: [{ title: 'Both', artist: 'New Artist 1' }] }]);
   assert.ok(!pool.some((t) => t.key === known.key), 'a song already played is not a discovery');
   assert.equal(pool[0].title, 'Both');
-  assert.deepEqual(pool[0].because, [a.title, b.title]);
+  assert.deepEqual(pool[0].because, [b.title, a.title], 'the stronger link is named first');
   const result = compose(engine, { newness: 0.5, length: 4 }, pool);
   assert.equal(result.tracks.filter((t) => t.isNew).length, 2);
   const none = compose(engine, { newness: 1, length: 5 }, []);

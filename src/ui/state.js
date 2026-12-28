@@ -72,6 +72,7 @@ export async function keep(playlist) {
   const saved = { ...playlist, id: crypto.randomUUID(), created: Date.now() };
   await persist(saved);
   if (state.summary.sample) state.playlists = [saved, ...state.playlists];
+  if (playlist.id === 'draft') { state.draft = null; await ask('deletePlaylist', { id: 'draft' }); }
   await loadPlaylists();
   return state.playlists.find((p) => p.id === saved.id);
 }

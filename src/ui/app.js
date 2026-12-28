@@ -97,10 +97,12 @@ async function importFiles(files) {
   try {
     const result = await ask('import', { files }, (p) => { label.textContent = p.stage === 'learning' ? 'Learning what you finish, skip and return to' : 'Reading ' + p.name; if (p.plays) count.textContent = number(p.plays) + ' plays so far'; });
     importing = false; s.close();
-    if (!result.ready || (!result.added && !result.duplicates)) { problemSheet('No listening history found', result.notes); if (state.summary.sample) setSummary(result); return; }
+    if (!result.ready || (!result.added && !result.duplicates)) { if (state.summary.sample) { setSummary(result); state.draft = null; state.playlists = []; go('make'); } problemSheet('No listening history found', result.notes); return; }
     const first = !state.summary.ready || state.summary.sample;
     setSummary(result);
     if (first) { state.draft = null; await loadPlaylists(); }
+    // More history means a better playlist, unless someone has already arranged this one by hand.
+    if (result.added && state.draft && !state.draft.tracks.some((t) => t.locked)) state.draft.tracks = [];
     go('make');
     toast(result.added ? `Added ${plural(result.added, 'play')}, back to ${day(result.first)}.` + (result.duplicates ? ` ${number(result.duplicates)} were already here.` : '') : 'You already had all of these plays.');
     if (result.notes.length) problemSheet('Some files were skipped', result.notes);

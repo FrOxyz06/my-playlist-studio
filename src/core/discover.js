@@ -53,20 +53,21 @@ export function mergeCandidates(engine, lists, { adventure = 0.5 } = {}) {
       if (!t?.title || !t?.artist) return;
       const key = songKey(t.artist, t.title), s = index.get(key);
       if (seeds.has(key) || (s !== undefined && profile.loved[s])) return; // already played: not a discovery
-      const entry = pool.get(key) || { ...t, key, score: 0, because: [], via: anchor.key };
-      entry.score += anchor.weight / (20 + rank);
+      const entry = pool.get(key) || { ...t, key, score: 0, links: new Map(), via: anchor.key }, gain = anchor.weight / (20 + rank);
+      entry.score += gain;
       const name = anchor.title || anchor.artist;
-      if (!entry.because.includes(name)) entry.because.push(name);
+      entry.links.set(name, (entry.links.get(name) || 0) + gain);
       for (const field of ['uri', 'art', 'durationMs', 'album', 'mbid']) entry[field] ??= t[field];
       pool.set(key, entry);
     });
   }
   let top = 0;
   for (const t of pool.values()) top = Math.max(top, t.score);
-  return [...pool.values()].map((t) => {
+  return [...pool.values()].map(({ links, ...t }) => {
+    const because = [...links].sort((a, b) => b[1] - a[1]).map(([name]) => name); // strongest link first
     const a = profile.artistIndex.get(artistKey(t.artist)), known = a !== undefined && profile.artists[a].loved > 0;
     // "How adventurous" moves weight between new songs by known artists and artists never played.
     const reach = known ? 1.25 - 0.9 * adventure : 0.75 + 0.5 * adventure;
-    return { ...t, knownArtist: known, score: (t.score / top) * reach * (1 + 0.25 * (t.because.length - 1)) };
+    return { ...t, because, knownArtist: known, score: (t.score / top) * reach * (1 + 0.25 * (because.length - 1)) };
   }).sort((x, y) => y.score - x.score);
 }

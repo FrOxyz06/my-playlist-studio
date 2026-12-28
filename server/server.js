@@ -50,6 +50,11 @@ export function createServer({ dataDir = path.join(root, '.data'), sources, onCa
         for await (const chunk of req) { body += chunk; if (body.length > 1024) return reply(413, { error: 'That is too long to be a key.' }); }
         try { fs.mkdirSync(dataDir, { recursive: true }); await saveKey(keyFile, JSON.parse(body).key, request); return reply(200, { configured: true }); } catch (error) { return reply(400, { error: error instanceof SyntaxError ? 'Invalid request.' : error.message }); }
       }
+      if (route === '/api/lookups' && req.method === 'DELETE') {
+        if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');
+        await sources.clearCache();
+        return reply(200, {});
+      }
       if (req.method !== 'GET') return send(405);
 
       if (route.startsWith('/api/')) {

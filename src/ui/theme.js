@@ -7,7 +7,8 @@
     const root = document.documentElement;
     root.classList.add('switching'); // colours change at once, not one transition at a time
     root.dataset.theme = dark ? 'dark' : 'light';
-    setTimeout(() => root.classList.remove('switching'), 50);
+    void root.offsetWidth; // settle the new colours before transitions are allowed again
+    root.classList.remove('switching');
     globalThis.desktop?.setAppearance(dark ? 'dark' : 'light').catch(() => {});
     dispatchEvent(new Event('themechange'));
   };

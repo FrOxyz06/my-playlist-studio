@@ -13,7 +13,9 @@ import { readHistoryZip } from '../core/zip.js';
 import * as store from './store.js';
 
 let library = emptyLibrary(), engine = null, sample = false, genres = {}, autoGenres = {};
-let taste = { songs: {}, artists: {}, shown: {}, never: { songs: [], artists: [] }, muted: { songs: [], artists: [] } };
+const blankTaste = () => ({ songs: {}, artists: {}, shown: {}, never: { songs: [], artists: [] }, muted: { songs: [], artists: [] } });
+let taste = blankTaste();
+let epoch = 0; // rises whenever the library is replaced, so late background answers can tell they are out of date
 let pools = new Map();
 const sets = (group) => ({ songs: new Set(group.songs), artists: new Set(group.artists) });
 
@@ -57,6 +59,7 @@ async function discover(recipe, report) {
   const starts = anchors(engine, recipe).filter((a) => a.title), id = starts.map((a) => a.key).join() + '|' + recipe.adventure;
   if (pools.has(id)) return pools.get(id);
   let done = 0, reached = false;
+  const mine = epoch;
   const lists = [], queue = [...starts];
   await Promise.all(Array.from({ length: 3 }, async () => {
     for (let anchor; (anchor = queue.shift()); ) {
@@ -69,7 +72,7 @@ async function discover(recipe, report) {
     }
   }));
   const result = { pool: mergeCandidates(engine, lists, { adventure: recipe.adventure ?? 0.5 }), reached };
-  if (reached) { if (pools.size > 20) pools.delete(pools.keys().next().value); pools.set(id, result); }
+  if (reached && mine === epoch) { if (pools.size > 20) pools.delete(pools.keys().next().value); pools.set(id, result); }
   return result;
 }
 
@@ -107,7 +110,7 @@ const actions = {
     return { ...summary(), migrated };
   },
   async import({ files }, report) {
-    if (sample) { library = emptyLibrary(); sample = false; genres = (await store.get('kv', 'genres')) || {}; }
+    if (sample) { library = emptyLibrary(); sample = false; epoch++; genres = (await store.get('kv', 'genres')) || {}; taste = { ...blankTaste(), ...(await store.get('kv', 'taste')) }; }
     const notes = []; let plays = [], read = 0;
     for (const file of files) {
       report({ stage: 'reading', name: file.name });
@@ -123,10 +126,10 @@ const actions = {
     learn();
     return { ...summary(), added: result.added, duplicates: result.duplicates, notes, read };
   },
-  sample() { ({ library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 })); sample = true; autoGenres = {}; pools.clear(); learn(); return summary(); },
+  sample() { ({ library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 })); sample = true; epoch++; taste = blankTaste(); autoGenres = {}; pools.clear(); learn(); return summary(); },
   async clear() {
-    library = emptyLibrary(); genres = {}; autoGenres = {}; sample = false; pools.clear();
-    taste = { songs: {}, artists: {}, shown: {}, never: { songs: [], artists: [] }, muted: { songs: [], artists: [] } };
+    epoch++;
+    library = emptyLibrary(); genres = {}; autoGenres = {}; sample = false; pools.clear(); taste = blankTaste();
     await Promise.all(['kv', 'playlists', 'matches'].map(store.clear));
     await store.deleteLegacy();
     learn();
@@ -183,10 +186,11 @@ const actions = {
   async findGenres({ amount = 60 }, report) {
     if (!engine || sample) return summary();
     const wanted = engine.profile.artists.map((a, i) => ({ ...a, i })).filter((a) => a.loved && !engine.genres[a.key] && !(a.key in autoGenres)).sort((a, b) => b.loved - a.loved).slice(0, amount);
+    const mine = epoch;
     let found = 0, failures = 0;
     for (const [n, artist] of wanted.entries()) {
       const s = library.tracks.findIndex((_, x) => engine.profile.artistOf[x] === artist.i && engine.profile.loved[x]);
-      try { const { genres: list } = await api('genres', library.tracks[s]); autoGenres[artist.key] = list || []; if (list) found++; failures = 0; } catch { if (++failures >= 3) break; }
+      try { const { genres: list } = await api('genres', library.tracks[s]); if (mine !== epoch) return summary(); autoGenres[artist.key] = list || []; if (list) found++; failures = 0; } catch { if (++failures >= 3) break; }
       report({ done: n + 1, total: wanted.length });
       if (n % 10 === 9) await store.put('kv', 'autoGenres', autoGenres);
     }
