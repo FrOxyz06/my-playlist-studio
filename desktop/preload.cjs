@@ -1,5 +1,13 @@
 'use strict';
-const {contextBridge,ipcRenderer}=require('electron');
-contextBridge.exposeInMainWorld('studioUpdateDialog',Object.freeze({onPrompt:callback=>{const listener=(_event,data)=>callback(data);ipcRenderer.on('updates:prompt',listener);return ()=>ipcRenderer.removeListener('updates:prompt',listener);},respond:(id,response)=>ipcRenderer.invoke('updates:respond',id,response)}));
-contextBridge.exposeInMainWorld('studioYouTube',Object.freeze({call:(action,value)=>ipcRenderer.invoke('youtube:action',action,value)}));
-contextBridge.exposeInMainWorld('studioDesktop',Object.freeze({getUpdateStatus:()=>ipcRenderer.invoke('updates:status'),loadAccounts:()=>ipcRenderer.invoke('accounts:load'),saveAccounts:list=>ipcRenderer.invoke('accounts:save',list),checkForUpdates:()=>ipcRenderer.invoke('updates:check'),setAppearance:appearance=>ipcRenderer.invoke('chrome:appearance',appearance),loadSession:()=>ipcRenderer.invoke('session:load'),saveSession:data=>ipcRenderer.invoke('session:save',data),clearSession:()=>ipcRenderer.invoke('session:clear')}));
+const { contextBridge, ipcRenderer } = require('electron');
+
+const call = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
+const listen = (channel) => (callback) => { const run = (_event, value) => callback(value); ipcRenderer.on(channel, run); return () => ipcRenderer.removeListener(channel, run); };
+
+contextBridge.exposeInMainWorld('desktop', Object.freeze({
+  loadSession: call('session:load'), saveSession: call('session:save'), clearSession: call('session:clear'),
+  loadAccounts: call('accounts:load'), saveAccounts: call('accounts:save'),
+  setAppearance: call('chrome:appearance'), openExternal: call('open'),
+  youtube: call('youtube'), onYouTubeProgress: listen('youtube:progress'),
+  updateStatus: call('updates:status'), checkForUpdates: call('updates:check'), onUpdatePrompt: listen('updates:prompt'), respondToUpdate: call('updates:respond'),
+}));
