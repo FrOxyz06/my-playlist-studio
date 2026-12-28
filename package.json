@@ -1,11 +1,13 @@
 {
   "name": "my-playlist-studio",
-  "version": "1.0.21",
+  "version": "2.0.0",
   "private": true,
-  "description": "Local Spotify listening-history playlist builder",
+  "type": "module",
+  "description": "Playlists from your own Spotify listening history, made on your computer",
   "scripts": {
-    "start": "node studio-server.cjs",
-    "test": "node --test test/*.test.cjs",
+    "start": "node server/server.js",
+    "test": "node --test \"test/*.test.js\"",
+    "bench": "node bench/run.js",
     "desktop": "electron .",
     "dist:win": "electron-builder --win nsis --x64 --publish never"
   },
@@ -22,14 +24,10 @@
     },
     "files": [
       "desktop/**",
-      "My Playlist Studio.html",
-      "playlist-*.js",
-      "playlist-studio.css",
-      "spotify-*.js",
-      "studio-polish.js",
-      "studio-server.cjs",
-      "package.json",
-      "lastfm-settings.cjs"
+      "server/**",
+      "src/**",
+      "assets/**",
+      "package.json"
     ],
     "win": {
       "target": "nsis",

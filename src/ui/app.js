@@ -1,0 +1,221 @@
+import { decodePlaylist } from '../core/share.js';
+import { button, day, h, icon, iconButton, number, pickFile, plural, sheet, toast, link } from './kit.js';
+import { ask, bus, changed, colorOf, desktop, loadPlaylists, newRecipe, online, persist, setSummary, spotify, state } from './state.js';
+import { addTrack, hasEditor, onNavigate, onOpen, redraw, renderMake, startWith, undo } from './make.js';
+import { renderListening } from './listening.js';
+import { renderSettings } from './settings.js';
+import { stripes, strata } from './strata.js';
+import { sendToSpotify } from './send.js';
+
+const main = document.getElementById('main'), sidebar = document.getElementById('sidebar'), titlebar = document.getElementById('titlebar');
+if (desktop) document.documentElement.classList.add('desktop');
+
+/* Navigation */
+export function go(view = 'make', id = null) {
+  if (typeof view !== 'string') view = 'make';
+  state.view = view; state.openId = id;
+  main.scrollTop = 0;
+  if (view === 'settings') renderSettings(main, { importFiles, go });
+  else if (!state.summary.ready && !id) renderWelcome();
+  else if (view === 'listening') renderListening(main, () => go('make'));
+  else {
+    const playlist = id ? state.playlists.find((p) => p.id === id) : null;
+    renderMake(main, playlist);
+    onNavigate(() => go('make')); onOpen((next) => go('playlist', next));
+  }
+  drawSidebar();
+}
+
+function drawSidebar() {
+  const item = (view, label, glyph) => h('button', { type: 'button', class: 'nav', title: label, 'aria-current': state.view === view ? 'page' : null, onClick: () => go(view) }, icon(glyph), h('span', {}, label));
+  const focused = sidebar.contains(document.activeElement) ? document.activeElement.title : null, scroll = sidebar.querySelector('.shelf')?.scrollTop || 0;
+  sidebar.replaceChildren(item('make', 'Make a playlist', 'make'), item('listening', 'Your listening', 'listening'),
+    h('h2', {}, 'Kept playlists'),
+    state.playlists.length ? h('ul', { class: 'shelf' }, state.playlists.map((p) => h('li', {}, h('button', { type: 'button', class: 'shelf-item', title: p.name, 'aria-current': state.openId === p.id ? 'page' : null, onClick: () => go('playlist', p.id) }, stripes(p.tracks, colorOf), h('span', {}, h('b', {}, p.name), h('small', { class: 'figures' }, plural(p.tracks.length, 'song')))))))
+      : h('div', { class: 'shelf' }, h('p', { class: 'hint shelf-empty' }, 'Playlists you keep appear here.')),
+    h('button', { type: 'button', class: 'nav', title: 'Open a shared playlist', onClick: async () => openFiles(await pickFile('.json')) }, icon('file'), h('span', {}, 'Open a shared playlist')),
+    item('settings', 'Settings', 'settings'));
+  sidebar.querySelector('.shelf').scrollTop = scroll;
+  if (focused) sidebar.querySelector(`[title="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+}
+function drawTitlebar() {
+  const p = spotify.profile(), picture = p?.images?.at(-1)?.url;
+  titlebar.replaceChildren(h('div', { class: 'wordmark' }, h('img', { src: '/assets/icon.svg', alt: '' }), h('span', {}, 'Playlist Studio')),
+    h('button', { type: 'button', class: 'find', onClick: () => openSearch(), 'aria-keyshortcuts': 'Control+K' }, icon('search', 16), h('span', {}, 'Search songs, artists and commands'), h('kbd', {}, 'Ctrl K')),
+    h('div', { class: 'titlebar-end' }, h('button', { type: 'button', class: 'account', title: p ? 'Spotify: ' + p.display_name : 'Accounts', onClick: () => go('settings') }, picture ? h('img', { class: 'avatar', src: picture, alt: '' }) : icon('artist'), h('span', {}, p ? p.display_name : spotify.connected() ? 'Spotify' : 'Not connected'))));
+}
+
+/* First run */
+function renderWelcome() {
+  const pick = async () => importFiles(await pickFile('.json,.zip', { multiple: true }));
+  main.replaceChildren(h('div', { class: 'welcome' },
+    demoStrata(),
+    h('div', {}, h('h1', {}, 'Playlists from the music you have really lived with'), h('p', { class: 'lead' }, 'Bring your Spotify listening history. Playlist Studio learns what you finish, skip and return to, then builds playlists you can question and change. All of it stays on this computer.')),
+    h('div', { class: 'drop', id: 'drop' }, button('Choose your history file', pick, { kind: 'primary', glyph: 'upload' }), h('p', { class: 'hint' }, 'or drop it anywhere in this window. A ZIP from Spotify, or the StreamingHistory JSON files inside it.')),
+    h('div', { class: 'columns' },
+      h('div', { class: 'stack' }, h('h2', {}, 'No file yet?'), h('ol', { class: 'steps' }, h('li', {}, 'Open ', link('Spotify’s privacy page', 'https://www.spotify.com/account/privacy/'), ' and sign in.'), h('li', {}, 'Request “Extended streaming history” for everything you have ever played, or “Account data” for the past year.'), h('li', {}, 'Spotify emails you a download link. Account data usually takes a few days, extended history up to 30.'))),
+      h('div', { class: 'stack' }, h('h2', {}, 'Look around first'), h('p', { class: 'hint' }, 'Explore with a made-up listener. Your own import replaces it.'), h('div', {}, button('Try the sample', async () => { setSummary(await ask('sample')); state.draft = null; state.playlists = []; go('make'); }))))));
+}
+/** A quiet, fictional picture of what the app will draw from real data. */
+function demoStrata() {
+  const weeks = 60, wave = (c, w, a) => Array.from({ length: weeks }, (_, i) => a * Math.exp(-(((i - c) / w) ** 2)) + a * 0.05), keys = Array.from({ length: 7 }, (_, i) => 'demo' + i);
+  const chart = strata({ start: 0, size: 7 * 86400000, weeks: Array.from({ length: weeks }, (_, i) => i), rest: Array(weeks).fill(1.6), layers: keys.map((key, i) => ({ artist: 'x'.repeat(99), key, values: wave(4 + i * 8.6, 7 + (i % 3) * 3, 5 + ((i * 5) % 4)) })) }, { height: 150, dates: false, others: false, colorOf: (key) => `var(--c${+key.slice(4) + 1})`, animate: true });
+  chart.setAttribute('aria-hidden', 'true'); chart.inert = true;
+  return chart;
+}
+
+/* Files: history, a shared playlist or a taste card, told apart by what is inside. */
+async function openFiles(files) {
+  if (!files.length) return;
+  if (files.length === 1 && /\.json$/i.test(files[0].name) && files[0].size < 6e6) {
+    const text = await files[0].text();
+    let format;
+    try { format = JSON.parse(text)?.format; } catch { /* handled as history below */ }
+    try {
+      if (format === 'playlist-studio-taste') return await blend(text);
+      if (format === 'playlist-studio') {
+        const { name, tracks } = decodePlaylist(text), playlist = { id: crypto.randomUUID(), created: Date.now(), name, named: true, shared: true, recipe: newRecipe({ seeds: tracks.slice(0, 3).map((t) => ({ type: 'song', key: t.key, title: t.title, artist: t.artist })) }), tracks: tracks.map((t) => ({ ...t, reason: { kind: 'shared', text: 'From a shared playlist' } })), sent: {} };
+        await persist(playlist); await loadPlaylists(); go('playlist', playlist.id);
+        return toast('Opened “' + name + '”.');
+      }
+    } catch (error) { return toast(error.message); }
+  }
+  return importFiles(files);
+}
+async function blend(text) {
+  if (!state.summary.ready) return toast('Import your own history first, then blend it with a friend.');
+  const friend = await ask('readTaste', { text });
+  startWith({ friend }, () => go('make'));
+}
+export const importTaste = async () => openFiles(await pickFile('.json'));
+
+let importing = false;
+async function importFiles(files) {
+  if (!files.length || importing) return;
+  importing = true; state.busy++;
+  const label = h('p', {}, 'Reading your files'), count = h('p', { class: 'hint figures' }, ' '), s = sheet('Importing', h('div', { class: 'stack', role: 'status' }, label, h('progress', { 'aria-label': 'Importing' }), count), { busy: () => importing });
+  try {
+    const result = await ask('import', { files }, (p) => { label.textContent = p.stage === 'learning' ? 'Learning what you finish, skip and return to' : 'Reading ' + p.name; if (p.plays) count.textContent = number(p.plays) + ' plays so far'; });
+    importing = false; s.close();
+    if (!result.ready || (!result.added && !result.duplicates)) { problemSheet('No listening history found', result.notes); if (state.summary.sample) setSummary(result); return; }
+    const first = !state.summary.ready || state.summary.sample;
+    setSummary(result);
+    if (first) { state.draft = null; await loadPlaylists(); }
+    go('make');
+    toast(result.added ? `Added ${plural(result.added, 'play')}, back to ${day(result.first)}.` + (result.duplicates ? ` ${number(result.duplicates)} were already here.` : '') : 'You already had all of these plays.');
+    if (result.notes.length) problemSheet('Some files were skipped', result.notes);
+    if (first && !online.asked()) askOnline(); else enrich();
+  } catch (error) { importing = false; s.close(); problemSheet('The import did not finish', [error.message]); } finally { importing = false; state.busy--; }
+}
+const problemSheet = (title, notes) => sheet(title, [h('ul', { class: 'list' }, notes.map((n) => h('li', {}, h('span', { class: 'wrap' }, n)))), h('p', { class: 'hint' }, 'Playlist Studio reads files named StreamingHistory or Streaming_History, or the ZIP that Spotify sends.')]);
+function askOnline() {
+  const s = sheet('Look things up online?', [h('p', {}, 'Playlist Studio works fully offline. With lookups on, it can also find music you have never played, show cover art and learn genres.'),
+    h('p', {}, 'It sends song and artist names to ListenBrainz, MusicBrainz and the Cover Art Archive, which are free and need no account. Your plays and dates stay on this computer.'),
+    h('div', { class: 'sheet-actions' }, button('Stay offline', () => { online.set(false); s.close(); }), button('Turn on lookups', () => { online.set(true); s.close(); }, { kind: 'primary' }))]);
+}
+/** Genres arrive quietly in the background; nothing waits for them. */
+let enriching = false;
+async function enrich() {
+  if (!online.on() || enriching || !state.summary.ready) return;
+  enriching = true;
+  try { state.summary = { ...state.summary, ...(await ask('findGenres', { amount: 80 })) }; } catch { /* tried again next start */ } finally { enriching = false; }
+}
+
+/* Search and commands */
+export function openSearch({ title = 'Search', songsOnly = false, pick = null } = {}) {
+  document.querySelector('.palette')?.close();
+  const input = h('input', { type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'palette-list', 'aria-label': title, placeholder: songsOnly ? 'Find a song you have played' : 'Search songs, artists and commands', autocomplete: 'off', spellcheck: false });
+  const list = h('div', { class: 'palette-list', id: 'palette-list', role: 'listbox', 'aria-label': 'Results' }), dialog = h('dialog', { class: 'palette', 'aria-label': title }, input, list);
+  const commands = [
+    { title: 'Make a new playlist', glyph: 'make', run: () => startWith({}, () => go('make')) },
+    { title: 'Your listening', glyph: 'listening', run: () => go('listening') },
+    { title: 'Import history', glyph: 'upload', run: async () => importFiles(await pickFile('.json,.zip', { multiple: true })) },
+    { title: 'Open a shared playlist', glyph: 'file', run: async () => openFiles(await pickFile('.json')) },
+    { title: 'Blend with a friend', glyph: 'friend', run: importTaste },
+    { title: 'Switch between light and dark', glyph: 'settings', run: () => globalThis.theme.set(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') },
+    { title: 'Keyboard shortcuts', glyph: 'settings', run: shortcuts },
+    { title: 'Settings', glyph: 'settings', run: () => go('settings') },
+  ];
+  let items = [], active = 0, run = 0;
+  const mark = (n) => { active = n; [...list.querySelectorAll('.result')].forEach((node, i) => { node.setAttribute('aria-selected', String(i === n)); if (i === n) { node.scrollIntoView({ block: 'nearest' }); input.setAttribute('aria-activedescendant', node.id); } }); };
+  const choose = (item) => { dialog.close(); item.run(); };
+  async function show() {
+    const mine = ++run, query = input.value.trim(), words = query.toLowerCase().split(/\s+/), found = query && state.summary.ready ? await ask('search', { query }) : { songs: [], artists: [], genres: [] };
+    if (mine !== run) return;
+    const groups = songsOnly ? [['', found.songs.map((t) => ({ title: t.title, detail: t.artist, glyph: 'song', run: () => pick(t) }))]] : [
+      ['Build around', [...found.artists.map((a) => ({ title: a.name, detail: 'Artist', plays: a.plays, glyph: 'artist', run: () => startWith({ seeds: [{ type: 'artist', key: a.key, name: a.name }] }, () => go('make')) })), ...found.songs.slice(0, 6).map((t) => ({ title: t.title, detail: t.artist, plays: t.plays, glyph: 'song', run: () => startWith({ seeds: [{ type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.uri }] }, () => go('make')) })), ...found.genres.map((g) => ({ title: g, detail: 'Genre', glyph: 'tag', run: () => startWith({ seeds: [{ type: 'genre', name: g }] }, () => go('make')) }))]],
+      ['Kept playlists', state.playlists.filter((p) => query && words.every((w) => p.name.toLowerCase().includes(w))).slice(0, 5).map((p) => ({ title: p.name, detail: plural(p.tracks.length, 'song'), glyph: 'keep', run: () => go('playlist', p.id) }))],
+      ['Commands', commands.filter((c) => !query || words.every((w) => c.title.toLowerCase().includes(w)))],
+    ];
+    items = groups.flatMap(([, g]) => g);
+    let n = 0;
+    list.replaceChildren(...groups.filter(([, g]) => g.length).flatMap(([name, g]) => [name && h('h3', { role: 'presentation' }, name), ...g.map((item) => h('div', { class: 'result', role: 'option', id: 'palette-' + n++, onClick: () => choose(item) }, icon(item.glyph), h('span', {}, h('b', {}, item.title), item.detail && h('small', {}, item.detail)), item.plays ? h('em', { class: 'figures' }, plural(item.plays, 'play')) : h('span', {})))]).filter(Boolean));
+    if (!items.length && query) list.replaceChildren(h('p', { class: 'result hint' }, 'Nothing matches “' + query + '”.'));
+    mark(0);
+  }
+  input.addEventListener('input', show);
+  dialog.addEventListener('keydown', (e) => { const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (step && items.length) { e.preventDefault(); mark((active + step + items.length) % items.length); } if (e.key === 'Enter' && items[active]) { e.preventDefault(); choose(items[active]); } });
+  dialog.addEventListener('mousedown', (e) => { if (e.target === dialog) dialog.close(); });
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog); dialog.showModal(); show();
+}
+
+const KEYS = [['Ctrl K', 'Search and commands'], ['Ctrl 1, Ctrl 2', 'Make a playlist, your listening'], ['Ctrl ,', 'Settings'], ['Ctrl Z', 'Undo the last change to a playlist'], ['Up, Down', 'Move through songs'], ['L', 'Lock a song in place'], ['S', 'Swap a song'], ['Delete', 'Remove a song'], ['Alt Up, Alt Down', 'Move a song'], ['Enter', 'Open a song’s menu']];
+function shortcuts() { sheet('Keyboard shortcuts', h('ul', { class: 'list' }, KEYS.map(([key, what]) => h('li', {}, h('span', {}, what), h('kbd', {}, key))))); }
+bus.addEventListener('shortcuts', shortcuts);
+
+addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const typing = e.target.closest?.('input:not([type=radio], [type=checkbox], [type=range]), textarea, select'), modal = document.querySelector('dialog[open]'), key = e.key.toLowerCase();
+  if (key === 'k') { e.preventDefault(); if (!modal || modal.classList.contains('palette')) openSearch(); } else if (modal) return;
+  else if (key === 'z' && !typing) { if (hasEditor() && undo()) { e.preventDefault(); toast('Undone.'); } }
+  else if (key === '1' || key === '2' || key === ',') { e.preventDefault(); go({ 1: 'make', 2: 'listening', ',': 'settings' }[key]); }
+});
+
+let depth = 0;
+const carriesFiles = (e) => e.dataTransfer?.types.includes('Files');
+addEventListener('dragenter', (e) => { if (carriesFiles(e)) { depth++; document.body.classList.add('dropping'); } });
+addEventListener('dragleave', (e) => { if (carriesFiles(e) && --depth <= 0) { depth = 0; document.body.classList.remove('dropping'); } });
+addEventListener('dragover', (e) => { if (carriesFiles(e)) e.preventDefault(); });
+addEventListener('drop', (e) => { if (!carriesFiles(e)) return; e.preventDefault(); depth = 0; document.body.classList.remove('dropping'); openFiles([...e.dataTransfer.files]); });
+
+/* Updates */
+let updateSheet = null;
+desktop?.onUpdatePrompt((prompt) => {
+  if (prompt.dismiss) { updateSheet?.dialog.close(); return; }
+  const respond = (value) => { answered = true; s.dialog.close(); desktop.respondToUpdate(prompt.id, value); };
+  let answered = false;
+  // Restarting in the middle of a save could leave half a playlist behind.
+  const act = button(prompt.buttons[0], () => { if (/^Restart/.test(prompt.buttons[0]) && state.busy) return toast('Finish the current import or save first.'); respond(0); }, { kind: 'primary' });
+  const s = (updateSheet = sheet(prompt.title, [h('p', {}, prompt.message), prompt.detail && h('p', { class: 'hint' }, prompt.detail), h('div', { class: 'sheet-actions' }, prompt.buttons[1] && button(prompt.buttons[1], () => respond(1)), act)], { onClose: () => { if (!answered) desktop.respondToUpdate(prompt.id, 1); } }));
+});
+
+/* Start */
+bus.addEventListener('playlists', drawSidebar);
+bus.addEventListener('accounts', drawTitlebar);
+bus.addEventListener('online', () => { redraw(); enrich(); });
+
+async function start() {
+  drawTitlebar(); drawSidebar();
+  let signedIn = false, problem = null;
+  const session = spotify.start().then((v) => { signedIn = v; }, (error) => { problem = error; });
+  try {
+    const summary = await ask('load');
+    setSummary(summary);
+    await loadPlaylists();
+    go('make');
+    if (summary.migrated) { toast(`Moved ${plural(summary.migrated, 'play')} over from your earlier version.`); if (!online.asked()) askOnline(); }
+  } catch (error) { main.replaceChildren(h('div', { class: 'welcome' }, h('div', {}, h('h1', {}, 'Your library could not be opened'), h('p', { class: 'lead' }, error.message + ' Nothing has been deleted.')), h('div', {}, button('Try again', () => location.reload(), { kind: 'primary' })))); return; }
+  await session;
+  if (problem) toast(problem.message);
+  if (spotify.connected()) await spotify.loadProfile().catch((error) => { if (signedIn) toast(error.message); });
+  drawTitlebar();
+  if (signedIn && spotify.profile()) {
+    toast('Spotify is connected as ' + spotify.profile().display_name + '.');
+    const playlist = state.draft;
+    if (playlist?.tracks.length && state.summary.ready) sendToSpotify(playlist, () => persist(playlist));
+  }
+  changed('accounts');
+  enrich();
+}
+start();
