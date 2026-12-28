@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { createServer } from '../server/server.js';
+import { createSources } from '../server/sources.js';
+
+let dir, server, callbacks = [], upstream;
+const HOST = '127.0.0.1:8791', ORIGIN = 'http://' + HOST, KEY = 'a'.repeat(32);
+before(async () => {
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-server-'));
+  const sources = { similar: async () => ({ reached: true, lists: [] }), genres: async () => ['jazz'], spotifyUri: async () => null, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
+  server = createServer({ dataDir: dir, sources, onCallback: (q) => callbacks.push(q), fetch: (...a) => upstream(...a) });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+});
+after(async () => { server.close(); await fs.rm(dir, { recursive: true, force: true }); });
+/** Raw requests, so Host, Origin and Sec-Fetch headers can be forged the way another site would. */
+const call = (route, { method = 'GET', headers = {}, body } = {}) => new Promise((resolve, reject) => {
+  const req = http.request({ port: server.address().port, host: '127.0.0.1', path: route, method, headers: { Host: HOST, ...headers } }, (res) => { let text = ''; res.on('data', (c) => (text += c)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text })); });
+  req.on('error', reject); req.end(body);
+});
+const post = (body, headers = {}) => call('/api/lastfm', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+test('serves the app with a strict policy and nothing else on disk', async () => {
+  const page = await call('/');
+  assert.equal(page.status, 200); assert.match(page.text, /<title>Playlist Studio/);
+  const policy = page.headers['content-security-policy'];
+  assert.match(policy, /default-src 'none'/); assert.ok(!/unsafe/.test(policy)); assert.match(policy, /frame-ancestors 'none'/);
+  assert.equal(page.headers['x-content-type-options'], 'nosniff');
+  assert.equal((await call('/src/core/compose.js')).status, 200);
+  for (const route of ['/package.json', '/server/server.js', '/desktop/main.cjs', '/src/ui/../../package.json', '/src/ui/%2e%2e/%2e%2e/package.json', '/.data/lastfm.local.json']) assert.equal((await call(route)).status, 404, route);
+});
+test('other hosts, other sites and other methods are refused', async () => {
+  assert.equal((await call('/', { headers: { Host: 'evil.example:8791' } })).status, 403);
+  assert.equal((await call('/api/similar?artist=A&title=B', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+  assert.equal((await call('/', { method: 'DELETE' })).status, 405);
+  assert.equal((await call('/api/similar?artist=A')).status, 400);
+  assert.equal((await call('/api/similar?artist=A&title=B', { headers: { 'Sec-Fetch-Site': 'same-origin' } })).status, 200);
+});
+test('failures do not reveal internals', async () => { const r = await call('/api/artwork?artist=Boom&title=B'); assert.equal(r.status, 502); assert.ok(!/secret|C:/.test(r.text)); });
+test('the sign-in return is passed on once and shows nothing sensitive', async () => { const r = await call('/callback?code=abc&state=def', { headers: { 'Sec-Fetch-Site': 'cross-site' } }); assert.equal(r.status, 200); assert.ok(!/abc/.test(r.text)); assert.deepEqual(callbacks, ['?code=abc&state=def']); });
+test('a Last.fm key is checked, stored, never returned, and only accepted from this app', async () => {
+  upstream = async () => { throw new Error('must not be contacted'); };
+  assert.equal((await post({ key: KEY }, { Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await post({ key: KEY }, { 'Content-Type': 'text/plain' })).status, 403);
+  assert.equal((await post({ key: 'short' })).status, 400);
+  assert.equal((await post('x'.repeat(2000))).status, 413);
+  assert.equal((await post('{')).status, 400);
+  upstream = async () => ({ ok: true, json: async () => ({ tracks: {} }) });
+  assert.equal((await post({ key: KEY })).status, 200);
+  const state = await call('/api/lastfm'); assert.deepEqual(JSON.parse(state.text), { configured: true }); assert.ok(!state.text.includes(KEY));
+  upstream = async () => ({ ok: true, json: async () => ({ error: 10 }) });
+  assert.equal((await post({ key: 'b'.repeat(32) })).status, 400);
+  assert.equal(JSON.parse(await fs.readFile(path.join(dir, 'lastfm.local.json'), 'utf8')).apiKey, KEY, 'a rejected key does not replace a working one');
+  await call('/api/lastfm', { method: 'DELETE', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } });
+  assert.deepEqual(JSON.parse((await call('/api/lastfm')).text), { configured: false });
+});
+
+const MBID = '11111111-2222-3333-4444-555555555555', reply = (data, status = 200) => ({ ok: status < 400, status, headers: new Headers(), json: async () => data });
+test('lookups are cached, identify the app generically, and survive one source failing', async () => {
+  const calls = [], cacheDir = path.join(dir, 'c1');
+  const make = () => createSources({ cacheDir, pace: {}, loadLastfmKey: async () => KEY, fetch: async (url, options) => { calls.push(url); assert.ok(!/@|playlist-studio|froxyz/i.test(options.headers['User-Agent'])); if (url.includes('audioscrobbler')) return reply({}, 500); if (url.includes('acr-lookup')) return reply([{ recording_mbid: MBID, artist_mbids: [MBID], release_mbid: MBID }]); return reply(Array.from({ length: 9 }, (_, i) => ({ recording_name: 'S' + i, artist_credit_name: 'A', score: i }))); } });
+  const first = await make().similar('A', 'B');
+  assert.equal(first.reached, true); assert.equal(first.lists.length, 1); assert.equal(first.lists[0][0].title, 'S8');
+  const before = calls.filter((u) => !u.includes('audioscrobbler')).length;
+  await make().similar('A', 'B');
+  assert.equal(calls.filter((u) => !u.includes('audioscrobbler')).length, before, 'a second start uses the saved answer');
+});
+test('being offline is reported and not remembered; rate limits pause a host', async () => {
+  let online = false, count = 0;
+  const s = createSources({ cacheDir: path.join(dir, 'c2'), pace: {}, fetch: async () => { count++; if (!online) throw new Error('offline'); return reply([]); } });
+  assert.equal((await s.similar('A', 'B')).reached, false);
+  online = true; assert.equal((await s.similar('A', 'B')).reached, true);
+  count = 0;
+  const limited = createSources({ cacheDir: path.join(dir, 'c3'), pace: {}, fetch: async () => { count++; return reply({}, 429); } });
+  await assert.rejects(limited.genres('A', 'B')); await assert.rejects(limited.genres('C', 'D'));
+  assert.equal(count, 1, 'no more requests are sent while a host asks us to wait');
+});

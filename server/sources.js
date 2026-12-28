@@ -1,0 +1,123 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const LABS = 'https://labs.api.listenbrainz.org/', LISTENS = 'https://api.listenbrainz.org/1/', LASTFM = 'https://ws.audioscrobbler.com/2.0/';
+const SIMILAR_RECORDINGS = 'session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30';
+const SIMILAR_ARTISTS = 'session_based_days_7500_session_300_contribution_3_threshold_10_limit_100_filter_True_skip_30';
+const DAY = 86400000, FOUND = 30 * DAY, MISSING = 4 * DAY;
+const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/**
+ * Free music metadata. ListenBrainz and the Cover Art Archive need no account; Last.fm joins in when the
+ * user adds a key. Every answer is cached on disk, every host is paced, and every failure returns "nothing found"
+ * so the app keeps working offline.
+ */
+export function createSources({ cacheDir, loadLastfmKey = async () => null, fetch: request = globalThis.fetch, pace = { 'labs.api.listenbrainz.org': 350, 'api.listenbrainz.org': 1000, 'ws.audioscrobbler.com': 250, 'coverartarchive.org': 120 } }) {
+  const pending = new Map(), next = new Map(), pausedUntil = new Map();
+
+  async function polite(url, options = {}) {
+    const host = new URL(url).hostname, now = Date.now();
+    if ((pausedUntil.get(host) || 0) > now) throw new Error('paused');
+    const at = Math.max(now, next.get(host) || 0);
+    next.set(host, at + (pace[host] ?? 300));
+    if (at > now) await new Promise((r) => setTimeout(r, at - now));
+    const response = await request(url, { ...options, headers: { 'User-Agent': 'desktop-playlist-app/2.0', ...options.headers }, signal: AbortSignal.timeout(15000) });
+    if (response.status === 429 || response.status === 503) pausedUntil.set(host, Date.now() + Math.min(120, Number(response.headers.get('Retry-After')) || 20) * 1000);
+    return response;
+  }
+  const json = async (url) => {
+    const response = await polite(url);
+    if (response.status === 404 || response.status === 400 || response.status === 204) return null;
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return response.json();
+  };
+
+  const file = (kind, id, extension) => path.join(cacheDir, kind, crypto.createHash('sha1').update(id.toLowerCase()).digest('hex') + extension);
+  /** Remember successful answers, including "nothing exists". Network failures are not remembered. */
+  function cached(kind, id, load) {
+    const key = kind + '\n' + id;
+    if (!pending.has(key))
+      pending.set(key, (async () => {
+        const target = file(kind, id, '.json');
+        try {
+          const saved = JSON.parse(await fs.readFile(target, 'utf8'));
+          if (Date.now() - saved.at < (saved.value === null ? MISSING : FOUND)) return saved.value;
+        } catch { /* not cached yet */ }
+        const value = (await load()) ?? null;
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.writeFile(target, JSON.stringify({ at: Date.now(), value }));
+        return value;
+      })().finally(() => pending.delete(key)));
+    return pending.get(key);
+  }
+
+  const identify = (artist, title) => cached('identity', artist + '\n' + title, async () => {
+    const [row] = (await json(LABS + 'acr-lookup/json?' + new URLSearchParams({ artist_credit_name: artist, recording_name: title }))) || [];
+    return MBID.test(row?.recording_mbid || '') ? { recording: row.recording_mbid, release: row.release_mbid, artist: row.artist_mbids?.[0] || null, album: row.release_name || null } : null;
+  });
+
+  const listenBrainz = (artist, title) => cached('similar', artist + '\n' + title, async () => {
+    const id = await identify(artist, title);
+    if (!id) return null;
+    const rows = await json(LABS + 'similar-recordings/json?' + new URLSearchParams({ recording_mbids: id.recording, algorithm: SIMILAR_RECORDINGS }));
+    const tracks = (rows || []).filter((r) => r.recording_name && r.artist_credit_name).sort((a, b) => b.score - a.score)
+      .map((r) => ({ title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined, mbid: r.recording_mbid }));
+    if (tracks.length >= 8 || !id.artist) return tracks;
+    // Rare songs have no song-level data. Fall back to well-loved songs by the closest artists.
+    const near = ((await json(LABS + 'similar-artists/json?' + new URLSearchParams({ artist_mbids: id.artist, algorithm: SIMILAR_ARTISTS }))) || []).slice(0, 4);
+    for (const other of near) {
+      const popular = (await json(LISTENS + 'popularity/top-recordings-for-artist/' + other.artist_mbid)) || [];
+      tracks.push(...popular.slice(0, 4).map((r) => ({ title: r.recording_name, artist: r.artist_name, album: r.release_name || undefined, mbid: r.recording_mbid, durationMs: r.length || undefined })));
+    }
+    return tracks;
+  });
+
+  const lastfm = (artist, title) => cached('lastfm', artist + '\n' + title, async () => {
+    const key = await loadLastfmKey();
+    if (!key) throw new Error('no key'); // thrown so that adding a key later takes effect at once
+    const data = await json(LASTFM + '?' + new URLSearchParams({ method: 'track.getSimilar', artist, track: title, api_key: key, format: 'json', limit: '60', autocorrect: '1' }));
+    if (data?.error && data.error !== 6) throw new Error('Last.fm error ' + data.error);
+    return (data?.similartracks?.track || []).map((t) => ({ title: t.name, artist: t.artist?.name, durationMs: t.duration ? t.duration * 1000 : undefined }));
+  });
+
+  return {
+    /** One list per source, best first. `reached` is false when no source could be contacted at all. */
+    async similar(artist, title) {
+      const results = await Promise.allSettled([listenBrainz(artist, title), lastfm(artist, title)]);
+      return { reached: results.some((r) => r.status === 'fulfilled'), lists: results.filter((r) => r.status === 'fulfilled' && r.value?.length).map((r) => r.value) };
+    },
+    /** Broad genres for an artist, using one of their songs to be sure which artist is meant. */
+    genres: (artist, title) => cached('genres', artist, async () => {
+      const id = await identify(artist, title);
+      if (!id?.artist) return null;
+      const [row] = (await json(LISTENS + 'metadata/artist/?' + new URLSearchParams({ artist_mbids: id.artist, inc: 'tag' }))) || [];
+      const tags = (row?.tag?.artist || []).filter((t) => t.genre_mbid && t.count > 0).sort((a, b) => b.count - a.count).slice(0, 4).map((t) => t.tag);
+      return tags.length ? tags : null;
+    }),
+    spotifyUri: (artist, title) => cached('spotify', artist + '\n' + title, async () => {
+      const [row] = (await json(LABS + 'spotify-id-from-metadata/json?' + new URLSearchParams({ artist_name: artist, release_name: '', track_name: title }))) || [];
+      const id = (row?.spotify_track_ids || []).find((x) => /^[A-Za-z0-9]{22}$/.test(x));
+      return id ? 'spotify:track:' + id : null;
+    }),
+    /** A 250-pixel cover as bytes, or null. */
+    async artwork(artist, title) {
+      const id = await identify(artist, title);
+      if (!MBID.test(id?.release || '')) return null;
+      const target = file('covers', id.release, '.jpg');
+      try { return await fs.readFile(target); } catch { /* not cached yet */ }
+      const found = await cached('cover-status', id.release, async () => {
+        const response = await polite('https://coverartarchive.org/release/' + id.release + '/front-250');
+        if (response.status === 404) return null;
+        if (!response.ok || !/^image\/(jpeg|png)/.test(response.headers.get('Content-Type') || '')) throw new Error('No image');
+        const bytes = Buffer.from(await response.arrayBuffer());
+        if (bytes.length > 2_000_000) return null;
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.writeFile(target, bytes);
+        return true;
+      });
+      return found ? fs.readFile(target).catch(() => null) : null;
+    },
+    clearCache: () => fs.rm(cacheDir, { recursive: true, force: true }),
+  };
+}
