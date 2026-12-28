@@ -1,0 +1,309 @@
+import { artistKey, songKey } from './text.js';
+import { DAY, FEATURES } from './profile.js';
+import { related, similarity } from './neighbors.js';
+
+export const FLAVORS = ['favorites', 'lately', 'forgotten', 'surprise'];
+export const MOMENTS = {
+  morning: { label: 'Mornings', test: (hour) => hour >= 5 && hour < 11 },
+  afternoon: { label: 'Afternoons', test: (hour) => hour >= 11 && hour < 17 },
+  evening: { label: 'Evenings', test: (hour) => hour >= 17 && hour < 22 },
+  night: { label: 'Late nights', test: (hour) => hour >= 22 || hour < 5 },
+  weekend: { label: 'Weekends', test: (_hour, weekday) => weekday === 0 || weekday === 6 },
+};
+export const DORMANT_DAYS = 60;
+export const DEFAULT_RECIPE = {
+  seeds: [], flavor: 'favorites', newness: 0, period: null, moment: null,
+  length: 25, perArtist: 3, order: 'flow', salt: 1, locked: [], exclude: [], onlySeeds: false,
+};
+
+// How strongly a second song by the same artist is held back, and how much regenerating shuffles the ranking.
+// Both trade accuracy for variety, so both were set by benchmark rather than by taste.
+const TUNING = {
+  favorites: { discount: 0.08, spread: 0.05 },
+  lately: { discount: 0.08, spread: 0.05 },
+  forgotten: { discount: 0.15, spread: 0.2 },
+  surprise: { discount: 0.35, spread: 0.8 },
+  seeded: { discount: 0.08, spread: 0.05 },
+};
+
+/** Small seeded generator, so a recipe and its salt always give the same playlist. */
+export function randomFrom(seed) {
+  let a = (seed * 2654435761) >>> 0 || 1;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const at = (profile, s, name) => profile.features[s * FEATURES.length + FEATURES.indexOf(name)];
+export const daysSince = (profile, s) => (profile.now - profile.last[s]) / DAY;
+export const isDormant = (profile, s) => profile.loved[s] > 0 && daysSince(profile, s) > DORMANT_DAYS;
+
+/**
+ * How much this listener wants each familiar song, by flavor. Weights were chosen on the first five
+ * monthly folds of a real listening year and checked on the five after it: see docs/BENCHMARKS.md.
+ */
+export function preference(profile, flavor) {
+  const out = new Float64Array(profile.count);
+  for (let s = 0; s < profile.count; s++) {
+    if (!profile.loved[s]) continue;
+    const quality = at(profile, s, 'finish');
+    if (flavor === 'lately') out[s] = at(profile, s, 'month') * quality;
+    else if (flavor === 'forgotten')
+      // Memory strength, not age: a song played on many days fades slowly and is the one people return to.
+      out[s] = isDormant(profile, s) && profile.days[s] >= 2 ? Math.exp(0.9 * at(profile, s, 'activation')) * quality : 0;
+    else if (flavor === 'surprise') out[s] = quality * (0.4 + 0.15 * at(profile, s, 'days'));
+    else out[s] = (at(profile, s, 'season') + 0.6 * at(profile, s, 'month') + 0.3 * at(profile, s, 'days')) * quality;
+  }
+  return out;
+}
+
+/** Listening inside a date range and/or a time of day, as a per-song weight. Hours use the listener's own clock. */
+function windowed(engine, { period, moment }) {
+  const { library, signals, profile } = engine, inside = new Float64Array(profile.count), days = new Float64Array(profile.count);
+  const lastDay = new Float64Array(profile.count).fill(-1), test = MOMENTS[moment]?.test;
+  let matched = 0, total = 0;
+  for (let i = 0; i < profile.end; i++) {
+    const started = library.date[i] - library.ms[i];
+    if (period && (started < period.from || started >= period.to)) continue;
+    const e = signals.value[i];
+    if (!e) continue;
+    total += e;
+    if (test) { const d = new Date(started); if (!test(d.getHours(), d.getDay())) continue; }
+    const s = library.song[i], day = Math.floor(started / DAY);
+    matched += e;
+    inside[s] += e;
+    if (day !== lastDay[s]) { days[s]++; lastDay[s] = day; }
+  }
+  return { inside, days, share: total ? matched / total : 0 };
+}
+
+export function resolveSong(engine, song) {
+  return engine.index.get(song.key ?? songKey(song.artist, song.title));
+}
+
+/** Relevance of every familiar song to the chosen songs, artists and genres. Null when nothing was chosen. */
+function seedRelevance(engine, seeds) {
+  if (!seeds.length) return null;
+  const { profile, neighbors, genres = {} } = engine, parts = [];
+  for (const seed of seeds) {
+    const part = new Float64Array(profile.count);
+    if (seed.type === 'genre') {
+      const wanted = seed.name.toLowerCase();
+      for (let s = 0; s < profile.count; s++)
+        if ((genres[profile.artists[profile.artistOf[s]].key] || []).some((g) => g.toLowerCase() === wanted)) part[s] = 1;
+    } else {
+      let anchors = [];
+      if (seed.type === 'song') { const s = resolveSong(engine, seed); if (s !== undefined) anchors = [s]; }
+      else {
+        const a = profile.artistIndex.get(artistKey(seed.name));
+        if (a !== undefined)
+          for (let s = 0; s < profile.count; s++) if (profile.artistOf[s] === a && profile.loved[s]) anchors.push(s);
+        anchors.sort((x, y) => profile.loved[y] - profile.loved[x]).splice(12);
+      }
+      for (const anchor of anchors) {
+        for (const [s, value] of related(neighbors, anchor)) part[s] = Math.max(part[s], Math.sqrt(value));
+        if (seed.type === 'artist') part[anchor] = 1.4;
+      }
+      // A chosen song nobody has played beside anything else still says something about its artist.
+      if (seed.type === 'song' && !anchors.some((s) => neighbors.links[s])) {
+        const a = profile.artistIndex.get(artistKey(seed.artist));
+        if (a !== undefined) for (let s = 0; s < profile.count; s++) if (profile.artistOf[s] === a) part[s] = Math.max(part[s], 0.6);
+      }
+    }
+    parts.push(part);
+  }
+  const out = new Float64Array(profile.count);
+  for (let s = 0; s < out.length; s++) {
+    let sum = 0, low = Infinity;
+    for (const part of parts) { sum += part[s]; low = Math.min(low, part[s]); }
+    out[s] = (0.7 * sum) / parts.length + 0.3 * low; // songs that suit every seed rise above songs that suit one
+  }
+  return out;
+}
+
+/** Learned adjustments: explicit choices count, and repeatedly shown songs that were never kept fade for a while. */
+function feedbackWeight(feedback, key, artist, now) {
+  if (!feedback) return 1;
+  const song = feedback.songs?.[key], byArtist = feedback.artists?.[artist], shown = feedback.shown?.[key];
+  let weight = Math.exp(0.35 * Math.max(-4, Math.min(4, song || 0)) + 0.12 * Math.max(-4, Math.min(4, byArtist || 0)));
+  if (shown) weight *= 0.85 ** (shown.count * Math.exp(-Math.max(0, now - shown.at) / (14 * DAY)));
+  return weight;
+}
+
+/**
+ * Build a playlist. `engine` is { library, signals, profile, neighbors, index, genres, feedback, never }.
+ * `pool` holds unheard candidates from discover.js. Returns { tracks, notes }.
+ */
+export function compose(engine, options = {}, pool = []) {
+  const recipe = { ...DEFAULT_RECIPE, ...options }, { profile, library, feedback } = engine;
+  const never = engine.never || { songs: new Set(), artists: new Set() };
+  const length = Math.max(1, Math.min(200, Math.floor(recipe.length) || 25)), clock = engine.clock ?? Date.now();
+  const random = randomFrom(recipe.salt), notes = [];
+  const relevance = seedRelevance(engine, recipe.seeds);
+  const window = recipe.period || recipe.moment ? windowed(engine, recipe) : null;
+  const base = preference(profile, recipe.flavor);
+  const onlyArtists = recipe.seeds.length > 0 && recipe.seeds.every((s) => s.type === 'artist');
+  const cap = Math.max(1, recipe.perArtist || 3), chosenArtists = new Set(recipe.seeds.filter((s) => s.type === 'artist').map((s) => artistKey(s.name)));
+  const only = recipe.onlySeeds && onlyArtists;
+
+  // Locked songs hold their positions. Chosen songs open the playlist.
+  const slots = new Array(length).fill(null), used = new Set(recipe.exclude), perArtist = new Map();
+  const claim = (track) => { used.add(track.key); const a = artistKey(track.artist); perArtist.set(a, (perArtist.get(a) || 0) + 1); };
+  for (const { index, track } of recipe.locked) if (index < length && !slots[index]) { slots[index] = { ...track, locked: true }; claim(track); }
+  for (const seed of recipe.seeds) {
+    if (seed.type !== 'song') continue;
+    const key = seed.key ?? songKey(seed.artist, seed.title), free = slots.indexOf(null);
+    if (free < 0 || slots.some((t) => t?.key === key)) continue;
+    const known = resolveSong(engine, seed);
+    slots[free] = { ...(known === undefined ? { ...seed, key, type: undefined } : describe(engine, known)), isSeed: true, reason: { kind: 'seed', text: 'You started here' } };
+    claim(slots[free]);
+  }
+  const open = slots.filter((t) => !t).length;
+
+  // Variety comes from sampling in score order. A stronger spread for "surprise", a light one elsewhere.
+  const { discount, spread } = { ...TUNING[recipe.flavor], ...(relevance ? TUNING.seeded : null), ...engine.tuning };
+  const jitter = () => Math.exp(-spread * Math.log(-Math.log(Math.min(1 - 1e-9, Math.max(1e-9, random())))));
+
+  const familiar = [];
+  for (let s = 0; s < profile.count; s++) {
+    const track = library.tracks[s], artist = profile.artists[profile.artistOf[s]];
+    if (!profile.loved[s] || used.has(track.key) || never.songs.has(track.key) || never.artists.has(artist.key)) continue;
+    let score = base[s];
+    if (window) {
+      if (!window.inside[s]) continue;
+      if (recipe.period) score = (recipe.flavor === 'forgotten' && !isDormant(profile, s)) ? 0 : Math.log1p(window.inside[s]) + 0.6 * Math.log1p(window.days[s]);
+      else score *= (window.inside[s] + 6 * window.share) / (profile.loved[s] + 6) / (window.share || 1);
+    }
+    if (relevance) score = (relevance[s] + (onlyArtists || recipe.seeds.every((x) => x.type === 'genre') ? 0 : 0.02)) * (score + (recipe.flavor === 'forgotten' ? 0 : 0.1));
+    if (!(score > 0)) continue;
+    if (only && !chosenArtists.has(artist.key)) continue;
+    familiar.push({ s, own: chosenArtists.has(artist.key), score: score * feedbackWeight(feedback, track.key, artist.key, clock) * jitter() });
+  }
+  const fresh = pool
+    .filter((t) => { const s = engine.index.get(t.key); return !used.has(t.key) && !never.songs.has(t.key) && !never.artists.has(artistKey(t.artist)) && (s === undefined || !profile.loved[s]); })
+    .map((t) => ({ track: t, score: t.score * feedbackWeight(feedback, t.key, artistKey(t.artist), clock) * jitter() }));
+
+  const wantNew = only ? 0 : Math.round(open * Math.max(0, Math.min(1, recipe.newness)));
+  const newArtistCap = Math.min(cap, 2);
+  const picks = [...take(fresh, wantNew, (c) => c.track, newArtistCap)];
+  const gotNew = picks.length;
+  // An artist someone picked should lead the playlist, not merely influence it: two songs in five are theirs.
+  if (chosenArtists.size) picks.push(...take(familiar.filter((c) => c.own), only ? open : Math.ceil((open - gotNew) * 0.4), (c) => library.tracks[c.s], Infinity));
+  if (!only) picks.push(...take(familiar, open - picks.length, (c) => library.tracks[c.s], cap));
+  if (wantNew > gotNew) notes.push({ kind: 'few-new', wanted: wantNew, got: gotNew });
+  if (!only && picks.length < open && !familiar.length && fresh.length) picks.push(...take(fresh, open - picks.length, (c) => c.track, cap));
+  if (picks.length < open) notes.push({ kind: 'short', wanted: length, got: length - open + picks.length });
+
+  function take(candidates, amount, trackOf, limit) {
+    const chosen = [], list = candidates.sort((a, b) => b.score - a.score);
+    while (chosen.length < amount) {
+      let best = null, bestScore = 0;
+      for (const c of list) {
+        if (c.score <= bestScore) break; // sorted, and the artist discount only lowers a score
+        if (c.done) continue;
+        const key = artistKey(trackOf(c).artist), count = perArtist.get(key) || 0;
+        if (count >= limit || used.has(trackOf(c).key)) continue;
+        const score = c.score / (limit === Infinity ? 1 : 1 + discount * count);
+        if (score > bestScore) { best = c; bestScore = score; }
+      }
+      if (!best) break;
+      best.done = true;
+      claim(trackOf(best));
+      chosen.push(best);
+    }
+    return chosen;
+  }
+
+  const tracks = picks.map((c) => c.track
+    ? { ...c.track, isNew: true, reason: { kind: 'new', text: newReason(c.track) } }
+    : { ...describe(engine, c.s), reason: explain(engine, c.s, recipe, window) });
+  return { tracks: sequence(engine, slots, tracks, recipe.order, random, chosenArtists), notes };
+}
+
+export function describe(engine, s) {
+  const t = engine.library.tracks[s], length = engine.profile.durations[s];
+  return { key: t.key, title: t.title, artist: t.artist, album: t.album, uri: t.uri, durationMs: length || undefined };
+}
+
+const listNames = (names) => (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]);
+const newReason = (track) => (track.because?.length ? 'Listeners of ' + listNames(track.because.slice(0, 2)) + ' play this' : 'New to you');
+const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : n + ' times');
+const monthOf = (time, now) =>
+  new Date(time).toLocaleDateString('en', new Date(time).getFullYear() === new Date(now).getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' });
+
+/** One plain sentence built from counted facts. If a number appears here, it is in the listener's history. */
+export function explain(engine, s, recipe, window) {
+  const { profile, neighbors } = engine, plays = Math.max(1, Math.round(profile.loved[s])), gap = daysSince(profile, s);
+  const anchor = (recipe.seeds || []).filter((x) => x.type === 'song').map((x) => resolveSong(engine, x))
+    .filter((x) => x !== undefined).map((x) => [neighbors.links[x]?.row.get(s) || 0, x]).sort((a, b) => b[0] - a[0])[0];
+  if (anchor?.[0] > 0) return { kind: 'together', text: 'You play this around ' + engine.library.tracks[anchor[1]].title };
+  if (window && recipe.period) return { kind: 'period', text: 'Played ' + times(Math.max(1, Math.round(window.inside[s]))) + ' in this period' };
+  if (window && recipe.moment) return { kind: 'moment', text: Math.round((100 * window.inside[s]) / profile.loved[s]) + '% of your plays are ' + MOMENTS[recipe.moment].label.toLowerCase() };
+  if (gap > DORMANT_DAYS) return { kind: 'forgotten', text: 'Played ' + times(plays) + ', last in ' + monthOf(profile.last[s], profile.now) };
+  if (recipe.flavor === 'lately') return { kind: 'lately', text: 'On repeat lately: ' + plays + (plays === 1 ? ' play' : ' plays') };
+  return { kind: 'favorite', text: 'Played ' + times(plays) + ' on ' + profile.days[s] + (profile.days[s] === 1 ? ' day' : ' different days') };
+}
+
+/** Order songs so neighbours fit together, artists are spaced out, and unfamiliar songs sit between known ones. */
+export function sequence(engine, slots, tracks, order, random = Math.random, openers = new Set()) {
+  const out = [...slots], free = out.flatMap((t, i) => (t ? [] : [i])).slice(0, tracks.length);
+  if (order === 'shuffle') for (let i = tracks.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [tracks[i], tracks[j]] = [tracks[j], tracks[i]]; }
+  free.forEach((slot, i) => { out[slot] = tracks[i]; });
+  const list = out.filter(Boolean);
+  if (list.length < 3) return list;
+
+  const songs = list.map((t) => engine.index.get(t.key) ?? engine.index.get(t.via));
+  const artists = list.map((t) => artistKey(t.artist)), cache = new Map();
+  const distance = (a, b) => {
+    const id = a < b ? a * 1000 + b : b * 1000 + a;
+    let d = cache.get(id);
+    if (d === undefined) {
+      const x = songs[a], y = songs[b];
+      d = x === undefined || y === undefined ? 0.9 : 1 - similarity(engine.neighbors, x, y);
+      cache.set(id, d);
+    }
+    return d;
+  };
+  const flow = order === 'flow' ? 1 : 0, movable = list.flatMap((t, i) => (t.locked || t.isSeed ? [] : [i]));
+  const place = list.map((_, i) => i);
+  const cost = (i) => {
+    let sum = 0;
+    if (i > 0) sum += flow * distance(place[i - 1], place[i]);
+    for (let gap = 1; gap <= 3 && i - gap >= 0; gap++) if (artists[place[i]] === artists[place[i - gap]]) sum += 4 / gap;
+    if (i > 0 && list[place[i]].isNew && list[place[i - 1]].isNew) sum += 0.6;
+    if (i === 0 && list[place[0]].isNew) sum += 2;
+    if (i === 0 && openers.size && !openers.has(artists[place[0]])) sum += 4;
+    return sum;
+  };
+  const around = (i, j) => { const set = new Set(); for (const x of [i, j]) for (let k = x; k <= Math.min(place.length - 1, x + 3); k++) set.add(k); let sum = 0; for (const k of set) sum += cost(k); return sum; };
+  // Pairwise swaps until nothing improves. Bounded, and fast for playlist-sized lists.
+  for (let round = 0, improved = true; improved && round < 12; round++) {
+    improved = false;
+    for (let a = 0; a < movable.length; a++)
+      for (let b = a + 1; b < movable.length; b++) {
+        const i = movable[a], j = movable[b], before = around(i, j);
+        [place[i], place[j]] = [place[j], place[i]];
+        if (around(i, j) < before - 1e-9) improved = true;
+        else [place[i], place[j]] = [place[j], place[i]];
+      }
+  }
+  return place.map((i) => list[i]);
+}
+
+/** Alternatives for one position: same recipe, judged by how well they sit between the two neighbours. */
+export function alternatives(engine, options, tracks, index, pool = [], amount = 5) {
+  const target = tracks[index], others = tracks.filter((_, i) => i !== index);
+  const wantsNew = !!target?.isNew;
+  const result = compose(engine, {
+    ...options, length: Math.min(200, amount * 4), locked: [], salt: (options.salt || 1) + index + 101,
+    seeds: (options.seeds || []).filter((s) => s.type !== 'song' || !others.some((t) => t.key === (s.key ?? songKey(s.artist, s.title)))),
+    newness: wantsNew ? 1 : 0, order: 'ranked', exclude: [...(options.exclude || []), ...tracks.map((t) => t.key)],
+  }, pool).tracks.filter((t) => !tracks.some((x) => x.key === t.key));
+  const near = [tracks[index - 1], tracks[index + 1]].filter(Boolean).map((t) => engine.index.get(t.key)).filter((s) => s !== undefined);
+  return result
+    .map((track, rank) => { const s = engine.index.get(track.key); return { track, value: (s === undefined ? 0 : near.reduce((sum, n) => sum + similarity(engine.neighbors, n, s), 0)) - rank * 0.03 }; })
+    .sort((a, b) => b.value - a.value).slice(0, amount).map((x) => x.track);
+}

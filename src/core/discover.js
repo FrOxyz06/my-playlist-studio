@@ -1,0 +1,72 @@
+import { artistKey, songKey } from './text.js';
+import { resolveSong } from './compose.js';
+
+/**
+ * Which songs should discovery start from? Chosen songs first. Otherwise, a spread of current favorites with
+ * at most one song per artist, so discovery reflects the whole taste and not the single most-played act.
+ */
+export function anchors(engine, recipe, amount = 8) {
+  const { profile, library, neighbors } = engine, out = [];
+  const describe = (s, weight) => ({ title: library.tracks[s].title, artist: library.tracks[s].artist, key: library.tracks[s].key, weight });
+  for (const seed of recipe.seeds || []) {
+    if (seed.type === 'song') out.push({ title: seed.title, artist: seed.artist, key: seed.key ?? songKey(seed.artist, seed.title), weight: 1 });
+    if (seed.type === 'artist') {
+      const a = profile.artistIndex.get(artistKey(seed.name)), own = [];
+      if (a !== undefined) for (let s = 0; s < profile.count; s++) if (profile.artistOf[s] === a && profile.loved[s]) own.push(s);
+      own.sort((x, y) => profile.loved[y] - profile.loved[x]).slice(0, 3).forEach((s) => out.push(describe(s, 0.8)));
+      if (!own.length) out.push({ title: null, artist: seed.name, key: null, weight: 0.8 });
+    }
+  }
+  const wanted = (recipe.seeds || []).filter((s) => s.type === 'genre').map((s) => s.name.toLowerCase());
+  if (out.length >= 1 && !wanted.length && out.length >= Math.min(amount, 1) && (recipe.seeds || []).length) {
+    // A single song gives a narrow pool. Add what this listener plays around it, at lower weight.
+    for (const seed of recipe.seeds) {
+      const s = seed.type === 'song' ? resolveSong(engine, seed) : undefined, link = s === undefined ? null : neighbors.links[s];
+      if (!link) continue;
+      [...link.row].sort((x, y) => y[1] - x[1]).slice(0, 3).forEach(([n]) => { if (out.length < amount && !out.some((o) => o.key === library.tracks[n].key)) out.push(describe(n, 0.4)); });
+    }
+    return out.slice(0, amount);
+  }
+  const ranked = [], artists = new Set();
+  for (let s = 0; s < profile.count; s++) if (profile.loved[s]) ranked.push(s);
+  const value = (s) => (Math.log1p(profile.season[s]) + 0.5 * Math.log1p(profile.month[s])) * (profile.loved[s] / Math.max(1, profile.plays[s]));
+  ranked.sort((x, y) => value(y) - value(x));
+  for (const s of ranked) {
+    const artist = profile.artists[profile.artistOf[s]];
+    if (artists.has(artist.key) || (wanted.length && !(engine.genres?.[artist.key] || []).some((g) => wanted.includes(g.toLowerCase())))) continue;
+    artists.add(artist.key);
+    out.push(describe(s, 0.75));
+    if (out.length >= amount) break;
+  }
+  return out;
+}
+
+/**
+ * Merge several "similar to X" lists into one ranked pool. Rank fusion ignores each source's private score scale,
+ * and agreement between lists is what separates a real fit from a song that merely shares an artist.
+ */
+export function mergeCandidates(engine, lists, { adventure = 0.5 } = {}) {
+  const pool = new Map(), { profile, index } = engine;
+  const seeds = new Set(lists.map((l) => l.anchor.key));
+  for (const { anchor, tracks } of lists) {
+    tracks.forEach((t, rank) => {
+      if (!t?.title || !t?.artist) return;
+      const key = songKey(t.artist, t.title), s = index.get(key);
+      if (seeds.has(key) || (s !== undefined && profile.loved[s])) return; // already played: not a discovery
+      const entry = pool.get(key) || { ...t, key, score: 0, because: [], via: anchor.key };
+      entry.score += anchor.weight / (20 + rank);
+      const name = anchor.title || anchor.artist;
+      if (!entry.because.includes(name)) entry.because.push(name);
+      for (const field of ['uri', 'art', 'durationMs', 'album', 'mbid']) entry[field] ??= t[field];
+      pool.set(key, entry);
+    });
+  }
+  let top = 0;
+  for (const t of pool.values()) top = Math.max(top, t.score);
+  return [...pool.values()].map((t) => {
+    const a = profile.artistIndex.get(artistKey(t.artist)), known = a !== undefined && profile.artists[a].loved > 0;
+    // "How adventurous" moves weight between new songs by known artists and artists never played.
+    const reach = known ? 1.25 - 0.9 * adventure : 0.75 + 0.5 * adventure;
+    return { ...t, knownArtist: known, score: (t.score / top) * reach * (1 + 0.25 * (t.because.length - 1)) };
+  }).sort((x, y) => y.score - x.score);
+}

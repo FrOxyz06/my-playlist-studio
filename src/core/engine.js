@@ -1,0 +1,21 @@
+import { buildProfile, engagement } from './profile.js';
+import { buildNeighbors } from './neighbors.js';
+
+/** Everything the recommender needs, computed once per library. `asOf` rewinds it for backtests. */
+export function createEngine(library, { asOf, genres = {}, feedback = null, never = null, muted = null, signals } = {}) {
+  signals ??= engagement(library);
+  if (muted && (muted.songs?.size || muted.artists?.size)) signals = mute(library, signals, muted);
+  const profile = buildProfile(library, { asOf, signals });
+  return {
+    library, signals, profile, genres, feedback, never,
+    neighbors: buildNeighbors(library, signals, { end: profile.end }),
+    index: new Map(library.tracks.map((t, i) => [t.key, i])),
+  };
+}
+
+/** Listening the owner has left out of their taste keeps its place in the history but teaches nothing. */
+function mute(library, signals, muted) {
+  const value = signals.value.slice(), off = library.tracks.map((t) => muted.songs?.has(t.key) || muted.artists?.has(t.key.split('|')[0]));
+  for (let i = 0; i < value.length; i++) if (off[library.song[i]]) value[i] = 0;
+  return { ...signals, value };
+}
