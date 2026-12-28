@@ -11,7 +11,7 @@ Both versions were judged on the same 15 criteria. The scores are the judgement 
 | Playlist quality | 5 | 8 | Same artist twice in a row 0.72 times per list | None. Neighbouring songs belong together twice as often | Order is not judged by listeners yet |
 | Music discovery | 3 | 6 | Needed a Last.fm key and a Spotify sign-in | Works with neither, and names the songs behind each pick | Quality not measured. Leans to well-known songs |
 | Feature usefulness | 6 | 8 | Good parts, hard to find | Fewer controls, period selection, taste cards, listening review | |
-| Reliability | 5 | 7 | YouTube matches and progress lost on closing. One unmatched song blocked a Spotify save | Saves resume after a restart and check what is already there. 76 unit and 14 app checks | Live saves not repeated |
+| Reliability | 5 | 7 | YouTube matches and progress lost on closing. One unmatched song blocked a Spotify save | Saves resume after a restart and check what is already there. 83 unit tests and 20 checks of the running app, with every outside service simulated | Live saves not repeated |
 | Performance | 7 | 9 | 150,000 plays handled on the page itself, stored as about 20 MB | 200,000 plays import in 1.1 s with no pause over 24 ms, stored as 3.4 MB | |
 | Security and privacy | 6 | 8 | Encrypted sign-ins, but the saved Last.fm key was sent back to the page. 10 known package warnings | Key never returned. Lookups off by default. Delete clears everything | Installer unsigned. 6 moderate warnings in build tools |
 | Accessibility | 4 | 8 | Automatic scan: 46 contrast failures in one theme, 3 other rules broken | Same scan: none on 8 screens in both themes. All editing works by keyboard | Not tried with a screen reader |
@@ -46,6 +46,10 @@ Both versions were judged on the same 15 criteria. The scores are the judgement 
 | ![Old YouTube dialog](images/before-youtube.png) | ![New listening page](images/listening.png) |
 
 All pictures use the built-in fictional listener.
+
+## Code review
+
+A separate review of the finished code found 15 defects that the tests had missed. All were fixed, and most now have a test. The serious ones: lookups that went on after being turned off, a Spotify sign-in that came back to the wrong playlist, renames that could be lost, edits overwritten by a search still running, and cover images left behind by *Delete everything*.
 
 ## Not verified
 

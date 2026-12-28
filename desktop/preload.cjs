@@ -7,7 +7,7 @@ const listen = (channel) => (callback) => { const run = (_event, value) => callb
 contextBridge.exposeInMainWorld('desktop', Object.freeze({
   loadSession: call('session:load'), saveSession: call('session:save'), clearSession: call('session:clear'),
   loadAccounts: call('accounts:load'), saveAccounts: call('accounts:save'),
-  setAppearance: call('chrome:appearance'), openExternal: call('open'),
+  setAppearance: call('chrome:appearance'), openExternal: call('open'), forget: call('data:forget'),
   youtube: call('youtube'), onYouTubeProgress: listen('youtube:progress'),
   updateStatus: call('updates:status'), checkForUpdates: call('updates:check'), onUpdatePrompt: listen('updates:prompt'), respondToUpdate: call('updates:respond'),
 }));

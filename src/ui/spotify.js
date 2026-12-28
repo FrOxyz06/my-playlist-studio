@@ -13,7 +13,7 @@ const read = (area, key) => { try { return JSON.parse(area.getItem(key)); } catc
 const usable = (s) => !!s && Number.isFinite(s.authorizedAt) && s.authorizedAt <= Date.now() && Date.now() - s.authorizedAt < MONTH;
 
 export function createSpotify({ desktop = globalThis.desktop, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
-  let tokens = null, refreshing = null, profile = null, queue = Promise.resolve();
+  let tokens = null, refreshing = null, profile = null, target = null, queue = Promise.resolve();
   const client = () => localStorage.getItem(KEY + '-client') || DEFAULT_CLIENT;
   const scopes = () => (tokens?.scope || '').split(' ');
 
@@ -33,11 +33,11 @@ export function createSpotify({ desktop = globalThis.desktop, wait = (ms) => new
     throw Object.assign(new Error(reason === 'invalid_grant' ? 'Your Spotify sign-in has expired. Connect again.' : 'Spotify could not refresh the sign-in. Try again in a moment.'), { expired: reason === 'invalid_grant' });
   }
 
-  async function connect({ clientId = client(), another = false } = {}) {
+  async function connect({ clientId = client(), another = false, target: heading = null } = {}) {
     if (!/^[a-f0-9]{32}$/i.test(clientId)) throw new Error('A Spotify Client ID is 32 letters and numbers. Never enter a Client Secret here.');
     const verifier = nonce(), state = nonce();
-    localStorage.setItem(KEY + '-client', clientId);
-    sessionStorage.setItem(KEY + '-pending', JSON.stringify({ verifier, state, time: Date.now() }));
+    // The client is only remembered once sign-in succeeds, so giving up leaves the current connection working.
+    sessionStorage.setItem(KEY + '-pending', JSON.stringify({ verifier, state, clientId, target: heading, time: Date.now() }));
     const challenge = base64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
     const params = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: REDIRECT, scope: SCOPES, state, code_challenge_method: 'S256', code_challenge: challenge });
     if (another) params.set('show_dialog', 'true');
@@ -51,11 +51,15 @@ export function createSpotify({ desktop = globalThis.desktop, wait = (ms) => new
     if (!query.has('code') && !query.has('error')) return false;
     history.replaceState(null, '', '/');
     const pending = read(sessionStorage, KEY + '-pending');
+    if (!pending || pending.state !== query.get('state')) throw new Error('This sign-in could not be verified. Connect again.');
     sessionStorage.removeItem(KEY + '-pending');
-    if (!pending || pending.state !== query.get('state') || !(Date.now() - pending.time <= 600000) || pending.time > Date.now()) throw new Error('This sign-in could not be verified. Connect again.');
+    if (!(Date.now() - pending.time <= 600000) || pending.time > Date.now()) throw new Error('This sign-in could not be verified. Connect again.');
     if (query.has('error')) throw new Error('Spotify sign-in was cancelled.');
+    const data = await requestToken({ grant_type: 'authorization_code', code: query.get('code'), redirect_uri: REDIRECT, client_id: pending.clientId, code_verifier: pending.verifier });
     tokens = null;
-    await remember(await requestToken({ grant_type: 'authorization_code', code: query.get('code'), redirect_uri: REDIRECT, client_id: client(), code_verifier: pending.verifier }));
+    localStorage.setItem(KEY + '-client', pending.clientId);
+    await remember(data);
+    target = pending.target;
     return true;
   }
   function refresh() {
@@ -159,7 +163,8 @@ export function createSpotify({ desktop = globalThis.desktop, wait = (ms) => new
       job = { print, id: made.id, complete: false };
       await onJob(job);
     }
-    if (!job.complete) {
+    const already = job.complete;
+    if (!already) {
       for (let at = 0; at < uris.length; at += 100) {
         onProgress({ done: at, total: uris.length });
         await api('/playlists/' + encodeURIComponent(job.id) + '/items', { method: at ? 'POST' : 'PUT', body: JSON.stringify({ uris: uris.slice(at, at + 100) }) });
@@ -167,10 +172,12 @@ export function createSpotify({ desktop = globalThis.desktop, wait = (ms) => new
       job = { ...job, complete: true };
       await onJob(job);
     }
-    return { url: 'https://open.spotify.com/playlist/' + encodeURIComponent(job.id), count: uris.length };
+    return { url: 'https://open.spotify.com/playlist/' + encodeURIComponent(job.id), count: uris.length, already };
   }
   return {
     start, connect, disconnect, api, loadProfile, accounts, switchTo, removeAccount, match, save, client, defaultClient: DEFAULT_CLIENT,
+    /** The playlist someone was sending when they left to sign in. */
+    returnTo: () => target,
     connected: () => !!tokens, profile: () => profile,
     canSave: () => scopes().includes('playlist-modify-private'), canPublish: () => scopes().includes('playlist-modify-public'),
   };

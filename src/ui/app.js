@@ -1,6 +1,6 @@
 import { decodePlaylist } from '../core/share.js';
 import { button, day, h, icon, iconButton, number, pickFile, plural, sheet, toast, link } from './kit.js';
-import { ask, bus, changed, colorOf, desktop, loadPlaylists, newRecipe, online, persist, setSummary, spotify, state } from './state.js';
+import { addPlaylist, ask, bus, changed, colorOf, desktop, loadPlaylists, newRecipe, online, persist, setSummary, spotify, state } from './state.js';
 import { addTrack, hasEditor, onNavigate, onOpen, redraw, renderMake, startWith, undo } from './make.js';
 import { renderListening } from './listening.js';
 import { renderSettings } from './settings.js';
@@ -75,7 +75,7 @@ async function openFiles(files) {
       if (format === 'playlist-studio-taste') return await blend(text);
       if (format === 'playlist-studio') {
         const { name, tracks } = decodePlaylist(text), playlist = { id: crypto.randomUUID(), created: Date.now(), name, named: true, shared: true, recipe: newRecipe({ seeds: tracks.slice(0, 3).map((t) => ({ type: 'song', key: t.key, title: t.title, artist: t.artist })) }), tracks: tracks.map((t) => ({ ...t, reason: { kind: 'shared', text: 'From a shared playlist' } })), sent: {} };
-        await persist(playlist); await loadPlaylists(); go('playlist', playlist.id);
+        await addPlaylist(playlist); go('playlist', playlist.id);
         return toast('Opened “' + name + '”.');
       }
     } catch (error) { return toast(error.message); }
@@ -97,7 +97,7 @@ async function importFiles(files) {
   try {
     const result = await ask('import', { files }, (p) => { label.textContent = p.stage === 'learning' ? 'Learning what you finish, skip and return to' : 'Reading ' + p.name; if (p.plays) count.textContent = number(p.plays) + ' plays so far'; });
     importing = false; s.close();
-    if (!result.ready || (!result.added && !result.duplicates)) { if (state.summary.sample) { setSummary(result); state.draft = null; state.playlists = []; go('make'); } problemSheet('No listening history found', result.notes); return; }
+    if (!result.ready || (!result.added && !result.duplicates)) { if (state.summary.sample) { setSummary(result); state.draft = null; await loadPlaylists(); go('make'); } problemSheet('No listening history found', result.notes); return; }
     const first = !state.summary.ready || state.summary.sample;
     setSummary(result);
     if (first) { state.draft = null; await loadPlaylists(); }
@@ -214,8 +214,9 @@ async function start() {
   drawTitlebar();
   if (signedIn && spotify.profile()) {
     toast('Spotify is connected as ' + spotify.profile().display_name + '.');
-    const playlist = state.draft;
-    if (playlist?.tracks.length && state.summary.ready) sendToSpotify(playlist, () => persist(playlist));
+    // Carry on with the playlist they were sending, if that is where they came from.
+    const id = spotify.returnTo(), playlist = id === 'draft' ? state.draft : state.playlists.find((p) => p.id === id);
+    if (playlist?.tracks.length) { if (id !== 'draft') go('playlist', id); sendToSpotify(playlist, () => persist(playlist)); }
   }
   changed('accounts');
   enrich();

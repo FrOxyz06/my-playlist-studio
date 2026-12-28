@@ -28,6 +28,7 @@ function publicFiles() {
 }
 
 export function createServer({ dataDir = path.join(root, '.data'), sources, onCallback = null, fetch: request } = {}) {
+  let allowed = true; // the page asks for nothing while lookups are off; this also refuses what a browser had already queued
   const files = publicFiles(), keyFile = path.join(dataDir, 'lastfm.local.json');
   sources ??= createSources({ cacheDir: path.join(dataDir, 'lookups'), loadLastfmKey: () => readKey(keyFile), fetch: request });
 
@@ -50,27 +51,29 @@ export function createServer({ dataDir = path.join(root, '.data'), sources, onCa
         for await (const chunk of req) { body += chunk; if (body.length > 1024) return reply(413, { error: 'That is too long to be a key.' }); }
         try { fs.mkdirSync(dataDir, { recursive: true }); await saveKey(keyFile, JSON.parse(body).key, request); return reply(200, { configured: true }); } catch (error) { return reply(400, { error: error instanceof SyntaxError ? 'Invalid request.' : error.message }); }
       }
-      if (route === '/api/lookups' && req.method === 'DELETE') {
+      if (route === '/api/lookups' && ['DELETE', 'POST'].includes(req.method)) {
         if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');
-        await sources.clearCache();
+        if (req.method === 'DELETE') await sources.clearCache();
+        else { allowed = url.searchParams.get('on') === '1'; if (!allowed) sources.stop(); }
         return reply(200, {});
       }
       if (req.method !== 'GET') return send(405);
 
       if (route.startsWith('/api/')) {
+        if (!allowed) return send(403, 'Lookups are off.');
         const artist = url.searchParams.get('artist')?.trim(), title = url.searchParams.get('title')?.trim();
         if (!artist || !title || artist.length > 300 || title.length > 300) return reply(400, { error: 'Invalid song.' });
         try {
           if (route === '/api/similar') return reply(200, await sources.similar(artist, title));
           if (route === '/api/genres') return reply(200, { genres: await sources.genres(artist, title) });
           if (route === '/api/spotify-uri') return reply(200, { uri: await sources.spotifyUri(artist, title) });
-          if (route === '/api/artwork') { const image = await sources.artwork(artist, title); return image ? send(200, image, 'image/jpeg', 'private, max-age=604800') : send(404, '', undefined, 'private, max-age=86400'); }
+          if (route === '/api/artwork') { const image = await sources.artwork(artist, title); return image ? send(200, image, 'image/jpeg') : send(404); }
         } catch { return reply(502, { error: 'The music service could not be reached.' }); }
         return send(404);
       }
       if (route === '/callback') {
         if (!onCallback) return send(200, fs.readFileSync(files.get('/')), TYPES['.html']);
-        onCallback(url.search);
+        if (!onCallback(url.search)) return send(400, 'Playlist Studio is not waiting for this sign-in. Start again from the app.');
         return send(200, '<!doctype html><meta charset="utf-8"><title>Playlist Studio</title><p>You are signed in. Return to Playlist Studio; you can close this tab.</p>', TYPES['.html']);
       }
       const file = files.get(route);

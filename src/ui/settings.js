@@ -1,5 +1,5 @@
 import { button, confirmSheet, day, download, field, fill, h, iconButton, link, number, pickFile, plural, segmented, toast, toggle } from './kit.js';
-import { ask, bus, changed, desktop, online, setSummary, spotify, state, working } from './state.js';
+import { ask, bus, changed, desktop, forgetSaves, online, setSummary, spotify, state, working } from './state.js';
 import { chooseClient, clientSteps, connectButton, youtube } from './send.js';
 
 export function renderSettings(main, { importFiles, go }) {
@@ -74,7 +74,18 @@ function taste(node) {
 function history(node, { importFiles, go }) {
   const { summary } = state;
   fill(node, head('Listening history'), h('p', { class: 'hint' }, !summary.ready ? 'Nothing imported yet.' : summary.sample ? 'You are looking at a fictional listener. Import your own history to replace it.' : `${number(summary.plays)} plays from ${day(summary.first)} to ${day(summary.last)}, stored on this computer.`),
-    h('div', { class: 'row' }, button('Import more history', async () => importFiles(await pickFile('.json,.zip', { multiple: true })), { glyph: 'upload' }), summary.ready && button('Delete everything', () => confirmSheet('Delete your history and playlists?', `This removes ${plural(summary.plays, 'play')}, your ${plural(state.playlists.length, 'kept playlist')}, all taste settings and saved lookups from this computer. It cannot be undone. Playlists already on Spotify or YouTube stay there.`, 'Delete everything', async () => { state.draft = null; setSummary(await ask('clear')); await fetch('/api/lookups', { method: 'DELETE', headers: { 'Content-Type': 'application/json' } }).catch(() => {}); state.playlists = []; changed('playlists'); go('make'); }), { kind: 'danger' })));
+    h('div', { class: 'row' }, button('Import more history', async () => importFiles(await pickFile('.json,.zip', { multiple: true })), { glyph: 'upload' }), summary.ready && button('Delete everything', () => confirmSheet('Delete your history and playlists?', `This removes ${plural(summary.plays, 'play')}, your ${plural(state.playlists.length, 'kept playlist')}, all taste settings and saved lookups from this computer. It cannot be undone. Playlists already on Spotify or YouTube stay there.`, 'Delete everything', () => deleteEverything(go)), { kind: 'danger' })));
+}
+async function deleteEverything(go) {
+  if (state.busy) return toast('Finish the current import or save first.');
+  forgetSaves(); state.draft = null;
+  try {
+    setSummary(await ask('clear'));
+    localStorage.removeItem('studio-recent-recommendations'); // left by version 1
+    await fetch('/api/lookups', { method: 'DELETE', headers: { 'Content-Type': 'application/json' } });
+    await desktop?.forget(); // cover images kept by the browser engine, and the last YouTube save
+  } catch (error) { toast('Not everything could be deleted. ' + error.message); }
+  state.playlists = []; changed('playlists'); go('make');
 }
 
 const look = (node) => fill(node, head('Appearance'), h('div', {}, segmented('appearance', 'Appearance', [['system', 'Match Windows'], ['light', 'Light'], ['dark', 'Dark']], globalThis.theme.get(), (v) => globalThis.theme.set(v))));

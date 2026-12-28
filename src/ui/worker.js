@@ -1,5 +1,6 @@
 // The library lives here. The page sends questions and gets small answers, so importing years of history
 // or ranking thousands of songs never blocks a click.
+import { blend } from '../core/blend.js';
 import { alternatives, compose, preference } from '../core/compose.js';
 import { anchors, mergeCandidates } from '../core/discover.js';
 import { createEngine } from '../core/engine.js';
@@ -17,6 +18,7 @@ const blankTaste = () => ({ songs: {}, artists: {}, shown: {}, never: { songs: [
 let taste = blankTaste();
 let epoch = 0; // rises whenever the library is replaced, so late background answers can tell they are out of date
 let pools = new Map();
+let lookups = false; // set by the page; nothing below may contact the network while this is off
 const sets = (group) => ({ songs: new Set(group.songs), artists: new Set(group.artists) });
 
 function learn() {
@@ -48,7 +50,8 @@ const describeTaste = (group) => ({
   artists: taste[group].artists.map((key) => ({ key, name: engine?.profile.artists[engine.profile.artistIndex.get(key)]?.name || taste.names?.[key] || key })),
 });
 
-async function api(route, song) {
+async function api(route, song, mine) {
+  if (!lookups || mine !== epoch) throw new Error('Lookups are off.');
   const response = await fetch('/api/' + route + '?' + new URLSearchParams({ artist: song.artist, title: song.title }));
   if (!response.ok) throw new Error('offline');
   return response.json();
@@ -64,33 +67,21 @@ async function discover(recipe, report) {
   await Promise.all(Array.from({ length: 3 }, async () => {
     for (let anchor; (anchor = queue.shift()); ) {
       try {
-        const answer = await api('similar', anchor);
+        const answer = await api('similar', anchor, mine);
         reached ||= answer.reached;
         for (const tracks of answer.lists) lists.push({ anchor, tracks });
       } catch { /* one missing list only makes the pool smaller */ }
       report({ done: ++done, total: starts.length });
     }
   }));
+  if (mine !== epoch) throw new Error('Your history changed. Try again.');
   const result = { pool: mergeCandidates(engine, lists, { adventure: recipe.adventure ?? 0.5 }), reached };
-  if (reached && mine === epoch) { if (pools.size > 20) pools.delete(pools.keys().next().value); pools.set(id, result); }
+  if (reached) { if (pools.size > 20) pools.delete(pools.keys().next().value); pools.set(id, result); }
   return result;
 }
 
-function blend(friend, recipe) {
-  // Shared songs first, then each person's favorites in turn.
-  const mine = compose(engine, { ...recipe, seeds: [], length: recipe.length, order: 'ranked' }).tracks, theirs = friend.songs.slice().sort((a, b) => b.strength - a.strength);
-  const shared = theirs.filter((t) => { const s = engine.index.get(t.key); return s !== undefined && engine.profile.loved[s] > 0; });
-  const used = new Set(), out = [], add = (t, reason) => { if (t && !used.has(t.key) && out.length < recipe.length) { used.add(t.key); out.push({ ...t, reason }); return true; } return false; };
-  for (const t of shared.slice(0, Math.ceil(recipe.length / 3))) add(t, { kind: 'shared', text: 'You both play this' });
-  const other = theirs.filter((t) => !shared.includes(t));
-  for (let i = 0; out.length < recipe.length && (i < mine.length || i < other.length); i++) {
-    add(mine[i], mine[i]?.reason);
-    if (other[i]) add({ ...other[i], isNew: true }, { kind: 'friend', text: 'A favorite of ' + friend.name });
-  }
-  return { tracks: out, shared: shared.length };
-}
-
 const actions = {
+  lookups({ on }) { lookups = on; },
   async load() {
     let migrated = 0;
     const saved = await store.get('kv', 'library');
@@ -138,16 +129,16 @@ const actions = {
 
   async compose({ recipe }, report) {
     if (!engine) return { tracks: [], notes: [] };
-    if (recipe.friend) return { ...blend(recipe.friend, recipe), notes: [] };
+    if (recipe.friend) return { tracks: blend(engine, recipe.friend, recipe, sets(taste.never)), notes: [] };
     let pool = [], reached = true;
-    if (recipe.newness > 0 && !sample) ({ pool, reached } = await discover(recipe, report));
+    if (recipe.newness > 0 && !sample && lookups) ({ pool, reached } = await discover(recipe, report));
     const result = compose({ ...engine, clock: Date.now() }, recipe, pool);
     if (recipe.newness > 0 && !reached) result.notes.unshift({ kind: 'offline' });
     if (recipe.newness > 0 && sample) result.notes.unshift({ kind: 'sample' });
     return result;
   },
   async alternatives({ recipe, tracks, index }, report) {
-    const pool = tracks[index]?.isNew && !sample ? (await discover(recipe, report)).pool : [];
+    const pool = tracks[index]?.isNew && !sample && lookups ? (await discover(recipe, report)).pool : [];
     return alternatives({ ...engine, clock: Date.now() }, recipe, tracks, index, pool);
   },
   /** Showing the same songs over and over is how recommenders go stale. Remember what was offered. */
@@ -189,12 +180,13 @@ const actions = {
     const mine = epoch;
     let found = 0, failures = 0;
     for (const [n, artist] of wanted.entries()) {
+      if (!lookups || mine !== epoch) break;
       const s = library.tracks.findIndex((_, x) => engine.profile.artistOf[x] === artist.i && engine.profile.loved[x]);
-      try { const { genres: list } = await api('genres', library.tracks[s]); if (mine !== epoch) return summary(); autoGenres[artist.key] = list || []; if (list) found++; failures = 0; } catch { if (++failures >= 3) break; }
+      try { const { genres: list } = await api('genres', library.tracks[s], mine); if (mine !== epoch) return summary(); autoGenres[artist.key] = list || []; if (list) found++; failures = 0; } catch { if (++failures >= 3) break; }
       report({ done: n + 1, total: wanted.length });
-      if (n % 10 === 9) await store.put('kv', 'autoGenres', autoGenres);
+      if (n % 10 === 9 && mine === epoch) await store.put('kv', 'autoGenres', autoGenres);
     }
-    if (found) { await store.put('kv', 'autoGenres', autoGenres); engine.genres = { ...autoGenres, ...genres }; }
+    if (found && mine === epoch) { await store.put('kv', 'autoGenres', autoGenres); engine.genres = { ...autoGenres, ...genres }; }
     return summary();
   },
   async setGenres({ artist, list }) { const key = artistKey(artist); if (list.length) genres[key] = list; else delete genres[key]; if (!sample) await store.put('kv', 'genres', genres); engine.genres = { ...autoGenres, ...genres }; return summary(); },

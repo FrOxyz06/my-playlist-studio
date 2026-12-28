@@ -96,7 +96,7 @@ test('an interrupted save continues the same playlist with no repeats', async ()
   await assert.rejects(s.save(plan)); assert.equal(state.created, 1);
   state.fail = null; const result = await s.save({ ...plan, job });
   assert.equal(state.created, 1); assert.deepEqual(state.items, uris); assert.match(result.url, /playlist\/P1$/);
-  await s.save({ ...plan, job }); assert.deepEqual(state.items, uris, 'saving again changes nothing');
+  assert.equal((await s.save({ ...plan, job })).already, true, 'saving again says so'); assert.deepEqual(state.items, uris, 'and changes nothing');
   await s.save({ ...plan, job, name: 'Another' }); assert.equal(state.created, 2);
   await assert.rejects(s.save({ ...plan, uris: [] }), /None of these/);
 });
@@ -106,4 +106,21 @@ test('songs are found by link, then free lookup, then careful search; misses are
   const { uris, missing } = await s.match(tracks, { lookup: async (t) => (t.title === 'Free' ? uri(3) : null) });
   assert.deepEqual(uris, [uri(1), uri(2), uri(3)]); assert.deepEqual(missing.map((t) => t.title), ['Gone']);
   assert.ok(requests.every((r) => /limit=10/.test(r.url)));
+});
+
+test('giving up on another client leaves the current connection and its client alone', async () => {
+  const other = 'a'.repeat(32), d = desk(session({ expires: 0 })), s = await make(d);
+  await s.connect({ clientId: other, target: 'p1' });
+  assert.equal(s.client(), s.defaultClient);
+  route = (url) => (url.includes('/api/token') ? token() : ok({ id: 'me' })); await s.api('/me');
+  assert.equal(requests[0].body.get('client_id'), s.defaultClient);
+  // Finishing it does switch, and remembers which playlist was being sent.
+  location.search = '?code=C&state=' + JSON.parse(sessionStorage.getItem('playlist-studio-spotify-pending')).state;
+  const back = createSpotify({ desktop: d }); await back.start(); location.search = '';
+  assert.equal(requests.at(-1).body.get('client_id'), other); assert.equal(back.client(), other); assert.equal(back.returnTo(), 'p1');
+});
+test('a stray return does not cancel the sign-in under way', async () => {
+  const s = createSpotify(); await s.connect({}); location.search = '?code=C&state=stranger';
+  await assert.rejects(createSpotify().start(), /could not be verified/); location.search = '';
+  assert.ok(sessionStorage.getItem('playlist-studio-spotify-pending'));
 });

@@ -6,7 +6,7 @@ const log = require('electron-log/main');
 const ORIGIN = 'http://127.0.0.1:8791', MONTH = 30 * 86400000;
 const CHROME = { dark: { color: '#1C1A21', symbolColor: '#EDEAF2' }, light: { color: '#E9E7EE', symbolColor: '#211E29' } };
 const EXTERNAL = new Set(['accounts.spotify.com', 'open.spotify.com', 'www.spotify.com', 'support.spotify.com', 'developer.spotify.com', 'www.last.fm', 'www.youtube.com', 'music.youtube.com', 'console.cloud.google.com', 'listenbrainz.org', 'github.com']);
-let window, server;
+let window, server, awaiting = null; // the sign-in this app started, if any
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -74,9 +74,16 @@ async function start() {
   });
   handle('chrome:appearance', (name) => { if (CHROME[name]) { window.setTitleBarOverlay({ ...CHROME[name], height: 48 }); window.setBackgroundColor(CHROME[name].color); } });
   handle('open', (url) => external(url));
+  handle('data:forget', async () => { await youtube.abandon(); await window.webContents.session.clearCache(); });
 
   const { createServer } = await import('../server/server.js');
-  server = createServer({ dataDir: data, onCallback: (search) => { if (window && !window.isDestroyed()) { window.loadURL(ORIGIN + '/' + search); window.show(); window.focus(); } } });
+  server = createServer({ dataDir: data, onCallback: (search) => {
+    // Only the sign-in started here may reload the page. Old tabs and other sites cannot.
+    if (!awaiting || new URLSearchParams(search).get('state') !== awaiting || !window || window.isDestroyed()) return false;
+    awaiting = null;
+    window.loadURL(ORIGIN + '/' + search); window.show(); window.focus();
+    return true;
+  } });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(8791, '127.0.0.1', resolve); });
 
   window = new BrowserWindow({
@@ -103,7 +110,7 @@ async function start() {
   setInterval(() => updates.check(false), 6 * 3600000).unref();
 }
 
-function external(url) { try { const u = new URL(url); if (u.protocol === 'https:' && EXTERNAL.has(u.hostname)) shell.openExternal(u.href); } catch { /* not a link */ } }
+function external(url) { try { const u = new URL(url); if (u.protocol === 'https:' && EXTERNAL.has(u.hostname)) { if (u.hostname === 'accounts.spotify.com' && u.searchParams.has('redirect_uri')) awaiting = u.searchParams.get('state'); shell.openExternal(u.href); } } catch { /* not a link */ } }
 
 async function savedBounds(file) {
   const fallback = { width: 1280, height: 860 };

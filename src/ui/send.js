@@ -18,7 +18,7 @@ export function sendToSpotify(playlist, save) {
 
   if (!spotify.connected() || !spotify.canSave()) return void show(
     h('p', {}, 'Connect Spotify once and Playlist Studio can create this playlist in your account. It can only create and fill playlists; it cannot see your password.'),
-    h('div', { class: 'sheet-actions' }, connectButton('Connect Spotify', (error) => show(problem(error)))));
+    h('div', { class: 'sheet-actions' }, connectButton('Connect Spotify', (error) => show(problem(error)), { target: playlist.id })));
   form();
 
   function form(error) {
@@ -39,7 +39,7 @@ export function sendToSpotify(playlist, save) {
         if (missing.length && !accepted) return partial(uris, missing);
         progress.at(0, uris.length, 'Saving the playlist');
         const result = await spotify.save({ name: playlist.name, uris, isPublic, job: playlist.sent?.spotify, onJob: (job) => { playlist.sent = { ...playlist.sent, spotify: job }; save(); }, onProgress: ({ done, total }) => progress.at(done, total) });
-        done(result, missing);
+        done(result, missing, uris);
       });
     } catch (error) { active = false; form(error); } finally { active = false; }
   }
@@ -48,8 +48,10 @@ export function sendToSpotify(playlist, save) {
       h('ul', { class: 'list' }, missing.map((t) => h('li', {}, h('span', {}, t.title + ' by ' + t.artist)))),
       h('div', { class: 'sheet-actions' }, button('Cancel', () => s.close()), uris.length > 0 && button('Save the other ' + uris.length, () => run({ uris, missing }), { kind: 'primary' })));
   }
-  function done(result, missing) {
+  function done(result, missing, uris) {
     changed('sent');
+    if (result.already) return void show(h('p', {}, 'You have already saved this playlist to Spotify, and it has not changed since. If you deleted it there, save a new copy.'),
+      h('div', { class: 'sheet-actions' }, button('Save a new copy', () => { playlist.sent = { ...playlist.sent, spotify: null }; run({ uris, missing }); }), button('Open in Spotify', () => { open(result.url, '_blank', 'noopener'); s.close(); }, { kind: 'primary' })));
     show(h('p', {}, `“${playlist.name}” is on Spotify with ${plural(result.count, 'song')}.` + (missing.length ? ` ${plural(missing.length, 'song was', 'songs were')} left out.` : '')),
       h('div', { class: 'sheet-actions' }, button('Done', () => s.close()), button('Open in Spotify', () => { open(result.url, '_blank', 'noopener'); s.close(); }, { kind: 'primary' })));
   }

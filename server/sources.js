@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -15,14 +16,21 @@ const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
  */
 export function createSources({ cacheDir, loadLastfmKey = async () => null, fetch: request = globalThis.fetch, pace = { 'labs.api.listenbrainz.org': 350, 'api.listenbrainz.org': 1000, 'ws.audioscrobbler.com': 250, 'coverartarchive.org': 120 } }) {
   const pending = new Map(), next = new Map(), pausedUntil = new Map();
+  let running = new AbortController();
+  // A lookup takes several requests. All of them follow the signal that was current when it began.
+  const scope = new AsyncLocalStorage(), begin = (task) => (...args) => scope.run(running.signal, task, ...args);
+  const stop = () => { running.abort(); running = new AbortController(); next.clear(); const left = [...pending.values()]; pending.clear(); return left; };
 
   async function polite(url, options = {}) {
-    const host = new URL(url).hostname, now = Date.now();
+    const host = new URL(url).hostname, now = Date.now(), signal = scope.getStore();
+    signal.throwIfAborted();
     if ((pausedUntil.get(host) || 0) > now) throw new Error('paused');
     const at = Math.max(now, next.get(host) || 0);
     next.set(host, at + (pace[host] ?? 300));
-    if (at > now) await new Promise((r) => setTimeout(r, at - now));
-    const response = await request(url, { ...options, headers: { 'User-Agent': 'desktop-playlist-app/2.0', ...options.headers }, signal: AbortSignal.timeout(15000) });
+    if (at > now) await new Promise((r) => { const timer = setTimeout(r, at - now); signal.addEventListener('abort', () => { clearTimeout(timer); r(); }, { once: true }); });
+    signal.throwIfAborted();
+    const response = await request(url, { ...options, headers: { 'User-Agent': 'desktop-playlist-app/2.0', ...options.headers }, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
+    signal.throwIfAborted();
     if (response.status === 429 || response.status === 503) pausedUntil.set(host, Date.now() + Math.min(120, Number(response.headers.get('Retry-After')) || 20) * 1000);
     return response;
   }
@@ -37,18 +45,21 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
   /** Remember successful answers, including "nothing exists". Network failures are not remembered. */
   function cached(kind, id, load) {
     const key = kind + '\n' + id;
-    if (!pending.has(key))
-      pending.set(key, (async () => {
-        const target = file(kind, id, '.json');
+    if (!pending.has(key)) {
+      const answer = (async () => {
+        const target = file(kind, id, '.json'), signal = scope.getStore();
         try {
           const saved = JSON.parse(await fs.readFile(target, 'utf8'));
           if (Date.now() - saved.at < (saved.value === null ? MISSING : FOUND)) return saved.value;
         } catch { /* not cached yet */ }
         const value = (await load()) ?? null;
+        signal.throwIfAborted();
         await fs.mkdir(path.dirname(target), { recursive: true });
         await fs.writeFile(target, JSON.stringify({ at: Date.now(), value }));
         return value;
-      })().finally(() => pending.delete(key)));
+      })().finally(() => { if (pending.get(key) === answer) pending.delete(key); });
+      pending.set(key, answer);
+    }
     return pending.get(key);
   }
 
@@ -83,25 +94,25 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
 
   return {
     /** One list per source, best first. `reached` is false when no source could be contacted at all. */
-    async similar(artist, title) {
+    similar: begin(async (artist, title) => {
       const results = await Promise.allSettled([listenBrainz(artist, title), lastfm(artist, title)]);
       return { reached: results.some((r) => r.status === 'fulfilled'), lists: results.filter((r) => r.status === 'fulfilled' && r.value?.length).map((r) => r.value) };
-    },
+    }),
     /** Broad genres for an artist, using one of their songs to be sure which artist is meant. */
-    genres: (artist, title) => cached('genres', artist, async () => {
+    genres: begin((artist, title) => cached('genres', artist, async () => {
       const id = await identify(artist, title);
       if (!id?.artist) return null;
       const [row] = (await json(LISTENS + 'metadata/artist/?' + new URLSearchParams({ artist_mbids: id.artist, inc: 'tag' }))) || [];
       const tags = (row?.tag?.artist || []).filter((t) => t.genre_mbid && t.count > 0).sort((a, b) => b.count - a.count).slice(0, 4).map((t) => t.tag);
       return tags.length ? tags : null;
-    }),
-    spotifyUri: (artist, title) => cached('spotify', artist + '\n' + title, async () => {
+    })),
+    spotifyUri: begin((artist, title) => cached('spotify', artist + '\n' + title, async () => {
       const [row] = (await json(LABS + 'spotify-id-from-metadata/json?' + new URLSearchParams({ artist_name: artist, release_name: '', track_name: title }))) || [];
       const id = (row?.spotify_track_ids || []).find((x) => /^[A-Za-z0-9]{22}$/.test(x));
       return id ? 'spotify:track:' + id : null;
-    }),
+    })),
     /** A 250-pixel cover as bytes, or null. */
-    async artwork(artist, title) {
+    artwork: begin(async (artist, title) => {
       const id = await identify(artist, title);
       if (!MBID.test(id?.release || '')) return null;
       const target = file('covers', id.release, '.jpg');
@@ -117,7 +128,9 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
         return true;
       });
       return found ? fs.readFile(target).catch(() => null) : null;
-    },
-    clearCache: () => fs.rm(cacheDir, { recursive: true, force: true }),
+    }),
+    /** Give up everything queued or under way, for when lookups are turned off. */
+    stop() { stop(); },
+    async clearCache() { await Promise.allSettled(stop()); await fs.rm(cacheDir, { recursive: true, force: true }); },
   };
 }

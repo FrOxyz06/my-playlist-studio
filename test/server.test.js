@@ -7,12 +7,12 @@ import { after, before, test } from 'node:test';
 import { createServer } from '../server/server.js';
 import { createSources } from '../server/sources.js';
 
-let cleared = 0, dir, server, callbacks = [], upstream;
+let cleared = 0, stopped = 0, dir, server, callbacks = [], upstream;
 const HOST = '127.0.0.1:8791', ORIGIN = 'http://' + HOST, KEY = 'a'.repeat(32);
 before(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-server-'));
-  const sources = { similar: async () => ({ reached: true, lists: [] }), genres: async () => ['jazz'], spotifyUri: async () => null, clearCache: async () => { cleared++; }, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
-  server = createServer({ dataDir: dir, sources, onCallback: (q) => callbacks.push(q), fetch: (...a) => upstream(...a) });
+  const sources = { similar: async () => ({ reached: true, lists: [] }), genres: async () => ['jazz'], spotifyUri: async () => null, clearCache: async () => { cleared++; }, stop: () => { stopped++; }, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
+  server = createServer({ dataDir: dir, sources, onCallback: (q) => (/state=mine/.test(q) ? callbacks.push(q) : false), fetch: (...a) => upstream(...a) });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
 });
 after(async () => { server.close(); await fs.rm(dir, { recursive: true, force: true }); });
@@ -43,9 +43,14 @@ test('saved lookups can be deleted, but only by this app', async () => {
   assert.equal((await call('/api/lookups', { method: 'DELETE', headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' } })).status, 403);
   assert.equal((await call('/api/lookups', { method: 'DELETE', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } })).status, 200);
   assert.equal(cleared, 1);
+  assert.equal((await call('/api/lookups', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } })).status, 200);
+  assert.equal(stopped, 1);
+  assert.equal((await call('/api/genres?artist=A&title=B')).status, 403, 'nothing is looked up while off');
+  await call('/api/lookups?on=1', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } });
+  assert.equal((await call('/api/genres?artist=A&title=B')).status, 200);
 });
 test('failures do not reveal internals', async () => { const r = await call('/api/artwork?artist=Boom&title=B'); assert.equal(r.status, 502); assert.ok(!/secret|C:/.test(r.text)); });
-test('the sign-in return is passed on once and shows nothing sensitive', async () => { const r = await call('/callback?code=abc&state=def', { headers: { 'Sec-Fetch-Site': 'cross-site' } }); assert.equal(r.status, 200); assert.ok(!/abc/.test(r.text)); assert.deepEqual(callbacks, ['?code=abc&state=def']); });
+test('the sign-in return is passed on once and shows nothing sensitive', async () => { const r = await call('/callback?code=abc&state=mine', { headers: { 'Sec-Fetch-Site': 'cross-site' } }); assert.equal(r.status, 200); assert.ok(!/abc/.test(r.text)); assert.deepEqual(callbacks, ['?code=abc&state=mine']); });
 test('a Last.fm key is checked, stored, never returned, and only accepted from this app', async () => {
   upstream = async () => { throw new Error('must not be contacted'); };
   assert.equal((await post({ key: KEY }, { Origin: 'https://evil.example' })).status, 403);
@@ -82,4 +87,18 @@ test('being offline is reported and not remembered; rate limits pause a host', a
   const limited = createSources({ cacheDir: path.join(dir, 'c3'), pace: {}, fetch: async () => { count++; return reply({}, 429); } });
   await assert.rejects(limited.genres('A', 'B')); await assert.rejects(limited.genres('C', 'D'));
   assert.equal(count, 1, 'no more requests are sent while a host asks us to wait');
+});
+
+test('turning lookups off gives up queued requests and writes nothing more', async () => {
+  const cacheDir = path.join(dir, 'c4'); let asked = 0, release;
+  const s = createSources({ cacheDir, pace: { 'labs.api.listenbrainz.org': 40 }, fetch: async (_url, { signal }) => { asked++; await new Promise((r) => { release = r; signal.addEventListener('abort', r); }); return new Response('[]'); } });
+  const all = Promise.allSettled(Array.from({ length: 8 }, (_, i) => s.spotifyUri('Artist', 'Song ' + i)));
+  while (!asked) await new Promise((r) => setTimeout(r, 5));
+  await s.clearCache(); release();
+  assert.ok((await all).every((r) => r.status === 'rejected'));
+  const soFar = asked; await new Promise((r) => setTimeout(r, 120));
+  assert.equal(asked, soFar); assert.ok(asked < 8); await assert.rejects(fs.access(cacheDir));
+});
+test('a sign-in the app did not start is turned away', async () => {
+  assert.equal((await call('/callback?code=x&state=stranger')).status, 400);
 });

@@ -8,6 +8,25 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 const problems = [], results = [], external = [];
 require('electron').shell.openExternal = async (url) => { external.push(url); };
 app.on('browser-window-created', (_e, w) => w.webContents.on('console-message', (e) => { if (e.level === 'error') problems.push(e.message); }));
+
+// Stand-ins for every outside service, so this test never touches the network.
+const lookups = [], spotify = { playlists: [], items: {} }, id = (text) => [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0') + '-0000-0000-0000-000000000000';
+globalThis.fetch = async (url) => {
+  const u = new URL(url); lookups.push(u.href); await sleep(120);
+  if (u.pathname.includes('acr-lookup')) return Response.json([{ recording_mbid: id(u.search), artist_mbids: [id('a')] }]);
+  if (u.pathname.includes('similar-recordings')) return Response.json(Array.from({ length: 30 }, (_, i) => ({ recording_name: 'Fresh ' + i, artist_credit_name: 'Newcomer ' + i, score: 100 - i, recording_mbid: id('r' + i) })));
+  return Response.json([]);
+};
+app.whenReady().then(() => require('electron').session.defaultSession.protocol.handle('https', async (request) => {
+  const u = new URL(request.url), headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' }, reply = (value) => Response.json(value, { headers });
+  if (request.method === 'OPTIONS') return new Response('', { headers });
+  if (u.pathname === '/api/token') return reply({ access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 3600, scope: 'playlist-modify-private playlist-modify-public' });
+  if (u.pathname === '/v1/me') return reply({ id: 'tester', display_name: 'Test Listener', images: [] });
+  if (u.pathname === '/v1/search') { const [, name, artist] = /^track:(.*) artist:(.*)$/.exec(u.searchParams.get('q')) || []; return reply({ tracks: { items: name ? [{ name, artists: [{ name: artist }], uri: 'spotify:track:' + id(name + artist).replaceAll('-', '').slice(0, 22), duration_ms: 200000 }] : [] } }); }
+  if (u.pathname === '/v1/me/playlists') { spotify.playlists.push((await request.json()).name); return reply({ id: 'made' + spotify.playlists.length }); }
+  if (/items$/.test(u.pathname)) { const key = u.pathname.split('/')[3], { uris } = await request.json(); spotify.items[key] = request.method === 'PUT' ? uris : [...(spotify.items[key] || []), ...uris]; return reply({}); }
+  return new Response('', { status: 404, headers });
+}));
 require('../../desktop/main.cjs');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -82,10 +101,54 @@ app.whenReady().then(async () => {
   await check('offline means offline: nothing was looked up', async () => {
     const urls = await run(() => performance.getEntriesByType('resource').map((r) => r.name)); assert.ok(!urls.some((u) => /\/api\/(similar|genres|artwork|spotify-uri)/.test(u) || !u.startsWith('http://127.0.0.1:8791/')), urls.filter((u) => /api/.test(u)).join());
   });
+  await check('blending with a friend respects locks and removals, and swapping stays offline', async () => {
+    await drop('sam.json', JSON.stringify({ format: 'playlist-studio-taste', version: 1, name: 'Sam', songs: Array.from({ length: 30 }, (_, i) => ({ title: 'Theirs ' + i, artist: 'Band ' + i, strength: 9 })) }));
+    await until(() => document.querySelector('.name')?.value === 'With Sam' && document.querySelectorAll('.track').length === 25, 'blend');
+    const at = await run(() => { const rows = [...document.querySelectorAll('.track')], i = rows.findIndex((r) => /^Theirs/.test(r.querySelector('b').textContent)); rows[i].querySelector('[aria-label^=Swap]').click(); return i; });
+    await until(() => document.querySelector('.swap button, .swap .hint:not(:empty)') && !/Finding/.test(document.querySelector('.swap').textContent), 'alternatives'); assert.equal(lookups.length, 0); await key('Escape');
+    const gone = (await titles())[at]; await run((i) => document.querySelectorAll('.track')[i].focus(), at); await key('Delete');
+    const locked = (await titles())[9]; await run(() => document.querySelectorAll('.track')[9].focus()); await key('L');
+    for (let i = 0; i < 3; i++) { await click('Shuffle again'); await sleep(250); assert.equal((await titles())[9], locked); assert.ok(!(await titles()).includes(gone)); }
+  });
   await check('Spotify and YouTube open their setup steps, and sign-in leaves for the real browser', async () => {
-    await run(() => document.querySelector('.shelf-item').click()); await sleep(150); await click('Send to Spotify'); await until(() => /Connect Spotify once/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'spotify'); await click('Connect Spotify'); await sleep(400);
+    await run(() => [...document.querySelectorAll('.shelf-item')].find((b) => /Artist 3/.test(b.textContent)).click()); await sleep(150); await click('Send to Spotify'); await until(() => /Connect Spotify once/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'spotify'); await click('Connect Spotify'); await sleep(400);
     assert.equal(external.length, 1); assert.equal(new URL(external[0]).origin, 'https://accounts.spotify.com'); assert.ok(page.getURL().startsWith('http://127.0.0.1:8791')); await click('Close');
     await click('YouTube'); await until(() => /own Google project/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'youtube'); await click('Close');
+  });
+  await check('signing in returns to the playlist being sent, and saves it', async () => {
+    const kept = await run(async () => { const { state } = await import('/src/ui/state.js'); return state.playlists.find((p) => p.id === state.openId)?.name; }); assert.ok(kept);
+    const callback = (search) => new Promise((resolve, reject) => require('node:http').get({ host: '127.0.0.1', port: 8791, path: '/callback' + search }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject));
+    await run(() => { window.untouched = true; });
+    assert.equal(await callback('?code=x&state=stranger'), 400); await sleep(200); assert.ok(await run(() => window.untouched), 'a stranger cannot reload the app');
+    assert.equal(await callback('?code=x&state=' + new URL(external[0]).searchParams.get('state')), 200);
+    await until(() => !window.untouched && [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Save to Spotify'), 'return from sign-in');
+    assert.equal(await run(() => document.querySelector('.name').value), kept); assert.equal(await run(() => document.querySelector('dialog input').value), kept);
+    const wanted = await titles(); await click('Save to Spotify'); await until(() => /is on Spotify with/.test(document.querySelector('dialog')?.innerText || ''), 'saved');
+    assert.deepEqual(spotify.playlists, [kept]); assert.equal(spotify.items.made1.length, wanted.length); await click('Done');
+    await click('Send to Spotify'); await click('Save to Spotify'); await until(() => /already saved/.test(document.querySelector('dialog')?.innerText || ''), 'already saved'); assert.equal(spotify.playlists.length, 1);
+    await click('Save a new copy'); await until(() => /is on Spotify with/.test(document.querySelector('dialog')?.innerText || ''), 'new copy'); assert.equal(spotify.playlists.length, 2); await click('Done');
+  });
+  await check('renames are saved per playlist, and undoing a delete keeps the open one connected', async () => {
+    await run(() => { const n = document.querySelector('.name'); n.value = 'Renamed'; n.dispatchEvent(new Event('change')); }); await click('Make another like this'); await sleep(500);
+    await reload(); await until(() => [...document.querySelectorAll('.shelf-item b')].some((b) => b.textContent === 'Renamed'), 'rename kept');
+    await run(() => [...document.querySelectorAll('.shelf-item')].find((b) => /From Sam/.test(b.textContent)).click()); await sleep(100); await click('More'); await sleep(100); await click('Delete playlist'); await sleep(150);
+    await run(() => [...document.querySelectorAll('.shelf-item')].find((b) => /Renamed/.test(b.textContent)).click()); await sleep(100); await click('Undo'); await sleep(200);
+    const [first] = await titles(); await run(() => document.querySelector('.track').focus()); await key('Delete'); await click('Make a playlist'); await sleep(100);
+    await run(() => [...document.querySelectorAll('.shelf-item')].find((b) => /Renamed/.test(b.textContent)).click()); await sleep(100); assert.ok(!(await titles()).includes(first)); assert.ok(await run(() => [...document.querySelectorAll('.shelf-item')].some((b) => /From Sam/.test(b.textContent))));
+  });
+  await check('keyboard focus survives recipe changes', async () => {
+    await click('Make a playlist'); await until(() => document.querySelectorAll('.track').length > 5 && !document.querySelector('.loading'), 'draft'); await run(() => document.querySelector('[aria-label="Five more songs"]').focus());
+    const length = await run(() => parseInt(document.querySelector('.length output').textContent)); await key('Space'); await sleep(250); await key('Space'); await sleep(250);
+    assert.equal(await run(() => parseInt(document.querySelector('.length output').textContent)), length + 10); assert.equal(await run(() => document.activeElement.getAttribute('aria-label')), 'Five more songs');
+    await run(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Shuffle again').focus()); await key('Space'); await sleep(300); assert.equal(await run(() => document.activeElement.textContent), 'Shuffle again');
+  });
+  await check('edits and navigation during a search for new music are kept', async () => {
+    await run(async () => (await import('/src/ui/state.js')).online.set(true)); await sleep(100);
+    await run(() => { const r = document.querySelector('input[type=range]'); r.value = 2; r.dispatchEvent(new Event('change')); }); await until(() => document.querySelector('.loading'), 'searching');
+    const [first] = await titles(); await run(() => document.querySelector('.track').focus()); await key('Delete');
+    await click('Settings'); await sleep(200); await click('Make a playlist');
+    await until(() => document.querySelectorAll('.track-new').length > 3 && !document.querySelector('.loading'), 'new music'); assert.ok(!(await titles()).includes(first), 'the removed song stays removed');
+    await run(async () => (await import('/src/ui/state.js')).online.set(false)); await sleep(300); const count = lookups.length; await sleep(1500); assert.equal(lookups.length, count, 'nothing is looked up after turning it off');
   });
   await check('an update prompt waits for an answer, and Escape means later', async () => {
     page.send('updates:prompt', { id: 'x', title: 'Update ready', message: 'Restart?', buttons: ['Restart and install', 'Later'] }); await until(() => /Update ready/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'prompt');
@@ -95,6 +158,11 @@ app.whenReady().then(async () => {
   await check('deleting everything removes both the new and the old copy', async () => {
     await click('Settings'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Delete everything'), 'settings'); await click('Delete everything'); await run(() => document.querySelector('dialog .button.danger').click()); await until(() => document.querySelector('.welcome'), 'empty');
     await reload(); await until(() => document.querySelector('.welcome'), 'still empty'); assert.ok(!(await run(async () => (await indexedDB.databases()).some((d) => d.name === 'playlist-studio-history'))));
+  });
+  await check('the sample can open shared playlists and delete kept ones', async () => {
+    await click('Try the sample'); await until(() => document.querySelectorAll('.track').length === 25, 'sample'); await click('Keep'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Make another like this'), 'kept');
+    await click('More'); await sleep(100); await click('Delete playlist'); await until(() => !document.querySelector('.shelf-item'), 'deleted');
+    await drop('mix.playlist.json', JSON.stringify({ format: 'playlist-studio', version: 1, name: 'From Kim', tracks: [{ title: 'Z', artist: 'Q' }] })); await until(() => document.querySelector('.name')?.value === 'From Kim', 'shared');
   });
   await check('no errors were logged', async () => assert.deepEqual(problems, []));
 

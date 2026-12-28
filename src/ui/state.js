@@ -26,7 +26,13 @@ export const changed = (name) => bus.dispatchEvent(new Event(name));
 export async function working(task) { state.busy++; try { return await task(); } finally { state.busy--; } }
 
 // Online lookups are off until chosen. They send song and artist names, never plays or dates.
-export const online = { asked: () => localStorage.getItem('studio-online') !== null, on: () => localStorage.getItem('studio-online') === 'on' && !state.summary.sample, set(value) { localStorage.setItem('studio-online', value ? 'on' : 'off'); changed('online'); } };
+export const online = { asked: () => localStorage.getItem('studio-online') !== null, on: () => localStorage.getItem('studio-online') === 'on' && !state.summary.sample, async set(value) {
+  localStorage.setItem('studio-online', value ? 'on' : 'off');
+  ask('lookups', { on: value });
+  await fetch('/api/lookups?on=' + (value ? 1 : 0), { method: 'POST', headers: { 'Content-Type': 'application/json' } }).catch(() => {});
+  changed('online');
+} };
+ask('lookups', { on: localStorage.getItem('studio-online') === 'on' });
 
 /** Leading artists keep one colour everywhere. Others get a quieter tint, so a colour never claims to be someone else. */
 let lead = new Map();
@@ -58,21 +64,47 @@ export function nameFor(recipe) {
 
 const strip = ({ dragging: _d, ...track }) => track;
 export async function persist(playlist) {
-  if (state.summary.sample) return; // a made-up listener's playlists never mix with real ones
+  // A made-up listener's playlists never mix with real ones, and a draft that was replaced or deleted stays gone.
+  if (playlist.sample || (playlist.id === 'draft' && (state.summary.sample || state.draft !== playlist))) return;
   await ask('savePlaylist', { playlist: { ...playlist, tracks: playlist.tracks.map(strip), updated: Date.now() } });
 }
+/** Save shortly after the last change. Each playlist has its own timer, so one never cancels another's. */
+const waitingToSave = new Map();
+export function saveSoon(playlist, onError) {
+  clearTimeout(waitingToSave.get(playlist.id)?.timer);
+  waitingToSave.set(playlist.id, { playlist, onError, timer: setTimeout(() => flush(playlist.id), 250) });
+}
+function flush(id) {
+  const { playlist, onError, timer } = waitingToSave.get(id);
+  clearTimeout(timer);
+  waitingToSave.delete(id);
+  persist(playlist).then(() => { if (id !== 'draft') changed('playlists'); }, (error) => onError?.(error));
+}
+export const forgetSaves = (ids = [...waitingToSave.keys()]) => { for (const id of ids) { clearTimeout(waitingToSave.get(id)?.timer); waitingToSave.delete(id); } };
+addEventListener('pagehide', () => [...waitingToSave.keys()].forEach(flush));
+
 export async function loadPlaylists() {
-  if (state.summary.sample) return changed('playlists');
-  const all = await ask('playlists');
-  state.playlists = all.filter((p) => p.id !== 'draft').sort((a, b) => b.created - a.created);
-  state.draft ??= all.find((p) => p.id === 'draft') || null;
+  const all = await ask('playlists'), open = new Map(state.playlists.map((p) => [p.id, p])), { sample } = state.summary;
+  // What is already open is the newest copy. Replacing it would strand the editor's changes.
+  state.playlists = [...(sample ? state.playlists.filter((p) => p.sample) : []), ...all.filter((p) => p.id !== 'draft').map((p) => open.get(p.id) || p)].sort((a, b) => b.created - a.created);
+  if (!sample) state.draft ??= all.find((p) => p.id === 'draft') || null;
+  changed('playlists');
+}
+export async function addPlaylist(playlist) {
+  await persist(playlist);
+  state.playlists = [playlist, ...state.playlists.filter((p) => p.id !== playlist.id)].sort((a, b) => b.created - a.created);
+  changed('playlists');
+}
+export async function removePlaylist(id) {
+  forgetSaves([id]);
+  await ask('deletePlaylist', { id });
+  state.playlists = state.playlists.filter((p) => p.id !== id);
   changed('playlists');
 }
 export async function keep(playlist) {
-  const saved = { ...playlist, id: crypto.randomUUID(), created: Date.now() };
-  await persist(saved);
-  if (state.summary.sample) state.playlists = [saved, ...state.playlists];
-  if (playlist.id === 'draft') { state.draft = null; await ask('deletePlaylist', { id: 'draft' }); }
-  await loadPlaylists();
-  return state.playlists.find((p) => p.id === saved.id);
+  const saved = { ...playlist, id: crypto.randomUUID(), created: Date.now(), stale: false, sample: !!state.summary.sample };
+  await addPlaylist(saved);
+  forgetSaves(['draft']); state.draft = null;
+  await ask('deletePlaylist', { id: 'draft' });
+  return saved;
 }

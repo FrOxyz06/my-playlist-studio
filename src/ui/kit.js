@@ -61,12 +61,12 @@ export function toast(message, action) {
 }
 
 /** Floating panel anchored to a control. Light dismiss and Escape come from the platform. */
-export function popover(anchor, content, { align = 'start', label } = {}) {
+export function popover(anchor, content, { align = 'start', label, home = null } = {}) {
   document.querySelectorAll('.popover').forEach((p) => p.remove());
   const panel = h('div', { class: 'popover', popover: 'auto', role: 'dialog', 'aria-label': label }, content);
   // Inside a modal dialog the panel must join that dialog, or it would be inert.
   (anchor.closest('dialog') || document.body).append(panel);
-  panel.addEventListener('toggle', (e) => { if (e.newState === 'closed') { panel.remove(); anchor.setAttribute('aria-expanded', 'false'); if (panel.contains(document.activeElement) || document.activeElement === document.body) anchor.focus({ preventScroll: true }); } });
+  panel.addEventListener('toggle', (e) => { if (e.newState === 'closed') { panel.remove(); anchor.setAttribute('aria-expanded', 'false'); if (panel.contains(document.activeElement) || document.activeElement === document.body) (anchor.isConnected ? anchor : home?.())?.focus({ preventScroll: true }); } });
   panel.showPopover();
   anchor.setAttribute('aria-expanded', 'true');
   const a = anchor.getBoundingClientRect(), p = panel.getBoundingClientRect();
@@ -74,6 +74,15 @@ export function popover(anchor, content, { align = 'start', label } = {}) {
   panel.style.left = Math.max(8, Math.min(innerWidth - p.width - 8, left)) + 'px';
   panel.style.top = Math.max(8, below ? a.bottom + 6 : a.top - p.height - 6) + 'px';
   return panel;
+}
+/** Redraw part of the page without dropping the keyboard user: focus goes to the control with the same name. */
+export function keepFocus(container, draw) {
+  const name = (node) => node.dataset.name || (node.type === 'radio' ? node.name + node.value : node.getAttribute('aria-label') || node.textContent);
+  const active = container().contains(document.activeElement) ? name(document.activeElement) : null;
+  draw();
+  if (active === null || container().contains(document.activeElement)) return;
+  const options = [...container().querySelectorAll('button:not(:disabled), input')];
+  (options.find((n) => name(n) === active) || options.find((n) => n.matches('input:checked')) || options[0])?.focus({ preventScroll: true });
 }
 export function menu(anchor, items, options) {
   const list = h('div', { class: 'menu', role: 'menu' }, items.filter(Boolean).map((item) => item === '-' ? h('hr', {}) : h('button', { type: 'button', role: 'menuitem', class: item.danger ? 'danger' : '', disabled: item.disabled, onClick: () => { panel.hidePopover(); item.run(); } }, item.glyph && icon(item.glyph, 16), h('span', {}, item.label), item.hint && h('kbd', {}, item.hint))));
