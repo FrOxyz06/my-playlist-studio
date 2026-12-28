@@ -25,7 +25,7 @@ Read directly in the linked pages. These are individual complaints, not measured
 
 | Fact | Source | Consequence |
 | --- | --- | --- |
-| Small Spotify apps are limited to the owner and five users, and the owner needs Premium | [Access tiers](https://developer.spotify.com/documentation/web-api/concepts/access-tiers) | Everything works without Spotify. Users can bring their own Client ID |
+| Small Spotify apps (now called the Personal tier) are limited to the owner and five users, and the owner needs Premium | [Access tiers](https://developer.spotify.com/documentation/web-api/concepts/access-tiers) | Everything works without Spotify. Users can bring their own Client ID |
 | Recommendations, related artists and audio features are closed to new apps | [November 2024 changes](https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api) | No claim of sound analysis. Similarity comes from what was played together |
 | Spotify sign-ins expire six months after approval | [Refresh token change](https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration) | The app already asks again after 30 days |
 | YouTube allows 100 searches a day; adding a song costs 50 of 10,000 units | [Quota costs](https://developers.google.com/youtube/v3/determine_quota_cost) | Matches are remembered, progress is saved per song, links open without quota |
@@ -46,6 +46,21 @@ Read directly in the linked pages. These are individual complaints, not measured
 **ListenBrainz for new songs.** It is open, free and needs no key. It replaces a design that needed a Last.fm key *and* a Spotify sign-in. Part of it runs on their experimental server, so failures fall back to your own songs with a message.
 
 **Old data is copied, not moved.** 2.0 reads the 1.x history once and leaves the original in place until you choose *Delete everything*.
+
+## Security decisions
+
+The full review before release followed [Electron's checklist](https://www.electronjs.org/docs/latest/tutorial/security) and read every file that handles sign-ins, files from others or network replies.
+
+| Decision | Why |
+| --- | --- |
+| The Spotify sign-in lives in the main process and the page asks for named actions | A flaw in the page could otherwise read the tokens |
+| The local service needs a secret made at each start | [Any program or website on the computer can try a local port](https://av.tib.eu/media/51616) |
+| The page may only run its own scripts and reach its own service, enforced with Trusted Types and a content policy | Song names come from files and services nobody controls |
+| [Fuses](https://www.electronjs.org/docs/latest/tutorial/fuses) and [code integrity](https://www.electronjs.org/docs/latest/tutorial/asar-integrity) are on | The installed program cannot be used to run other scripts and refuses changed code |
+| The installer no longer offers a folder | In a shared folder, other accounts could replace the program |
+| The release workflow builds with read access only, pins every action, and [records where a file was built](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) | A bad package must not be able to publish |
+
+**Open question for the owner: signed updates.** An update is checked for damage, not for who made it, so whoever controls the GitHub account controls the updates. Two free ways to close that gap: a signing key only the owner holds, kept off GitHub and checked by the app, or [SignPath's free signing for open source](https://signpath.org/terms), which needs an open-source license in this repository and also removes the Windows warning.
 
 ## Removed
 

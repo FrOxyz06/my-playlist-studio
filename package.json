@@ -9,6 +9,7 @@
     "desktop": "electron .",
     "test": "node --test \"test/*.test.js\"",
     "test:app": "node test/app/start.js",
+    "test:packaged": "node test/app/packaged.cjs",
     "bench": "node bench/run.js",
     "dist:win": "electron-builder --win nsis --x64 --publish never"
   },

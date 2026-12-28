@@ -57,11 +57,11 @@ The built-in sample, which has skip information. It was written alongside the re
 
 | | |
 | --- | --- |
-| Import, from file to saved | 1.1 s |
-| Build a playlist | 25 ms |
-| Search | 3 ms, 23 ms the first time |
-| Longest pause of the window during all of this | 24 ms |
-| Reopen the app to a visible playlist | 0.7 s |
+| Import, from file to saved | 1.7 s |
+| Build a playlist | 31 to 39 ms |
+| Search | 8 ms, about 0.1 s the first time |
+| Longest pause of the window during all of this | 27 ms |
+| Reopen the app to a visible playlist | 1.1 s |
 | Stored size | 3.4 MB, against about 20 MB as JSON |
 
 ## What this does not show

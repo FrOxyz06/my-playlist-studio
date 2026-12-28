@@ -16,12 +16,17 @@ A new Playlist Studio, built around your own listening. Your history, genre labe
 - Forgotten songs are found far more often: in tests on a real year, 17% of the picks were played again within four weeks, up from 5%. Playlists that start from a song also improved. Favorites and recent mixes score the same as before, with more artists and a better order.
 - YouTube matches and progress are kept when you close the app, and a stopped save carries on.
 - A song Spotify cannot find no longer blocks the rest.
-- Large histories import in about a second without freezing the window.
+- Large histories import in a second or two without freezing the window.
+- Search forgives missing punctuation: "acdc" finds AC/DC.
+- Songs with Hindi, Thai or Japanese titles are no longer mixed up with each other.
 
 **Privacy**
 - Online lookups are off until you allow them.
 - *Delete everything* also removes the copy kept by version 1.
-- The page can no longer read your saved Last.fm key.
+- Your Spotify sign-in and Last.fm key are encrypted and kept out of the page that draws the app.
+- A playlist from someone else can never add to your listening history.
+- The app refuses to start if its files were changed.
 
 **Changed**
 - The turntable is gone. Familiar, Discover and Blend became one slider.
+- The installer no longer asks for a folder. It installs for your Windows account only.

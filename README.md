@@ -8,7 +8,7 @@ It is free, needs no account of its own, and works offline.
 
 ## Install
 
-**Windows app.** Download the newest `Playlist-Studio-Setup` file from [Releases](https://github.com/FrOxyz06/my-playlist-studio/releases). The installer is not signed, so Windows may ask you to confirm it.
+**Windows app.** Download the newest `Playlist-Studio-Setup` file from [Releases](https://github.com/FrOxyz06/my-playlist-studio/releases). The installer is not signed, so Windows may ask you to confirm it. [How to check a download](SECURITY.md#checking-a-download).
 
 **From source.** Install Node.js 22 or newer, then:
 
@@ -25,7 +25,7 @@ Only one can run at a time, because both use port 8791.
 1. Open [Spotify's privacy page](https://www.spotify.com/account/privacy/) and request your data. *Account data* covers the last year. *Extended streaming history* covers everything and tells the app about skips, so it gives better results.
 2. When Spotify emails you, drop the ZIP or the JSON files onto the window.
 
-You can import again whenever you like. Plays you already have are ignored. To look around first, choose **Try the sample**.
+You can import again whenever you like. Plays you already have are ignored, and an import can be undone. To look around first, choose **Try the sample**.
 
 ## What it does
 
@@ -62,7 +62,9 @@ YouTube needs your own free Google project. The app walks you through it once. G
 - Your history never leaves your computer. There is no server, account or analytics.
 - Online lookups are off until you say yes. When on, the app sends the titles and artists it needs to [ListenBrainz](https://listenbrainz.org) and the [Cover Art Archive](https://coverartarchive.org), and to Last.fm if you add a key. It never sends dates, play counts or who you are.
 - Spotify and YouTube see only the songs you send them.
-- Sign-ins are encrypted with Windows and expire after 30 days. **Settings, Delete everything** removes the history, playlists and saved lookups.
+- Sign-ins are encrypted with Windows, kept away from the page that draws the app, and expire after 30 days. **Settings, Delete everything** removes the history, playlists and saved lookups.
+
+[How the app is protected, and how to report a problem](SECURITY.md).
 
 ## Development
 
@@ -72,6 +74,7 @@ npm run test:app    # drives the real desktop app in a temporary profile
 npm run bench       # compares the 1.0.21 and 2.0 recommenders on a made-up listener
 npm run bench -- path/to/your/history   # the same on real files; prints totals only
 npm run dist:win    # builds the installer into dist/, never publishes
+npm run test:packaged   # checks the built app: it starts, and refuses changed code
 ```
 
 | Folder | Contents |
@@ -81,6 +84,7 @@ npm run dist:win    # builds the installer into dist/, never publishes
 | `server` | The local server and the online lookups |
 | `desktop` | Electron window, encrypted sign-ins, YouTube, updates |
 | `bench` | The benchmark and a frozen copy of the old recommender |
+| `.claude/skills` | A review checklist for this project, for people and for Claude Code |
 
 More: [how the recommendations were measured](docs/BENCHMARKS.md), [research and decisions](docs/DECISIONS.md), [before and after audit](docs/AUDIT.md).
 
