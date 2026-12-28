@@ -32,7 +32,8 @@
     ],
     "win": {
       "target": "nsis",
-      "signAndEditExecutable": false
+      "icon": "build/icon.ico",
+      "signExecutable": false
     },
     "nsis": {
       "oneClick": false,
@@ -50,14 +51,23 @@
         "releaseType": "release"
       }
     ],
-    "artifactName": "Playlist-Studio-Setup-${version}.${ext}"
+    "artifactName": "Playlist-Studio-Setup-${version}.${ext}",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    }
   },
   "devDependencies": {
-    "electron": "^45.0.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
-    "electron-log": "^5.4.4",
+    "electron-log": "^5.5.0",
     "electron-updater": "^6.8.11"
   },
   "repository": {
@@ -66,6 +76,8 @@
   },
   "overrides": {
     "semver@7": "^7.8.6",
-    "tar@7": "^8.2.3"
+    "tar@7": "^8.2.3",
+    "minimatch@9": "^11.0.30",
+    "minimatch@10": "^11.0.30"
   }
 }
