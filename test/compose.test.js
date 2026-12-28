@@ -5,9 +5,9 @@ import { anchors, mergeCandidates } from '../src/core/discover.js';
 import { createEngine } from '../src/core/engine.js';
 import { backtest } from '../src/core/evaluate.js';
 import { addPlays, emptyLibrary } from '../src/core/history.js';
-import { overview, searchLibrary, suspects, timeline } from '../src/core/insights.js';
+import { ideas, overview, searchLibrary, suspects, timeline } from '../src/core/insights.js';
 import { sampleLibrary } from '../src/core/sample.js';
-import { artistKey, fold, songKey } from '../src/core/text.js';
+import { artistKey, fold, songKey, table } from '../src/core/text.js';
 
 const DAY = 86400000, NOW = Date.UTC(2026, 5, 1, 20);
 /** plays: [artist, title, days ago, minutes into the session, ms] */
@@ -146,4 +146,55 @@ test('the in-app test never lets a playlist see the month it is judged on', () =
   const { asOf } = months[0], cut = createEngine(library, { asOf });
   assert.ok(cut.profile.end < library.song.length && library.date[cut.profile.end - 1] < asOf);
   assert.ok(months.every((m) => m.hits <= m.length && m.chance >= 0 && m.chance <= 1));
+});
+
+test('artists named like built-in words are ordinary artists', () => {
+  const names = ['Constructor', '__proto__', 'toString', 'hasOwnProperty'], plays = names.flatMap((n) => [1, 2, 3].map((d) => [n, 'Song by ' + n, d]));
+  const e = build(plays, { genres: { constructor: ['jazz'] }, feedback: { songs: table(), artists: table(), shown: table() } });
+  assert.equal(compose(e, { length: 4 }).tracks.length, 4);
+  assert.deepEqual(compose(e, { length: 4, seeds: [{ type: 'genre', name: 'jazz' }] }).tracks.map((t) => t.artist), ['Constructor']);
+});
+test('locked songs survive when the playlist gets shorter', () => {
+  const { tracks } = compose(engine, { length: 25 }), locked = [20, 24].map((index) => ({ index, track: tracks[index] })), shorter = compose(engine, { length: 10, locked });
+  assert.equal(shorter.tracks.length, 10); for (const { track } of locked) assert.ok(keys(shorter).includes(track.key));
+  assert.deepEqual(keys(shorter).slice(-2), locked.map((l) => l.track.key), 'and stay in order');
+  assert.equal(compose(engine, { length: 5, locked: tracks.slice(0, 8).map((track, index) => ({ index, track })) }).tracks.length, 8, 'a list is never shorter than its locked songs');
+});
+test('songs that were muted or always skipped are not offered as new', () => {
+  const e = build([['A', 'Kept', 1], ['B', 'Skipped', 1, 5, 4000], ['C', 'Muted', 1, 9]], { muted: { songs: new Set([songKey('C', 'Muted')]), artists: new Set() } });
+  const pool = ['B|Skipped', 'C|Muted', 'D|Fresh'].map((x) => { const [artist, title] = x.split('|'); return { artist, title, key: songKey(artist, title), score: 1 }; });
+  assert.deepEqual(compose(e, { length: 4, newness: 1 }, pool).tracks.filter((t) => t.isNew).map((t) => t.title), ['Fresh']);
+  assert.deepEqual(mergeCandidates(e, [{ anchor: { title: 'Kept', artist: 'A', key: songKey('A', 'Kept'), weight: 1 }, tracks: pool }]).map((t) => t.title), ['Fresh']);
+});
+test('a swap stays on the chosen theme and within the limit per artist', () => {
+  const [genre] = Object.values(genres).flat(), options = { length: 12, perArtist: 1, seeds: [{ type: 'genre', name: genre }] }, { tracks } = compose(engine, options);
+  const rest = new Set(tracks.filter((_, i) => i !== 5).map((t) => artistKey(t.artist)));
+  const wide = compose(engine, { ...options, perArtist: 2 }).tracks, offers = alternatives(engine, { ...options, perArtist: 2 }, wide, 5);
+  for (const o of offers) assert.ok(genres[artistKey(o.artist)]?.includes(genre), o.artist);
+  const single = compose(engine, { length: 12, perArtist: 1 }).tracks, others = new Set(single.filter((_, i) => i !== 3).map((t) => artistKey(t.artist)));
+  for (const o of alternatives(engine, { length: 12, perArtist: 1 }, single, 3)) assert.ok(!others.has(artistKey(o.artist)));
+  assert.ok(offers.length && rest.size);
+});
+test('reasons state only what the history holds', () => {
+  const plays = []; for (let d = 100; d < 140; d++) plays.push(['A', 'Old love', d]); for (const d of [1, 2, 3]) plays.push(['B', 'New', d], ['A', 'Old love', d, 30, 90000]);
+  plays.push(['C', 'Morning', 2, -600], ['C', 'Morning', 3]);
+  const e = build(plays), reason = (title, recipe) => compose(e, { length: 5, ...recipe }).tracks.find((t) => t.title === title).reason.text;
+  assert.equal(reason('Old love', { flavor: 'lately' }), 'Played 3 times in your latest 30 days');
+  assert.equal(reason('Old love'), 'Played 43 times on 43 different days', 'half-heard plays still count as plays');
+  assert.match(reason('New', { period: { from: NOW - 2.5 * DAY, to: NOW } }), /^Played twice in this period$/);
+  for (const moment of ['morning', 'afternoon', 'evening', 'night']) for (const t of compose(e, { length: 5, moment }).tracks) assert.match(t.reason.text, /^\d+% of its plays are /);
+});
+test('muting changes suggestions, never the listening record', () => {
+  const plays = [['A', 'One', 1], ['A', 'One', 2], ['B', 'Two', 1, 20]], all = build(plays), muted = build(plays, { muted: { songs: new Set(), artists: new Set(['a']) } });
+  assert.deepEqual(overview(muted).topSongs, overview(all).topSongs); assert.deepEqual(timeline(muted), timeline(all));
+  assert.deepEqual(compose(muted, { length: 5 }).tracks.map((t) => t.title), ['Two']);
+});
+test('search forgives missing punctuation', () => {
+  const e = build([['Fleetwood Mac', "Don't Stop", 1], ['AC/DC', 'T.N.T.', 1], ['JAY-Z', '99 Problems', 1], ['P!nk', 'So What', 1], ['!!!', '???', 1]]);
+  for (const [query, title] of [['dont stop', "Don't Stop"], ["don't stop", "Don't Stop"], ['acdc', 'T.N.T.'], ['ac dc', 'T.N.T.'], ['tnt', 'T.N.T.'], ['jay z', '99 Problems'], ['jayz', '99 Problems'], ['!!!', '???']]) assert.equal(searchLibrary(e, query).songs[0]?.title, title, query);
+});
+test('“This time last year” appears only with plays from then', () => {
+  const recent = Array.from({ length: 12 }, (_, i) => ['A' + i, 'S' + i, 400 - (i % 3)]), has = (plays) => ideas(build(plays)).find((i) => i.id === 'year-ago');
+  assert.equal(has([['X', 'Now', 0], ['X', 'Long ago', 700], ...recent.map(([a, t]) => [a, t, 500])]), undefined);
+  assert.match(has([['X', 'Now', 0], ...recent.map(([a, t]) => [a, t, 366])]).detail, /June 2025/);
 });

@@ -6,7 +6,7 @@ const MONTH = 30 * 86400000;
 const problem = (error) => h('p', { class: 'error', role: 'alert' }, error.message);
 const bar = (text) => { const label = h('p', {}, text), meter = h('progress', { max: 1, 'aria-label': text }); return { node: h('div', { class: 'stack', role: 'status' }, label, meter), at(value, total, say) { meter.max = total || 1; meter.value = value; if (say) label.textContent = say; } }; };
 
-/** The free lookup finds track links without a Spotify search, so most saves need few requests. */
+/** A free second source of track links, for songs Spotify's own search does not find. */
 const lookup = async ({ artist, title }) => { if (!online.on()) return null; const r = await fetch('/api/spotify-uri?' + new URLSearchParams({ artist, title })); return r.ok ? (await r.json()).uri : null; };
 
 /* Spotify */
@@ -65,7 +65,7 @@ export function connectButton(label, onError, options = {}, kind = 'primary') {
 }
 
 /* YouTube */
-const youtube = async (action, value) => { const r = await desktop.youtube(action, value); if (!r.ok) throw Object.assign(new Error(r.error), { quota: r.quota, unfinished: r.unfinished }); return r.value; };
+const youtube = async (action, value) => { const r = await desktop.youtube(action, value); if (!r.ok) throw Object.assign(new Error(r.error), { quota: r.quota, unfinished: r.unfinished, gone: r.gone }); return r.value; };
 export { youtube };
 export async function chooseClient() {
   const [file] = await pickFile('.json,application/json');
@@ -80,7 +80,7 @@ export const clientSteps = () => h('ol', { class: 'steps' },
   h('li', {}, 'Create an OAuth client of type Desktop app and download its JSON file.'));
 
 export function sendToYouTube(playlist, save) {
-  let active = false, stopped = false, status = null, privacy = 'private';
+  let active = false, stopped = false, status = null, privacy = 'private', unreachable = null;
   const body = h('div', { class: 'stack' });
   const s = sheet('Send to YouTube', body, { wide: true, busy: () => active, onClose: () => { stopped = true; off?.(); } });
   const show = (...nodes) => body.replaceChildren(...nodes.flat(2).filter(Boolean));
@@ -92,10 +92,12 @@ export function sendToYouTube(playlist, save) {
   begin();
 
   async function begin(error) {
+    unreachable = null;
     try {
       status = await youtube('status');
       for (const song of songs) if (!song.match) { const saved = await ask('match', { artist: song.track.artist, title: song.track.title }); if (saved) await adopt(song, saved); }
     } catch (e) { error ??= e; }
+    error ??= unreachable;
     if (!s.dialog.isConnected) return;
     status?.configured ? status.connected ? review(error) : connect(error) : setup(error);
   }
@@ -103,7 +105,10 @@ export function sendToYouTube(playlist, save) {
   async function adopt(song, saved) {
     if (Date.now() - saved.at < MONTH) { song.match = saved; song.use = saved.chosen || confidence(saved.score) !== 'low'; return; }
     if (!status?.connected) return;
-    try { const video = await youtube('lookup', saved.id); await keepMatch(song, { ...video, ...scoreVideo(song.track, video), chosen: saved.chosen }); } catch { /* gone: it will be searched again */ }
+    if (!unreachable) try { const video = await youtube('lookup', saved.id); return await keepMatch(song, { ...video, ...scoreVideo(song.track, video), chosen: saved.chosen }); } catch (error) { if (error.gone) return; unreachable = error; }
+    // Being offline or out of allowance does not mean the video is gone. Keep the choice, without its old details.
+    song.match = { id: saved.id, score: saved.score, chosen: saved.chosen, at: saved.at, title: 'Your saved video', channel: '', notes: ['Could not be checked just now'] };
+    song.use = saved.chosen || confidence(saved.score) !== 'low';
   }
   const keepMatch = async (song, match) => { song.match = { ...match, at: Date.now() }; song.use = match.chosen || confidence(match.score) !== 'low'; await ask('saveMatch', { artist: song.track.artist, title: song.track.title, match: song.match }); };
 

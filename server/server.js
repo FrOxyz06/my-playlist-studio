@@ -1,19 +1,22 @@
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSources } from './sources.js';
-import { readKey, removeKey, saveKey } from './lastfm.js';
+import { checkKey, fileKeys } from './lastfm.js';
 
 export const HOST = '127.0.0.1', PORT = 8791, ORIGIN = `http://${HOST}:${PORT}`;
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
-const SECURITY = {
+const security = (connect) => ({
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
   'Cross-Origin-Resource-Policy': 'same-origin',
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; worker-src 'self'; connect-src 'self' https://accounts.spotify.com https://api.spotify.com; img-src 'self' data: https://i.scdn.co https://profile-images.scdn.co; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-};
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; worker-src 'self'; connect-src 'self'${connect}; img-src 'self' data: https://i.scdn.co https://profile-images.scdn.co; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types studio`,
+});
+const same = (a, b) => { const [x, y] = [a, b].map((v) => crypto.createHash('sha256').update(String(v ?? '')).digest()); return crypto.timingSafeEqual(x, y); };
 
 /** Only files that exist under these folders at startup can be served. Request paths never reach the disk. */
 function publicFiles() {
@@ -27,10 +30,14 @@ function publicFiles() {
   return files;
 }
 
-export function createServer({ dataDir = path.join(root, '.data'), sources, onCallback = null, fetch: request } = {}) {
-  let allowed = true; // the page asks for nothing while lookups are off; this also refuses what a browser had already queued
-  const files = publicFiles(), keyFile = path.join(dataDir, 'lastfm.local.json');
-  sources ??= createSources({ cacheDir: path.join(dataDir, 'lookups'), loadLastfmKey: () => readKey(keyFile), fetch: request });
+/**
+ * `onCallback` and `secret` come from the desktop app: Spotify's return goes to its main process, and only its own
+ * window can use /api. The browser version has neither, so its page talks to Spotify itself.
+ */
+export function createServer({ dataDir = path.join(root, '.data'), keys = fileKeys(path.join(dataDir, 'lastfm.local.json')), sources, secret = null, onCallback = null, fetch: request } = {}) {
+  let allowed = false; // until the page says lookups are on
+  const files = publicFiles(), SECURITY = security(onCallback ? '' : ' https://accounts.spotify.com https://api.spotify.com');
+  sources ??= createSources({ cacheDir: path.join(dataDir, 'lookups'), loadLastfmKey: keys.read, fetch: request });
 
   return http.createServer(async (req, res) => {
     const send = (status, body = '', type = 'text/plain; charset=utf-8', cache = 'no-store') => { res.writeHead(status, { ...SECURITY, 'Content-Type': type, 'Cache-Control': cache }); res.end(body); };
@@ -42,14 +49,16 @@ export function createServer({ dataDir = path.join(root, '.data'), sources, onCa
       const site = req.headers['sec-fetch-site'];
       if (site && !['same-origin', 'none'].includes(site) && route !== '/callback' && route !== '/') return send(403, 'Not allowed');
 
+      if (secret && route.startsWith('/api/') && !same(req.headers['x-studio-secret'], secret)) return send(403, 'Not allowed');
+
       if (route === '/api/lastfm') {
-        if (req.method === 'GET') return reply(200, { configured: !!(await readKey(keyFile)) });
+        if (req.method === 'GET') return reply(200, { configured: !!(await keys.read()) });
         if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');
-        if (req.method === 'DELETE') { await removeKey(keyFile); return reply(200, { configured: false }); }
+        if (req.method === 'DELETE') { await keys.remove(); return reply(200, { configured: false }); }
         if (req.method !== 'POST') return send(405);
         let body = '';
         for await (const chunk of req) { body += chunk; if (body.length > 1024) return reply(413, { error: 'That is too long to be a key.' }); }
-        try { fs.mkdirSync(dataDir, { recursive: true }); await saveKey(keyFile, JSON.parse(body).key, request); return reply(200, { configured: true }); } catch (error) { return reply(400, { error: error instanceof SyntaxError ? 'Invalid request.' : error.message }); }
+        try { fs.mkdirSync(dataDir, { recursive: true }); await keys.save(await checkKey(JSON.parse(body).key, request)); return reply(200, { configured: true }); } catch (error) { return reply(400, { error: error instanceof SyntaxError ? 'Invalid request.' : error.message }); }
       }
       if (route === '/api/lookups' && ['DELETE', 'POST'].includes(req.method)) {
         if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');

@@ -1,8 +1,9 @@
 // Minimal ZIP reader for Spotify exports. Reads JSON history entries in memory; nothing is written to disk.
 const MB = 1024 * 1024;
-const LIMIT = { entry: 100 * MB, total: 600 * MB };
+const LIMIT = { entry: 60 * MB, total: 600 * MB, files: 200 }; // Spotify writes about 12 MB per file
 
-export async function readHistoryZip(buffer) {
+/** Yields one { name, text } at a time, so a large export never sits in memory unpacked. */
+export async function* readHistoryZip(buffer) {
   const view = new DataView(buffer), bytes = new Uint8Array(buffer), decoder = new TextDecoder();
   let end = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--)
@@ -12,7 +13,7 @@ export async function readHistoryZip(buffer) {
   let at = view.getUint32(end + 16, true), total = 0;
   if (count === 65535 || at === 0xffffffff) throw new Error('This ZIP is too large to read directly. Extract it and choose the JSON files inside.');
 
-  const entries = [];
+  const ranges = [];
   for (let n = 0; n < count; n++) {
     if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) throw new Error('This ZIP is damaged. Download the export again.');
     const flags = view.getUint16(at + 8, true), method = view.getUint16(at + 10, true);
@@ -30,9 +31,11 @@ export async function readHistoryZip(buffer) {
     if (offset + 30 > bytes.length || view.getUint32(offset, true) !== 0x04034b50) throw new Error('This ZIP is damaged. Download the export again.');
     const start = offset + 30 + view.getUint16(offset + 26, true) + view.getUint16(offset + 28, true);
     if (start + packed > bytes.length) throw new Error('This ZIP is incomplete. Download the export again.');
-    entries.push({ name, text: await inflate(bytes.subarray(start, start + packed), method, size) });
+    // Entries that share bytes, or hundreds of them, are how a small file unpacks into gigabytes.
+    if (ranges.length >= LIMIT.files || ranges.some(([from, to]) => start < to && from < start + packed)) throw new Error('This ZIP is not a Spotify export. Download the export again.');
+    ranges.push([start, start + packed]);
+    yield { name, text: await inflate(bytes.subarray(start, start + packed), method, size) };
   }
-  return entries;
 }
 
 async function inflate(payload, method, size) {

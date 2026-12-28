@@ -90,6 +90,24 @@ app.whenReady().then(async () => {
     await reload(); await until(() => document.querySelector('.shelf-item'), 'shelf'); await run(() => document.querySelector('.shelf-item').click()); await sleep(200); assert.deepEqual(await titles(), kept);
     await click('More'); await sleep(100); await click('Delete playlist'); await until(() => !document.querySelector('.shelf-item'), 'deleted'); await click('Undo'); await until(() => document.querySelector('.shelf-item'), 'restored');
   });
+  await check('an import can be undone', async () => {
+    const before = await run(async () => (await import('/src/ui/state.js')).state.summary.plays);
+    await drop('StreamingHistory_music_1.json', JSON.stringify([{ endTime: '2024-02-02 10:00', artistName: 'Constructor', trackName: '__proto__', msPlayed: 200000 }, { endTime: '2024-02-03 10:00', artistName: '__proto__', trackName: 'Constructor', msPlayed: 200000 }])); await until(() => /Added 2 plays/.test(document.getElementById('toasts').innerText), 'odd names');
+    await reload(); await until(() => document.querySelector('.track'), 'opens again after odd names'); assert.equal(await run(async () => (await import('/src/ui/state.js')).state.summary.plays), before + 2);
+    await drop('StreamingHistory_music_2.json', JSON.stringify([{ endTime: '2024-02-04 10:00', artistName: 'Stranger', trackName: 'X', msPlayed: 200000 }])); await until(() => /Added 1 play/.test(document.getElementById('toasts').innerText), 'third'); await click('Undo');
+    await until(() => /taken out again/.test(document.getElementById('toasts').innerText), 'undone'); assert.equal(await run(async () => (await import('/src/ui/state.js')).state.summary.plays), before + 2);
+  });
+  await check('“Open a shared playlist” never adds listening history', async () => {
+    const before = await run(async () => (await import('/src/ui/state.js')).state.summary.plays);
+    await run((text) => { const click = HTMLInputElement.prototype.click; HTMLInputElement.prototype.click = function () { if (this.type !== 'file') return click.call(this); HTMLInputElement.prototype.click = click; const data = new DataTransfer(); data.items.add(new File([text], 'mix.json')); this.files = data.files; this.dispatchEvent(new Event('change')); }; }, JSON.stringify([{ endTime: '2024-03-04 10:00', artistName: 'Stranger', trackName: 'X', msPlayed: 200000 }]));
+    await run(() => document.querySelector('[title="Open a shared playlist"]').click()); await until(() => /not a shared playlist/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'refusal'); await click('Close');
+    assert.equal(await run(async () => (await import('/src/ui/state.js')).state.summary.plays), before);
+  });
+  await check('only the app’s own window can use the local service', async () => {
+    const status = await new Promise((resolve, reject) => require('node:http').get({ host: '127.0.0.1', port: 8791, path: '/api/lastfm' }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject)); assert.equal(status, 403);
+    assert.equal(await run(() => fetch('/api/lastfm').then((r) => r.status)), 200);
+    assert.equal(await run(() => fetch('https://api.spotify.com/v1/me').then(() => 'reached', () => 'blocked')), 'blocked'); problems.splice(0, problems.length, ...problems.filter((p) => !/Content Security Policy|Refused to connect|Fetch API cannot load/.test(p)));
+  });
   await check('a shared playlist opens with its order intact', async () => {
     await drop('mix.playlist.json', JSON.stringify({ format: 'playlist-studio', version: 1, name: 'From Sam', tracks: [{ title: 'Z', artist: 'Q' }, { title: 'A', artist: 'R' }] })); await until(() => document.querySelector('.name')?.value === 'From Sam', 'shared'); assert.deepEqual(await titles(), ['Z', 'A']);
   });
@@ -119,9 +137,12 @@ app.whenReady().then(async () => {
     const kept = await run(async () => { const { state } = await import('/src/ui/state.js'); return state.playlists.find((p) => p.id === state.openId)?.name; }); assert.ok(kept);
     const callback = (search) => new Promise((resolve, reject) => require('node:http').get({ host: '127.0.0.1', port: 8791, path: '/callback' + search }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject));
     await run(() => { window.untouched = true; });
-    assert.equal(await callback('?code=x&state=stranger'), 400); await sleep(200); assert.ok(await run(() => window.untouched), 'a stranger cannot reload the app');
+    assert.equal(await callback('?code=x&state=stranger'), 400);
     assert.equal(await callback('?code=x&state=' + new URL(external[0]).searchParams.get('state')), 200);
-    await until(() => !window.untouched && [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Save to Spotify'), 'return from sign-in');
+    await until(() => [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Save to Spotify'), 'return from sign-in');
+    assert.ok(await run(() => window.untouched), 'the page was not reloaded');
+    const seen = await run(async () => { const { spotify } = await import('/src/ui/state.js'); return JSON.stringify([{ ...localStorage }, { ...sessionStorage }, spotify.profile(), await spotify.accounts(), await desktop.spotify('status'), await desktop.spotify('finish', '?code=x')]); });
+    assert.doesNotMatch(seen, /test-access|test-refresh/, 'the page never sees a token'); assert.match(seen, /"ok":false/);
     assert.equal(await run(() => document.querySelector('.name').value), kept); assert.equal(await run(() => document.querySelector('dialog input').value), kept);
     const wanted = await titles(); await click('Save to Spotify'); await until(() => /is on Spotify with/.test(document.querySelector('dialog')?.innerText || ''), 'saved');
     assert.deepEqual(spotify.playlists, [kept]); assert.equal(spotify.items.made1.length, wanted.length); await click('Done');

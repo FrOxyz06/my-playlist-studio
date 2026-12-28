@@ -1,12 +1,12 @@
 'use strict';
-const { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, screen, shell } = require('electron');
-const fs = require('node:fs/promises'), path = require('node:path');
+const { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, shell } = require('electron');
+const crypto = require('node:crypto'), fs = require('node:fs/promises'), path = require('node:path');
 const log = require('electron-log/main');
 
-const ORIGIN = 'http://127.0.0.1:8791', MONTH = 30 * 86400000;
+const ORIGIN = 'http://127.0.0.1:8791';
 const CHROME = { dark: { color: '#1C1A21', symbolColor: '#EDEAF2' }, light: { color: '#E9E7EE', symbolColor: '#211E29' } };
-const EXTERNAL = new Set(['accounts.spotify.com', 'open.spotify.com', 'www.spotify.com', 'support.spotify.com', 'developer.spotify.com', 'www.last.fm', 'www.youtube.com', 'music.youtube.com', 'console.cloud.google.com', 'listenbrainz.org', 'github.com']);
-let window, server, awaiting = null; // the sign-in this app started, if any
+const EXTERNAL = new Set(['open.spotify.com', 'www.spotify.com', 'support.spotify.com', 'developer.spotify.com', 'www.last.fm', 'www.youtube.com', 'music.youtube.com', 'console.cloud.google.com', 'listenbrainz.org', 'github.com']);
+let window, server;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -34,7 +34,6 @@ function vault(file) {
     clear: () => run(() => fs.rm(file, { force: true })),
   };
 }
-const validSession = (s) => !!s && typeof s.access_token === 'string' && typeof s.refresh_token === 'string' && Number.isFinite(s.authorizedAt) && s.authorizedAt <= Date.now() && Date.now() - s.authorizedAt < MONTH;
 
 function handle(channel, run) {
   ipcMain.handle(channel, (event, ...args) => {
@@ -49,15 +48,18 @@ async function start() {
   const data = app.getPath('userData'), at = (name) => path.join(data, name);
   await fs.mkdir(data, { recursive: true });
 
-  // Spotify sessions. File names match 1.x, so existing sign-ins carry over.
+  // Spotify. Tokens stay in this process; the page only gets answers. File names match 1.x, so sign-ins carry over.
+  const { createSpotifySession, SPOTIFY_ACTIONS } = await import('../src/core/spotify.js');
   const session = vault(at('spotify-session.bin')), accounts = vault(at('spotify-accounts.bin'));
-  handle('session:load', async () => { const saved = await session.load().catch(() => null); if (saved && !validSession(saved)) { await session.clear(); return null; } return saved; });
-  handle('session:save', async (value) => { if (!validSession(value)) throw new Error('Connect Spotify again to save this sign-in.'); await session.save(value); });
-  handle('session:clear', () => session.clear());
-  handle('accounts:load', async () => (await accounts.load()) || []);
-  handle('accounts:save', async (list) => {
-    if (!Array.isArray(list) || list.length > 10 || JSON.stringify(list).length > 200000 || list.some((a) => typeof a?.profile?.id !== 'string' || !a.profile.id || typeof a.clientId !== 'string' || typeof a.session?.access_token !== 'string' || typeof a.session.refresh_token !== 'string' || !Number.isFinite(a.session.authorizedAt))) throw new Error('Invalid saved accounts.');
-    await accounts.save(list);
+  let pending = null; // the sign-in under way, if any
+  const spotify = createSpotifySession({
+    fetch: (url, options) => net.fetch(url, { ...options, credentials: 'omit', redirect: 'error' }),
+    open: (url) => shell.openExternal(url),
+    store: { load: () => session.load().catch(() => null), save: session.save, clear: session.clear, loadAccounts: () => accounts.load().catch(() => null), saveAccounts: accounts.save, loadPending: () => pending, savePending: (value) => { pending = value; } },
+  });
+  handle('spotify', async (action, value) => {
+    if (!SPOTIFY_ACTIONS.includes(action)) return { ok: false, error: 'Unknown Spotify step.' };
+    try { return { ok: true, value: await spotify[action](value), status: spotify.status() }; } catch (error) { return { ok: false, error: error.message, code: error.status, status: spotify.status() }; }
   });
 
   // YouTube. 1.x kept only the Google client in youtube-client.bin; 2.0 keeps it with the resumable save.
@@ -70,18 +72,18 @@ async function start() {
   const actions = ['status', 'configure', 'connect', 'cancel', 'disconnect', 'search', 'lookup', 'save', 'resume', 'abandon'];
   handle('youtube', async (action, value) => {
     if (!actions.includes(action)) return { ok: false, error: 'Unknown YouTube step.' };
-    try { return { ok: true, value: await youtube[action](value) }; } catch (error) { return { ok: false, error: error.message, quota: !!error.quota, unfinished: !!error.unfinished }; }
+    try { return { ok: true, value: await youtube[action](value) }; } catch (error) { return { ok: false, error: error.message, quota: !!error.quota, unfinished: !!error.unfinished, gone: !!error.gone }; }
   });
   handle('chrome:appearance', (name) => { if (CHROME[name]) { window.setTitleBarOverlay({ ...CHROME[name], height: 48 }); window.setBackgroundColor(CHROME[name].color); } });
   handle('open', (url) => external(url));
   handle('data:forget', async () => { await youtube.abandon(); await window.webContents.session.clearCache(); });
 
-  const { createServer } = await import('../server/server.js');
-  server = createServer({ dataDir: data, onCallback: (search) => {
-    // Only the sign-in started here may reload the page. Old tabs and other sites cannot.
-    if (!awaiting || new URLSearchParams(search).get('state') !== awaiting || !window || window.isDestroyed()) return false;
-    awaiting = null;
-    window.loadURL(ORIGIN + '/' + search); window.show(); window.focus();
+  // Other programs on this computer can reach the local server too. Only this window knows the secret it asks for.
+  const { createServer } = await import('../server/server.js'), secret = crypto.randomBytes(32).toString('base64url');
+  server = createServer({ dataDir: data, secret, keys: await lastfmKeys(at), onCallback: (search) => {
+    if (!window || window.isDestroyed() || !spotify.expects(search)) return false;
+    const report = (result) => { if (!window.isDestroyed()) { window.webContents.send('spotify:returned', { ...result, status: spotify.status() }); window.show(); window.focus(); } };
+    spotify.finish(search).then((target) => report({ ok: true, target }), (error) => report({ ok: false, error: error.message }));
     return true;
   } });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(8791, '127.0.0.1', resolve); });
@@ -89,13 +91,16 @@ async function start() {
   window = new BrowserWindow({
     ...(await savedBounds(at('window.json'))), minWidth: 760, minHeight: 560, title: 'Playlist Studio', show: false,
     backgroundColor: CHROME.dark.color, titleBarStyle: 'hidden', titleBarOverlay: { ...CHROME.dark, height: 48 },
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false, spellcheck: false, devTools: !app.isPackaged },
   });
   window.once('ready-to-show', () => window.show());
   window.on('close', () => { if (!window.isMinimized()) try { require('node:fs').writeFileSync(at('window.json'), JSON.stringify({ ...window.getNormalBounds(), maximized: window.isMaximized() })); } catch { /* position is a nicety */ } });
   window.webContents.setWindowOpenHandler(({ url }) => { external(url); return { action: 'deny' }; });
   window.webContents.on('will-navigate', (event, url) => { if (new URL(url).origin !== ORIGIN) { event.preventDefault(); external(url); } });
-  window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'clipboard-sanitized-write'));
+  const browser = window.webContents.session, permitted = (permission) => permission === 'clipboard-sanitized-write';
+  browser.setPermissionRequestHandler((_contents, permission, callback) => callback(permitted(permission)));
+  browser.setPermissionCheckHandler((_contents, permission) => permitted(permission));
+  browser.webRequest.onBeforeSendHeaders({ urls: [ORIGIN + '/api/*'] }, (details, callback) => callback({ requestHeaders: { ...details.requestHeaders, 'X-Studio-Secret': secret } }));
   Menu.setApplicationMenu(null);
 
   const updateDialog = require('./update-dialog.cjs').createUpdateDialog();
@@ -110,7 +115,16 @@ async function start() {
   setInterval(() => updates.check(false), 6 * 3600000).unref();
 }
 
-function external(url) { try { const u = new URL(url); if (u.protocol === 'https:' && EXTERNAL.has(u.hostname)) { if (u.hostname === 'accounts.spotify.com' && u.searchParams.has('redirect_uri')) awaiting = u.searchParams.get('state'); shell.openExternal(u.href); } } catch { /* not a link */ } }
+function external(url) { try { const u = new URL(url); if (u.protocol === 'https:' && EXTERNAL.has(u.hostname)) shell.openExternal(u.href); } catch { /* not a link */ } }
+
+/** The Last.fm key, encrypted. Earlier versions kept it in a plain file, which is moved here and removed. */
+async function lastfmKeys(at) {
+  const store = vault(at('lastfm.bin')), plain = at('lastfm.local.json'), { readKey, removeKey } = await import('../server/lastfm.js');
+  const keys = { read: async () => (await store.load().catch(() => null))?.apiKey || null, save: (apiKey) => store.save({ apiKey }), remove: async () => { await store.clear(); await removeKey(plain); } };
+  const old = await readKey(plain);
+  if (old) try { await keys.save(old); await removeKey(plain); } catch (error) { log.warn('The Last.fm key could not be encrypted', error.code || 'unavailable'); }
+  return keys;
+}
 
 async function savedBounds(file) {
   const fallback = { width: 1280, height: 860 };

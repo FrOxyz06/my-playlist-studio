@@ -65,7 +65,7 @@ function taste(node) {
     artist.addEventListener('change', async () => { if (artist.value.trim()) genres.value = (await ask('artistGenres', { artist: artist.value })).join(', '); });
     fill(node, head('Your taste'), !any && h('p', { class: 'hint' }, 'Songs and artists you never want suggested will be listed here. Choose them from any song’s menu.'),
       list('Never suggest these songs', 'They still count as listening.', 'never', 'songs'), list('Never suggest these artists', 'They still count as listening.', 'never', 'artists'), list('Left out of your taste', 'These plays no longer shape your playlists.', 'muted', 'songs'), list('Artists left out of your taste', 'These plays no longer shape your playlists.', 'muted', 'artists'),
-      h('div', { class: 'row' }, h('span', { class: 'grow hint' }, 'Share a taste card to blend with a friend. It lists up to 300 favorite songs, with no dates, counts or times.'), button('Export taste card', async () => { try { download('My taste.playlist.json', await ask('tasteCard', { name: spotify.profile()?.display_name || 'A friend' }), 'application/json'); } catch (e) { fail(e); } })),
+      h('div', { class: 'row' }, h('span', { class: 'grow hint' }, 'Share a taste card to blend with a friend. It lists up to 300 favorite songs, with no dates, counts or times.'), button('Export taste card', async () => { try { download('My taste', '.playlist.json', await ask('tasteCard', { name: spotify.profile()?.display_name || 'A friend' }), 'application/json'); } catch (e) { fail(e); } })),
       h('details', {}, h('summary', {}, 'Correct an artist’s genres'), h('form', { class: 'stack', onSubmit: async (e) => { e.preventDefault(); if (!artist.value.trim()) return; setSummary(await ask('setGenres', { artist: artist.value, list: genres.value.split(',').map((g) => g.trim()).filter(Boolean).slice(0, 8) })); toast('Genres saved for ' + artist.value.trim() + '.'); } }, field('Artist', artist), field('Genres, separated by commas', genres), h('div', {}, h('button', { class: 'button', type: 'submit' }, 'Save genres')))));
   };
   draw();
@@ -76,7 +76,7 @@ function history(node, { importFiles, go }) {
   fill(node, head('Listening history'), h('p', { class: 'hint' }, !summary.ready ? 'Nothing imported yet.' : summary.sample ? 'You are looking at a fictional listener. Import your own history to replace it.' : `${number(summary.plays)} plays from ${day(summary.first)} to ${day(summary.last)}, stored on this computer.`),
     h('div', { class: 'row' }, button('Import more history', async () => importFiles(await pickFile('.json,.zip', { multiple: true })), { glyph: 'upload' }), summary.ready && button('Delete everything', () => confirmSheet('Delete your history and playlists?', `This removes ${plural(summary.plays, 'play')}, your ${plural(state.playlists.length, 'kept playlist')}, all taste settings and saved lookups from this computer. It cannot be undone. Playlists already on Spotify or YouTube stay there.`, 'Delete everything', () => deleteEverything(go)), { kind: 'danger' })));
 }
-async function deleteEverything(go) {
+export async function deleteEverything(go) {
   if (state.busy) return toast('Finish the current import or save first.');
   forgetSaves(); state.draft = null;
   try {

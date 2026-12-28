@@ -24,3 +24,9 @@ test('removed and unwanted songs stay out of a blend', () => {
   const [a, b, c] = blend(engine, friend, recipe).filter((t) => t.isNew), never = { ...nobody, songs: new Set([b.key]), artists: new Set([artistKey(c.artist)]) };
   for (let salt = 1; salt < 12; salt++) { const keys = blend(engine, friend, { ...recipe, salt, exclude: [a.key] }, never).map((t) => t.key); for (const t of [a, b, c]) assert.ok(!keys.includes(t.key)); }
 });
+
+test('in a blend, muted and always-skipped songs are neither shared nor new, and shorter lists keep locks', () => {
+  const [known] = library.tracks, sams = { name: 'Sam', songs: [{ ...known, strength: 10 }, ...friend.songs] }, muted = createEngine(library, { genres, muted: { songs: new Set([known.key]), artists: new Set() } });
+  assert.ok(!blend(muted, sams, recipe).some((t) => t.key === known.key));
+  const list = blend(engine, friend, recipe), locked = [{ index: 22, track: list[22] }]; assert.ok(blend(engine, friend, { ...recipe, length: 10, locked }).some((t) => t.key === list[22].key));
+});

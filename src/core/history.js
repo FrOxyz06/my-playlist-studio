@@ -1,4 +1,4 @@
-import { artistKey, isTrackUri, songKey } from './text.js';
+import { artistKey, isTrackUri, songKey, table } from './text.js';
 
 // Each play stores four 2-bit facts. Zero always means "the export did not say".
 export const FLAG = {
@@ -21,6 +21,12 @@ function flagsOf(row) {
   return flags;
 }
 
+// Spotify started in 2006. One play dated 1970 or 2090 would stretch every timeline and make real listening look old.
+const EARLIEST = Date.UTC(2006, 0, 1), possible = (date) => date >= EARLIEST && date <= Date.now() + 86400000;
+/** Names as plain, bounded text. Real titles are far shorter; endless ones only slow matching down. */
+// eslint-disable-next-line no-control-regex
+const name = (value) => value.slice(0, 2000).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 500);
+
 /** Read one exported file, in either Spotify format. Podcasts, videos and malformed rows are ignored. */
 export function parseRows(rows) {
   if (!Array.isArray(rows)) throw new Error('This is not a Spotify listening-history file.');
@@ -32,16 +38,16 @@ export function parseRows(rows) {
     const artist = extended ? row.master_metadata_album_artist_name : row.artistName;
     const ms = Number(extended ? row.ms_played : row.msPlayed);
     const stamp = extended ? row.ts : row.endTime;
-    if (typeof title !== 'string' || !title.trim() || typeof artist !== 'string' || !artist.trim()) continue;
+    if (typeof title !== 'string' || !name(title) || typeof artist !== 'string' || !name(artist)) continue;
     if (!Number.isFinite(ms) || ms < 0 || typeof stamp !== 'string') continue;
     // Both formats record when playback stopped, in UTC. The basic format omits the zone.
     const date = Date.parse(stamp.includes('T') ? stamp : stamp.replace(' ', 'T') + 'Z');
-    if (!Number.isFinite(date)) continue;
+    if (!possible(date)) continue;
     const album = extended ? row.master_metadata_album_album_name : null;
     plays.push({
-      title: title.trim(),
-      artist: artist.trim(),
-      album: typeof album === 'string' ? album.trim() : null,
+      title: name(title),
+      artist: name(artist),
+      album: typeof album === 'string' ? name(album) : null,
       uri: isTrackUri(row.spotify_track_uri) ? row.spotify_track_uri : null,
       ms: Math.min(ms, 86400000),
       date,
@@ -106,13 +112,22 @@ export function addPlays(library, plays) {
   };
 }
 
+/** Bring a saved library up to date when the rules for "the same song" or for believable dates have changed. */
+export function refresh(library) {
+  const { tracks, song, date, ms, flags } = library;
+  if (!date.length || (possible(date[0]) && possible(date.at(-1)) && tracks.every((t) => t.key === songKey(t.artist, t.title)))) return library;
+  const plays = [];
+  for (let i = 0; i < song.length; i++) if (possible(date[i])) plays.push({ ...tracks[song[i]], date: date[i], ms: ms[i], flags: flags[i] });
+  return addPlays(emptyLibrary(), plays).library;
+}
+
 /** Convert what 1.x stored on this device: { plays: [{title, artist, ms, date, skipped, uri}], labels }. */
 export function fromLegacy(saved) {
   const plays = (Array.isArray(saved?.plays) ? saved.plays : [])
-    .filter((p) => p && typeof p.title === 'string' && typeof p.artist === 'string' && Number.isFinite(p.date) && Number.isFinite(p.ms))
+    .filter((p) => p && typeof p.title === 'string' && typeof p.artist === 'string' && name(p.title) && name(p.artist) && possible(p.date) && Number.isFinite(p.ms))
     // 1.x stored false for "not skipped" and for "unknown", so only true carries information.
-    .map((p) => ({ title: p.title, artist: p.artist, album: null, uri: isTrackUri(p.uri) ? p.uri : null, ms: p.ms, date: p.date, flags: p.skipped === true ? 2 : 0 }));
-  const genres = {};
+    .map((p) => ({ title: name(p.title), artist: name(p.artist), album: null, uri: isTrackUri(p.uri) ? p.uri : null, ms: p.ms, date: p.date, flags: p.skipped === true ? 2 : 0 }));
+  const genres = table();
   for (const [artist, list] of Object.entries(saved?.labels || {}))
     if (Array.isArray(list) && list.length) genres[artistKey(artist)] = list.filter((g) => typeof g === 'string' && g);
   return { ...addPlays(emptyLibrary(), plays), genres };

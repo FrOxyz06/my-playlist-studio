@@ -2,21 +2,31 @@ import { fold, isTrackUri, songKey, splitTitle, squash, words } from './text.js'
 
 const overlap = (wanted, found) => { const set = new Set(found); return wanted.length ? wanted.filter((w) => set.has(w)).length / wanted.length : 0; };
 
+const COVERS = /\b(karaoke|tribute|covers?|covered by|made famous|in the style of|originally performed)\b/;
+const JOINERS = new Set(['and', 'the', 'with', 'feat', 'ft', 'featuring', 'x', 'vs']);
+/** "Bob Marley" is also "Bob Marley & The Wailers", but "Adele" is not "Adele Tribute Band" or "Adelene". */
+function sameArtist(wanted, found, also = JOINERS) {
+  if (squash(wanted) === squash(found)) return true;
+  if (COVERS.test(fold(found)) && !COVERS.test(fold(wanted))) return false;
+  const [short, long] = [words(wanted), words(found)].sort((a, b) => a.length - b.length);
+  return short.length > 0 && short.join('').length > 3 && short.every((w, i) => w === long[i]) && also.has(long[short.length]);
+}
+
 /** Are these the same Spotify recording? Exact titles are not required, but artist and version are. */
 export function matchSpotify(song, items) {
-  const want = splitTitle(song.title), artist = squash(song.artist);
+  const want = splitTitle(song.title), own = fold([song.title, song.artist, song.album].join(' '));
   let best = null;
   for (const item of items || []) {
     if (!isTrackUri(item?.uri) || item.is_playable === false) continue;
-    const got = splitTitle(item.name), names = (item.artists || []).map((a) => squash(a.name));
-    const sameArtist = names.includes(artist) || names.some((n) => n.length > 3 && (artist.startsWith(n) || n.startsWith(artist)));
-    if (!sameArtist || want.versions.join() !== got.versions.join()) continue;
+    const got = splitTitle(item.name), album = fold(item.album?.name);
+    if (/\b(karaoke|tribute)\b/.test(album) && !/\b(karaoke|tribute)\b/.test(own)) continue;
+    if (!(item.artists || []).some((a) => sameArtist(song.artist, a.name)) || want.versions.join() !== got.versions.join()) continue;
     const title = squash(want.base) === squash(got.base) ? 1 : Math.min(overlap(words(want.base), words(got.base)), overlap(words(got.base), words(want.base)));
     if (title < 0.75) continue;
     let score = title;
     if (song.album && item.album?.name && squash(splitTitle(song.album).base) === squash(splitTitle(item.album.name).base)) score += 0.1;
     if (song.durationMs && item.duration_ms) score -= Math.min(0.3, Math.abs(song.durationMs - item.duration_ms) / 60000);
-    if (/karaoke|tribute|cover/i.test(item.album?.name || '')) score -= 0.4;
+    if (/\bcovers?\b/.test(album) && !/\bcovers?\b/.test(own)) score -= 0.3;
     if (!best || score > best.score) best = { score, item };
   }
   return best && best.score >= 0.6 ? best.item : null;
@@ -29,7 +39,7 @@ export const secondsOf = (iso) => {
 
 const UNWANTED = [
   ['live', /\b(live|concert|tour|festival|unplugged|session)\b/],
-  ['cover', /\b(cover|covered by|tribute|reaction|tutorial|lesson|how to play|drum cam)\b/],
+  ['cover', /\b(covers?|covered by|tribute|reaction|tutorial|lesson|how to play|drum cam)\b/],
   ['remix', /\b(remix|rework|mashup|bootleg|edit)\b/],
   ['karaoke', /\bkaraoke\b/],
   ['instrumental', /\binstrumental\b/],
@@ -40,6 +50,8 @@ const UNWANTED = [
   ['extended', /\b(1 hour|10 hours|one hour|loop(ed)?|full album)\b/],
 ];
 
+const OFFICIAL = new Set([...JOINERS, 'official', 'music', 'channel', 'band', 'tv', 'records', 'hd']), ON_CHANNEL = new Set(['cover', 'karaoke', 'instrumental', 'sped up', 'slowed']);
+
 /**
  * Score a YouTube video against a song. Returns a 0–1 confidence and the reasons behind it, so the review
  * screen can say why a match looks wrong instead of only that it does.
@@ -47,8 +59,7 @@ const UNWANTED = [
 export function scoreVideo(song, video) {
   const title = fold(video.title), channel = fold(video.channel), want = splitTitle(song.title), notes = [];
   const nameWords = words(want.base), artistWords = words(song.artist), topic = channel.endsWith(' - topic');
-  const channelName = squash(channel.replace(/ - topic$/, '').replace(/vevo$/, '')), artistName = squash(song.artist);
-  const byArtist = channelName === artistName || (artistName.length > 3 && channelName.startsWith(artistName));
+  const byArtist = sameArtist(song.artist, channel.replace(/ - topic$/, '').replace(/ ?vevo$/, ''), OFFICIAL);
   const hasTitle = nameWords.length ? overlap(nameWords, words(title)) : title.includes(fold(want.base)) ? 1 : 0;
   const hasArtist = byArtist ? 1 : artistWords.length ? overlap(artistWords, words(title + ' ' + channel)) : 0;
 
@@ -57,9 +68,9 @@ export function scoreVideo(song, video) {
   else if (byArtist) { score += 0.12; notes.push('Artist channel'); }
   if (/\bofficial (audio|video|music video|lyric video|visualizer)\b/.test(title)) score += 0.03;
 
-  const own = ' ' + fold(song.title) + ' ' + fold(want.base) + ' ';
+  const own = ' ' + fold(song.title) + ' ' + fold(want.base) + ' ' + fold(song.artist) + ' ';
   for (const [name, test] of UNWANTED) {
-    const wanted = want.versions.includes(name), found = test.test(title.replace(fold(want.base), ' '));
+    const wanted = want.versions.includes(name), found = test.test(title.replace(fold(want.base), ' ')) || (ON_CHANNEL.has(name) && test.test(channel));
     if (found && !wanted && !test.test(own)) { score -= 0.3; notes.push(name === 'extended' ? 'Extended upload' : 'Looks like a ' + name + ' version'); }
     if (wanted && !found && !test.test(title)) { score -= 0.25; notes.push('Not the ' + name + ' version'); }
   }

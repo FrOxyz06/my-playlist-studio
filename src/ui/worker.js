@@ -5,25 +5,32 @@ import { alternatives, compose, preference } from '../core/compose.js';
 import { anchors, mergeCandidates } from '../core/discover.js';
 import { createEngine } from '../core/engine.js';
 import { backtest } from '../core/evaluate.js';
-import { addPlays, emptyLibrary, fromLegacy, parseRows } from '../core/history.js';
+import { addPlays, emptyLibrary, fromLegacy, parseRows, refresh } from '../core/history.js';
 import { ideas, overview, searchLibrary, suspects, timeline } from '../core/insights.js';
 import { sampleLibrary } from '../core/sample.js';
 import { decodeTaste, encodeTaste } from '../core/share.js';
-import { artistKey, fold, songKey } from '../core/text.js';
+import { artistKey, fold, songKey, table } from '../core/text.js';
 import { readHistoryZip } from '../core/zip.js';
 import * as store from './store.js';
 
-let library = emptyLibrary(), engine = null, sample = false, genres = {}, autoGenres = {};
-const blankTaste = () => ({ songs: {}, artists: {}, shown: {}, never: { songs: [], artists: [] }, muted: { songs: [], artists: [] } });
-let taste = blankTaste();
+let library = emptyLibrary(), engine = null, sample = false, genres = table(), autoGenres = table();
+const blankTaste = () => ({ songs: table(), artists: table(), shown: table(), names: table(), never: { songs: [], artists: [] }, muted: { songs: [], artists: [] } });
+let taste = blankTaste(), before = null; // the library as it was before the last import, for undo
 let epoch = 0; // rises whenever the library is replaced, so late background answers can tell they are out of date
 let pools = new Map();
 let lookups = false; // set by the page; nothing below may contact the network while this is off
 const sets = (group) => ({ songs: new Set(group.songs), artists: new Set(group.artists) });
 
+/** Saved objects come back with JavaScript's inherited names, so every table is rebuilt without them. */
+async function readTaste() {
+  const saved = (await store.get('kv', 'taste')) || {}, blank = blankTaste();
+  return { songs: table(saved.songs), artists: table(saved.artists), shown: table(saved.shown), names: table(saved.names), never: { ...blank.never, ...saved.never }, muted: { ...blank.muted, ...saved.muted } };
+}
+const readGenres = async () => table(await store.get('kv', 'genres'));
+const allGenres = () => table(autoGenres, genres); // what the owner typed always wins
+
 function learn() {
-  const merged = { ...autoGenres, ...genres }; // what the owner typed always wins
-  engine = library.song.length ? { ...createEngine(library, { genres: merged, feedback: taste, never: sets(taste.never), muted: sets(taste.muted) }), fold } : null;
+  engine = library.song.length ? { ...createEngine(library, { genres: allGenres(), feedback: taste, never: sets(taste.never), muted: sets(taste.muted) }) } : null;
 }
 const saveTaste = () => (sample ? null : store.put('kv', 'taste', taste));
 const saveLibrary = () => (sample ? null : store.put('kv', 'library', library));
@@ -46,8 +53,8 @@ function genreList() {
   return [...count].sort((a, b) => b[1] - a[1]).slice(0, 60).map(([name]) => name);
 }
 const describeTaste = (group) => ({
-  songs: taste[group].songs.map((key) => { const t = library.tracks.find((x) => x.key === key); return { key, name: t ? t.title + ' by ' + t.artist : taste.names?.[key] || key }; }),
-  artists: taste[group].artists.map((key) => ({ key, name: engine?.profile.artists[engine.profile.artistIndex.get(key)]?.name || taste.names?.[key] || key })),
+  songs: taste[group].songs.map((key) => { const t = library.tracks.find((x) => x.key === key); return { key, name: t ? t.title + ' by ' + t.artist : taste.names[key] || key }; }),
+  artists: taste[group].artists.map((key) => ({ key, name: engine?.profile.artists[engine.profile.artistIndex.get(key)]?.name || taste.names[key] || key })),
 });
 
 async function api(route, song, mine) {
@@ -85,10 +92,10 @@ const actions = {
   async load() {
     let migrated = 0;
     const saved = await store.get('kv', 'library');
-    taste = { ...taste, ...(await store.get('kv', 'taste')) };
-    genres = (await store.get('kv', 'genres')) || {};
-    autoGenres = (await store.get('kv', 'autoGenres')) || {};
-    if (saved) library = saved;
+    taste = await readTaste();
+    genres = await readGenres();
+    autoGenres = table(await store.get('kv', 'autoGenres'));
+    if (saved) { library = refresh(saved); if (library !== saved) await saveLibrary(); }
     else {
       const old = await store.readLegacy().catch(() => null);
       if (old?.plays?.length) {
@@ -101,26 +108,33 @@ const actions = {
     return { ...summary(), migrated };
   },
   async import({ files }, report) {
-    if (sample) { library = emptyLibrary(); sample = false; epoch++; genres = (await store.get('kv', 'genres')) || {}; taste = { ...blankTaste(), ...(await store.get('kv', 'taste')) }; }
+    if (sample) { library = emptyLibrary(); sample = false; epoch++; genres = await readGenres(); taste = await readTaste(); }
     const notes = []; let plays = [], read = 0;
     for (const file of files) {
       report({ stage: 'reading', name: file.name });
       try {
-        const entries = /\.zip$/i.test(file.name) ? await readHistoryZip(await file.arrayBuffer()) : [{ name: file.name, text: await file.text() }];
-        if (!entries.length) notes.push(file.name + ' holds no listening history.');
-        for (const entry of entries) { const found = parseRows(JSON.parse(entry.text)); read++; plays = plays.concat(found); report({ stage: 'reading', name: entry.name.split('/').pop(), plays: plays.length }); }
+        if (file.size > 600e6) throw new Error('this file is too large. Spotify’s own files are much smaller.');
+        const entries = /\.zip$/i.test(file.name) ? readHistoryZip(await file.arrayBuffer()) : [{ name: file.name, text: await file.text() }], already = read;
+        for await (const entry of entries) { const found = parseRows(JSON.parse(entry.text)); read++; plays = plays.concat(found); report({ stage: 'reading', name: entry.name.split('/').pop(), plays: plays.length }); }
+        if (read === already) notes.push(file.name + ' holds no listening history.');
       } catch (error) { notes.push(file.name + ': ' + (error instanceof SyntaxError ? 'this is not a Spotify history file.' : error.message)); }
     }
     report({ stage: 'learning', plays: plays.length });
-    const result = addPlays(library, plays);
-    if (result.added) { library = result.library; pools.clear(); await saveLibrary(); }
-    learn();
-    return { ...summary(), added: result.added, duplicates: result.duplicates, notes, read };
+    const result = addPlays(library, plays), old = library;
+    // Plays already here can still bring links, albums and skips the first export did not have.
+    if (result.added || result.duplicates) library = result.library;
+    let learned;
+    // Save only what has been read back successfully, so no file can leave a library that will not open.
+    try { learn(); learned = summary(); if (library !== old) await saveLibrary(); } catch (error) { library = old; learn(); throw error; }
+    pools.clear();
+    before = result.added && old.song.length ? old : null;
+    return { ...learned, canUndo: !!before, added: result.added, duplicates: result.duplicates, notes, read };
   },
-  sample() { ({ library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 })); sample = true; epoch++; taste = blankTaste(); autoGenres = {}; pools.clear(); learn(); return summary(); },
+  async undoImport() { if (!before || sample) return summary(); library = before; before = null; epoch++; pools.clear(); learn(); await saveLibrary(); return summary(); },
+  sample() { before = null; ({ library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 })); sample = true; epoch++; taste = blankTaste(); autoGenres = table(); pools.clear(); learn(); return summary(); },
   async clear() {
-    epoch++;
-    library = emptyLibrary(); genres = {}; autoGenres = {}; sample = false; pools.clear(); taste = blankTaste();
+    epoch++; before = null;
+    library = emptyLibrary(); genres = table(); autoGenres = table(); sample = false; pools.clear(); taste = blankTaste();
     await Promise.all(['kv', 'playlists', 'matches'].map(store.clear));
     await store.deleteLegacy();
     learn();
@@ -146,7 +160,7 @@ const actions = {
     const now = Date.now();
     for (const key of keys) { const old = taste.shown[key], faded = old ? old.count * Math.exp(-(now - old.at) / (14 * 86400000)) : 0; taste.shown[key] = { count: Math.min(6, faded + 0.34), at: now }; }
     const entries = Object.entries(taste.shown);
-    if (entries.length > 4000) taste.shown = Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, 3000));
+    if (entries.length > 4000) taste.shown = table(Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, 3000)));
     await saveTaste();
   },
   async feedback({ track, value }) {
@@ -158,7 +172,7 @@ const actions = {
   },
   async taste({ group, type, key, name, on }) {
     const list = taste[group][type].filter((k) => k !== key);
-    if (on) { list.push(key); if (name) taste.names = { ...taste.names, [key]: name }; }
+    if (on) { list.push(key); if (name) taste.names[key] = name; }
     taste[group][type] = list;
     await saveTaste();
     learn();
@@ -170,7 +184,7 @@ const actions = {
   suspects: () => (engine ? suspects(engine) : []),
   backtest: () => ({ favorites: backtest(library, { genres: engine.genres }), forgotten: backtest(library, { flavor: 'forgotten', genres: engine.genres }) }),
   starters: () => { if (!engine) return []; const score = preference(engine.profile, 'favorites'), seen = new Set(), out = [];
-    for (const s of [...score.keys()].sort((a, b) => score[b] - score[a])) { const a = engine.profile.artistOf[s]; if (seen.has(a) || !score[s]) continue; seen.add(a); out.push({ ...library.tracks[s], plays: Math.round(engine.profile.loved[s]) }); if (out.length === 6) break; }
+    for (const s of [...score.keys()].sort((a, b) => score[b] - score[a])) { const a = engine.profile.artistOf[s]; if (seen.has(a) || !score[s]) continue; seen.add(a); out.push({ ...library.tracks[s], plays: engine.profile.counted[s] }); if (out.length === 6) break; }
     return out; },
 
   /** Look up genres for the most-played artists that have none. Runs quietly in the background. */
@@ -186,10 +200,10 @@ const actions = {
       report({ done: n + 1, total: wanted.length });
       if (n % 10 === 9 && mine === epoch) await store.put('kv', 'autoGenres', autoGenres);
     }
-    if (found && mine === epoch) { await store.put('kv', 'autoGenres', autoGenres); engine.genres = { ...autoGenres, ...genres }; }
+    if (found && mine === epoch) { await store.put('kv', 'autoGenres', autoGenres); engine.genres = allGenres(); }
     return summary();
   },
-  async setGenres({ artist, list }) { const key = artistKey(artist); if (list.length) genres[key] = list; else delete genres[key]; if (!sample) await store.put('kv', 'genres', genres); engine.genres = { ...autoGenres, ...genres }; return summary(); },
+  async setGenres({ artist, list }) { const key = artistKey(artist); if (list.length) genres[key] = list; else delete genres[key]; if (!sample) await store.put('kv', 'genres', genres); engine.genres = allGenres(); return summary(); },
   artistGenres: ({ artist }) => engine?.genres[artistKey(artist)] || [],
 
   tasteCard({ name }) {

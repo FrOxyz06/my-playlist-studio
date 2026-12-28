@@ -1,0 +1,175 @@
+import { matchSpotify } from './match.js';
+import { isTrackUri, splitTitle } from './text.js';
+
+// Spotify sign-in (Authorization Code with PKCE, no client secret) and the few requests this app makes.
+// The desktop app runs this in its main process, so tokens never reach the page. The browser version runs it
+// in the page. Everything returned from here is safe to show: no action ever hands out a token.
+const REDIRECT = 'http://127.0.0.1:8791/callback', MONTH = 30 * 86400000, TEN_MINUTES = 600000;
+const SCOPES = 'playlist-modify-private playlist-modify-public';
+const IMAGE_HOSTS = ['i.scdn.co', 'profile-images.scdn.co'];
+const CLIENT = /^[a-f0-9]{32}$/i, ID = /^[A-Za-z0-9]{1,64}$/;
+export const DEFAULT_CLIENT = '174eb68079f34f59b1b4ab135823aa20';
+export const SPOTIFY_ACTIONS = ['status', 'resume', 'begin', 'disconnect', 'loadProfile', 'accounts', 'switchTo', 'removeAccount', 'find', 'create', 'fill'];
+
+const base64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+const nonce = () => base64(crypto.getRandomValues(new Uint8Array(32)));
+const usable = (s) => !!s && typeof s.access_token === 'string' && typeof s.refresh_token === 'string' && Number.isFinite(s.authorizedAt) && s.authorizedAt <= Date.now() && Date.now() - s.authorizedAt < MONTH;
+const text = (value, max = 500) => typeof value === 'string' && !!value.trim() && value.length <= max;
+
+/**
+ * `store` keeps { session, accounts, pending }: load/save/clear for the session, loadAccounts/saveAccounts, and
+ * loadPending/savePending for a sign-in that is under way. `open` shows Spotify's sign-in page.
+ */
+export function createSpotifySession({ store, open, fetch: request = (...args) => fetch(...args), wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  let tokens = null, refreshing = null, profile = null, queue = Promise.resolve(), fallback = DEFAULT_CLIENT;
+  const client = () => tokens?.clientId || fallback;
+  const status = () => { const scopes = (tokens?.scope || '').split(' '); return { connected: !!tokens, profile, clientId: client(), canSave: scopes.includes('playlist-modify-private'), canPublish: scopes.includes('playlist-modify-public') }; };
+
+  // Several accounts can be kept. Each keeps its own session and client.
+  const locked = (task) => { const result = queue.then(task); queue = result.catch(() => {}); return result; };
+  const readAccounts = async () => { const list = await store.loadAccounts(); return Array.isArray(list) ? list.filter((a) => typeof a?.profile?.id === 'string') : []; };
+
+  async function remember(data, clientId) {
+    if (!text(data?.access_token, 5000) || !(data.expires_in > 0) || !text(data.refresh_token || tokens?.refresh_token, 5000)) throw new Error('Spotify did not complete the sign-in. Connect again.');
+    tokens = { access_token: data.access_token, refresh_token: data.refresh_token || tokens.refresh_token, expires: Date.now() + data.expires_in * 1000, scope: data.scope || tokens?.scope || '', authorizedAt: tokens?.authorizedAt || Date.now(), accountId: tokens?.accountId, clientId };
+    await store.save(tokens);
+    if (tokens.accountId) { const copy = { ...tokens }; await locked(async () => { const list = await readAccounts(), entry = list.find((a) => a.profile.id === copy.accountId); if (entry) { entry.session = copy; await store.saveAccounts(list); } }); }
+  }
+  async function requestToken(body) {
+    let response;
+    try { response = await request('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body).toString(), signal: AbortSignal.timeout(20000) }); } catch { throw new Error('Spotify could not be reached. Check your connection and try again.'); }
+    if (response.ok) return response.json();
+    const reason = await response.json().then((d) => d.error, () => null);
+    // Only a rejected grant means the sign-in is over. Server trouble must not sign anyone out.
+    throw Object.assign(new Error(reason === 'invalid_grant' ? 'Your Spotify sign-in has expired. Connect again.' : 'Spotify could not refresh the sign-in. Try again in a moment.'), { expired: reason === 'invalid_grant' });
+  }
+
+  /** Restore the saved session. `clientId` is the last one the page used, for sessions saved before 2.0. */
+  async function resume({ clientId } = {}) {
+    if (CLIENT.test(clientId || '')) fallback = clientId;
+    const saved = await store.load();
+    if (!saved) return status();
+    if (!usable(saved)) { await end(); return status(); }
+    const known = saved.accountId && (await readAccounts().catch(() => [])).find((a) => a.profile.id === saved.accountId);
+    tokens = { ...saved, clientId: saved.clientId || known?.clientId || fallback };
+    return status();
+  }
+  async function begin({ clientId = client(), another = false, target = null } = {}) {
+    if (!CLIENT.test(clientId)) throw new Error('A Spotify Client ID is 32 letters and numbers. Never enter a Client Secret here.');
+    const verifier = nonce(), state = nonce();
+    // The client is only remembered once sign-in succeeds, so giving up leaves the current connection working.
+    store.savePending({ verifier, state, clientId, target: text(target, 100) ? target : null, time: Date.now() });
+    const challenge = base64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+    const params = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: REDIRECT, scope: SCOPES, state, code_challenge_method: 'S256', code_challenge: challenge });
+    if (another) params.set('show_dialog', 'true');
+    await open('https://accounts.spotify.com/authorize?' + params);
+  }
+  /** Is this the return of the sign-in started here? Old tabs and other sites are turned away with this. */
+  const expects = (search) => { const pending = store.loadPending(), state = new URLSearchParams(search).get('state'); return !!pending?.state && pending.state === state; };
+  /** Finish a sign-in when Spotify has sent the browser back. Returns the playlist that was being sent, if any. */
+  async function finish(search) {
+    const query = new URLSearchParams(search), pending = store.loadPending();
+    if (!expects(search)) throw new Error('This sign-in could not be verified. Connect again.');
+    store.savePending(null);
+    if (!(Date.now() - pending.time <= TEN_MINUTES) || pending.time > Date.now()) throw new Error('This sign-in could not be verified. Connect again.');
+    if (query.has('error') || !text(query.get('code'), 4096)) throw new Error('Spotify sign-in was cancelled.');
+    const data = await requestToken({ grant_type: 'authorization_code', code: query.get('code'), redirect_uri: REDIRECT, client_id: pending.clientId, code_verifier: pending.verifier });
+    tokens = null; profile = null;
+    await remember(data, pending.clientId);
+    return pending.target;
+  }
+  function refresh() {
+    const active = tokens;
+    refreshing ??= requestToken({ grant_type: 'refresh_token', refresh_token: active.refresh_token, client_id: active.clientId })
+      .then((data) => { if (tokens !== active) throw new Error('The Spotify account changed. Try again.'); return remember(data, active.clientId); })
+      .catch(async (error) => { if (error.expired && tokens === active) await end(); throw error; })
+      .finally(() => { refreshing = null; });
+    return refreshing;
+  }
+
+  async function api(path, options = {}, attempt = 0) {
+    if (tokens && !usable(tokens)) { await end(); throw new Error('Your 30-day Spotify sign-in has ended. Connect again.'); }
+    if (!tokens) throw new Error('Connect Spotify first.');
+    if (!(Date.now() < tokens.expires - 60000)) await refresh();
+    const active = tokens;
+    let response;
+    try { response = await request('https://api.spotify.com/v1' + path, { ...options, headers: { Authorization: 'Bearer ' + tokens.access_token, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20000) }); } catch { throw new Error('Spotify could not be reached. Your progress is saved; try again when you are online.'); }
+    if (tokens !== active) throw new Error('The Spotify account changed. Try again.');
+    if (response.ok) return response.status === 204 ? null : response.json().catch(() => null);
+    if (response.status === 401 && attempt === 0) { await refresh(); return api(path, options, 1); }
+    if (response.status === 429) {
+      const reason = await response.json().then((d) => d.error?.reason || d.reason, () => null), seconds = Number(response.headers.get('Retry-After')) || 2;
+      if (reason !== 'QUOTA_EXCEEDED' && seconds <= 20 && attempt < 3) { await wait(seconds * 1000); return api(path, options, attempt + 1); }
+      throw new Error('Spotify is limiting requests. Try again ' + (seconds > 90 ? 'in about ' + Math.ceil(seconds / 60) + ' minutes.' : 'in ' + seconds + ' seconds.') + ' Your progress is saved.');
+    }
+    if (response.status === 403) throw Object.assign(new Error('Spotify denied access. The account must be added to this Spotify app, and the app’s owner needs Premium. You can use your own Client ID in Settings.'), { status: 403 });
+    throw Object.assign(new Error('Spotify could not complete the request (error ' + response.status + ').'), { status: response.status });
+  }
+  /** The session is over. A new sign-in that is already under way in the browser is left alone. */
+  async function end() { tokens = null; profile = null; await store.clear(); }
+  async function disconnect() { store.savePending(null); await end(); }
+
+  const tidy = (p) => ({ id: p.id, display_name: p.display_name || p.id, images: (p.images || []).filter((i) => { try { const u = new URL(i.url); return u.protocol === 'https:' && IMAGE_HOSTS.includes(u.hostname); } catch { return false; } }).slice(0, 3) });
+  async function loadProfile() {
+    if (!tokens) return (profile = null);
+    const found = await api('/me');
+    if (!text(found?.id, 200)) throw new Error('Spotify could not confirm this account. Connect it again.');
+    profile = tidy(found);
+    await locked(async () => {
+      const entry = { profile, session: { ...tokens, accountId: profile.id }, clientId: tokens.clientId }, list = await readAccounts(), at = list.findIndex((a) => a.profile.id === profile.id);
+      if (at >= 0) list[at] = entry; else { if (list.length >= 10) throw new Error('Ten accounts are saved already. Remove one first.'); list.push(entry); }
+      await store.saveAccounts(list);
+      tokens.accountId = profile.id;
+      await store.save(tokens);
+    });
+    return profile;
+  }
+  const accounts = async () => (await readAccounts()).map((a) => ({ ...tidy(a.profile), active: a.profile.id === tokens?.accountId, expired: !usable(a.session) }));
+  const switchTo = (id) => locked(async () => {
+    const list = await readAccounts(), saved = list.find((a) => a.profile.id === id);
+    if (!saved || !usable(saved.session)) throw new Error('That sign-in has expired. Connect the account again.');
+    let next = { ...saved.session, clientId: saved.clientId };
+    if (!(Date.now() < next.expires - 60000)) { const data = await requestToken({ grant_type: 'refresh_token', refresh_token: next.refresh_token, client_id: saved.clientId }); next = { ...next, access_token: data.access_token, refresh_token: data.refresh_token || next.refresh_token, expires: Date.now() + data.expires_in * 1000, scope: data.scope || next.scope }; }
+    const response = await request('https://api.spotify.com/v1/me', { headers: { Authorization: 'Bearer ' + next.access_token }, signal: AbortSignal.timeout(20000) });
+    if (!response.ok) throw new Error('Spotify could not confirm this account. Connect it again.');
+    const found = tidy(await response.json());
+    if (found.id !== id) throw new Error('This saved sign-in belongs to a different account.');
+    await store.save(next);
+    tokens = next; profile = found;
+    Object.assign(saved, { session: next, profile: found });
+    await store.saveAccounts(list);
+    return profile;
+  });
+  const removeAccount = (id) => locked(async () => { await store.saveAccounts((await readAccounts()).filter((a) => a.profile.id !== id)); });
+
+  /**
+   * Find a track link. A link that came with the listening history is used as it is. A link from a file someone
+   * else made is `unchecked`: it only counts if Spotify says it is the song that was shown.
+   */
+  async function find(song) {
+    if (!text(song?.title) || !text(song.artist)) throw new Error('Invalid song.');
+    if (isTrackUri(song.uri)) {
+      if (!song.unchecked) return song.uri;
+      const track = await api('/tracks/' + song.uri.split(':')[2]).catch((error) => { if ([400, 403, 404].includes(error.status)) return null; throw error; });
+      if (track && matchSpotify(song, [track])) return song.uri;
+    }
+    const { base } = splitTitle(song.title);
+    for (const q of ['track:' + base + ' artist:' + song.artist, song.artist + ' ' + song.title]) {
+      const data = await api('/search?' + new URLSearchParams({ q, type: 'track', limit: '10' })), found = matchSpotify(song, data?.tracks?.items);
+      if (found) return found.uri;
+    }
+    return null;
+  }
+  async function create({ name, isPublic = false } = {}) {
+    if (!text(name, 200)) throw new Error('Give the playlist a name.');
+    const made = await api('/me/playlists', { method: 'POST', body: JSON.stringify({ name, public: isPublic === true, description: 'Made with Playlist Studio' }) });
+    if (!ID.test(made?.id || '')) throw new Error('Spotify did not create the playlist. Try again.');
+    return made.id;
+  }
+  /** Add up to 100 songs. The first batch replaces the contents, which makes repeating it harmless. */
+  async function fill({ id, uris, first } = {}) {
+    if (!ID.test(id || '') || !Array.isArray(uris) || !uris.length || uris.length > 100 || !uris.every(isTrackUri)) throw new Error('Invalid playlist.');
+    await api('/playlists/' + id + '/items', { method: first ? 'PUT' : 'POST', body: JSON.stringify({ uris }) });
+  }
+  return { status, resume, begin, expects, finish, disconnect, loadProfile, accounts, switchTo, removeAccount, find, create, fill };
+}

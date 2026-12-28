@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { confidence, matchSpotify, rankVideos, scoreVideo, secondsOf } from '../src/core/match.js';
 import { decodePlaylist, decodeTaste, encodePlaylist, encodeTaste, spotifyUrl, toCsv } from '../src/core/share.js';
+import { fileName } from '../src/ui/kit.js';
 
 const uri = (c) => 'spotify:track:' + c.repeat(22), song = { title: 'Song', artist: 'Artist', durationMs: 180000 };
 const video = (title, channel, duration = 'PT3M') => ({ id: 'abcdefghijk', title, channel, duration });
@@ -50,4 +51,21 @@ test('spreadsheet cells cannot run as formulas and quotes survive', () => {
   assert.match(csv, /"'=HYPERLINK\(""x""\)"/); assert.match(csv, /"A ""B"""/);
   assert.equal(spotifyUrl(track), 'https://open.spotify.com/track/' + 'a'.repeat(22));
   assert.match(spotifyUrl({ title: 'S&T', artist: 'A' }), /search\/A%20S%26T$/);
+});
+
+test('tribute acts and karaoke channels are not the artist', () => {
+  const item = (artist, album = 'X') => ({ name: 'Hello', uri: uri('a'), artists: [{ name: artist }], album: { name: album } }), hello = { title: 'Hello', artist: 'Adele' };
+  for (const [artist, album] of [['Adele Tribute Band'], ['Adelene'], ['Karaoke Adele'], ['Adele', 'Karaoke Hits']]) assert.equal(matchSpotify(hello, [item(artist, album)]), null, artist);
+  assert.ok(matchSpotify({ title: 'Hello', artist: 'Bob Marley' }, [item('Bob Marley & The Wailers')])); assert.ok(matchSpotify({ title: 'Hello', artist: 'Tribute' }, [item('Tribute')]));
+  for (const channel of ['Adele Karaoke', 'Adelene', 'Sing King Karaoke', 'Adele Covers']) assert.notEqual(confidence(scoreVideo(hello, video('Adele - Hello', channel)).score), 'high', channel);
+  for (const channel of ['AdeleVEVO', 'Adele', 'Adele Official', 'Adele - Topic']) assert.equal(confidence(scoreVideo({ ...hello, durationMs: 180000 }, video('Hello', channel)).score), 'high', channel);
+});
+test('links from other people are marked for checking, and odd names do not stop an export', () => {
+  assert.equal(decodePlaylist(encodePlaylist('Mine', [track])).tracks[0].unchecked, true);
+  assert.equal(decodeTaste(encodeTaste('Sam', [{ ...track, weight: 1 }])).songs[0].unchecked, true);
+  const [odd] = decodePlaylist(encodePlaylist('Mine', [{ title: 'a\u0007b' + 'x'.repeat(900), artist: 'A' }])).tracks; assert.equal(odd.title.length, 500); assert.ok(odd.title.startsWith('a b'));
+});
+test('a playlist name cannot choose the type of a downloaded file', () => {
+  assert.equal(fileName('x'.repeat(100) + '.hta', '.csv'), 'x'.repeat(80) + '.csv');
+  assert.equal(fileName('a/b:c\u202e..', '.csv'), 'a_b_c_.csv'); assert.equal(fileName('...', '.playlist.json'), 'Playlist.playlist.json');
 });

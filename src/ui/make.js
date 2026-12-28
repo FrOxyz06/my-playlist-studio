@@ -4,7 +4,7 @@ import { artistKey, songKey } from '../core/text.js';
 import { button, clock, download, duration, h, icon, iconButton, keepFocus, menu, plural, popover, segmented, select, field, toast } from './kit.js';
 import { addPlaylist, ask, colorOf, keep, nameFor, newRecipe, online, removePlaylist, saveSoon, state } from './state.js';
 import { strata, stripes } from './strata.js';
-import { importTaste, openSearch } from './app.js';
+import { openShared, openSearch } from './app.js';
 import { sendToSpotify, sendToYouTube } from './send.js';
 
 const FLAVORS = [['favorites', 'Favorites'], ['lately', 'Lately'], ['forgotten', 'Forgotten'], ['surprise', 'Surprise me']];
@@ -162,7 +162,7 @@ function startField() {
   async function show() {
     const run = ++asked, query = input.value.trim();
     if (query) { const { songs, artists, genres } = await ask('search', { query }); items = [...artists.slice(0, 3).map(artistItem), ...songs.slice(0, 6).map(songItem), ...genres.map((g) => ({ glyph: 'tag', title: g, detail: 'Genre', seed: { type: 'genre', name: g } }))]; }
-    else { items = (await ask('starters')).map(songItem); if (!recipe.friend) items.push({ glyph: 'friend', title: 'Blend with a friend', detail: 'Open their taste card, a small file with no listening history in it', run: importTaste }); }
+    else { items = (await ask('starters')).map(songItem); if (!recipe.friend) items.push({ glyph: 'friend', title: 'Blend with a friend', detail: 'Open their taste card, a small file with no listening history in it', run: openShared }); }
     if (run !== asked || document.activeElement !== input) return;
     results.replaceChildren(...(items.length ? items.map((item, i) => h('div', { class: 'result', role: 'option', id: 'start-' + i, 'aria-selected': 'false', onMousedown: (e) => { e.preventDefault(); choose(item); } }, icon(item.glyph), h('span', {}, h('b', {}, item.title), h('small', {}, item.detail)), item.plays ? h('em', { class: 'figures' }, plural(item.plays, 'play')) : h('span', {}))) : [h('p', { class: 'result hint' }, 'Nothing in your history matches “' + query + '”.')]));
     results.hidden = false; input.setAttribute('aria-expanded', 'true');
@@ -288,7 +288,7 @@ function rowMenu(i, anchor) {
   const track = current().tracks[i], say = async (value, text) => { await ask('feedback', { track, value }); toast(text); };
   const never = async (type, key, name) => { const summary = await ask('taste', { group: 'never', type, key, name, on: true }); state.summary = { ...state.summary, never: summary.never }; removeTrack(i); toast(name + ' will not be suggested again. Change this in Settings.'); };
   menu(anchor, [
-    { label: 'Build around this song', glyph: 'make', run: () => startWith({ seeds: [{ type: 'song', key: track.key, title: track.title, artist: track.artist, uri: track.uri }] }, page.go) },
+    { label: 'Build around this song', glyph: 'make', run: () => startWith({ seeds: [{ type: 'song', key: track.key, title: track.title, artist: track.artist, uri: track.unchecked ? undefined : track.uri }] }, page.go) },
     { label: 'Open in Spotify', glyph: 'open', run: () => open(spotifyUrl(track), '_blank', 'noopener') },
     '-',
     { label: 'More like this', glyph: 'plus', run: () => say(1, 'Noted. Future playlists will lean this way.') },
@@ -315,8 +315,8 @@ function more(anchor) {
     { label: 'Add a song', glyph: 'plus', run: () => openSearch({ title: 'Add a song', songsOnly: true, pick: addTrack }) },
     { label: 'Undo', glyph: 'swap', hint: 'Ctrl Z', disabled: !history.length, run: undo },
     '-',
-    { label: 'Export to share', glyph: 'file', run: run(() => { download(playlist.name + '.playlist.json', encodePlaylist(playlist.name, playlist.tracks), 'application/json'); toast('Exported. The file holds song names only, none of your history.'); }) },
-    { label: 'Export as spreadsheet', glyph: 'file', run: run(() => download(playlist.name + '.csv', '\ufeff' + toCsv(playlist.tracks), 'text/csv')) },
+    { label: 'Export to share', glyph: 'file', run: run(() => { download(playlist.name, '.playlist.json', encodePlaylist(playlist.name, playlist.tracks), 'application/json'); toast('Exported. The file holds song names only, none of your history.'); }) },
+    { label: 'Export as spreadsheet', glyph: 'file', run: run(() => download(playlist.name, '.csv', '\ufeff' + toCsv(playlist.tracks), 'text/csv')) },
     { label: 'Copy as text', glyph: 'file', run: run(async () => { await navigator.clipboard.writeText(playlist.tracks.map((t, i) => `${i + 1}. ${t.title} by ${t.artist}`).join('\n')); toast('Copied.'); }) },
     '-',
     isDraft() ? { label: 'Start over', glyph: 'again', run: () => update({}, { fresh: true }) }

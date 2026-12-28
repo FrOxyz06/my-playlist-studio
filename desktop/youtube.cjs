@@ -23,11 +23,13 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
 
   async function ready() { state ??= { config: null, session: null, job: null, usage: null, ...(await store.load()) }; return state; }
   const persist = () => store.save(state);
+  /** An unfinished playlist belongs to the channel it was created on. It waits there while another is connected. */
+  const mine = () => (state.job && state.job.channel === state.session?.channel.id ? state.job : null);
   const usage = () => (state.usage?.day === quotaDay() ? state.usage.searches : 0);
 
   async function status() {
     await ready();
-    const { job } = state;
+    const job = mine();
     return {
       configured: !!state.config, connected: !!state.session, channel: state.session?.channel.title || null,
       searchesLeft: Math.max(0, SEARCHES_PER_DAY - usage()),
@@ -98,9 +100,9 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
       const server = makeServer((req, res) => {
         // Browsers may request the callback again after it has served its purpose.
         if (finished) { res.writeHead(410); return res.end('Google sign-in has finished. Return to Playlist Studio.'); }
-        const url = new URL(req.url, 'http://127.0.0.1');
+        const url = URL.parse(req.url, 'http://127.0.0.1');
         res.setHeader('Cache-Control', 'no-store'); res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-        if (req.method !== 'GET' || req.headers.host !== host || url.pathname !== '/callback' || url.searchParams.get('state') !== nonce) { res.writeHead(400); return res.end('Invalid authorization response.'); }
+        if (!url || req.method !== 'GET' || req.headers.host !== host || url.pathname !== '/callback' || url.searchParams.get('state') !== nonce) { res.writeHead(400); return res.end('Invalid authorization response.'); }
         const code = url.searchParams.get('code');
         res.end('Return to Playlist Studio. You can close this tab.');
         if (url.searchParams.has('error') || !code || code.length > 4096) return finish(new Error('Google sign-in was cancelled or denied.'));
@@ -128,8 +130,6 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
       const { items } = await api('channels', { part: 'snippet', mine: 'true' });
       if (!items?.length) throw new Error('This Google account has no YouTube channel yet. Create one on YouTube, then connect again.');
       state.session.channel = { id: items[0].id, title: items[0].snippet.title };
-      // An unfinished playlist belongs to the channel it was created on.
-      if (state.job && state.job.channel !== state.session.channel.id) state.job = null;
       await persist();
       return status();
     } catch (error) { state.session = before; access = null; throw error; } finally { auth = null; }
@@ -138,8 +138,11 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
     await ready();
     if (busy) throw new Error('Finish the current YouTube step first.');
     cancelAuth?.();
+    const { refresh } = state.session || {};
     state.session = null; access = null;
     await persist();
+    // Ask Google to end the sign-in as well. It is already forgotten here, so being offline changes nothing.
+    if (refresh) await request('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: refresh }), signal: AbortSignal.timeout(5000) }).catch(() => {});
     return status();
   }
 
@@ -164,7 +167,7 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
     const id = String(link || '').trim().match(/(?:v=|youtu\.be\/|shorts\/|^)([\w-]{11})(?:[?&#]|$)/)?.[1];
     if (!id) throw new Error('Paste a YouTube video link.');
     const [video] = await details([id]);
-    if (!video) throw new Error('That video is private or unavailable.');
+    if (!video) throw Object.assign(new Error('That video is private or unavailable.'), { gone: true });
     return video;
   }
 
@@ -204,20 +207,20 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
     if (typeof name !== 'string' || !name.trim() || name.length > 150 || !['private', 'unlisted', 'public'].includes(privacy) || !Array.isArray(ids) || !ids.length || ids.length > 5000 || ids.some((id) => typeof id !== 'string' || !VIDEO.test(id))) throw new Error('Choose a playlist name and at least one matched video.');
     await token();
     const print = JSON.stringify({ name: name.trim(), privacy, ids });
-    if (state.job && !state.job.complete && state.job.print !== print) throw Object.assign(new Error('An earlier YouTube save is unfinished. Continue it or set it aside first.'), { unfinished: true });
-    if (state.job?.complete || !state.job) state.job = { print, name: name.trim(), privacy, ids, channel: state.session.channel.id, done: 0, complete: false, uncertain: false, check: false, skipped };
+    if (mine() && !state.job.complete && state.job.print !== print) throw Object.assign(new Error('An earlier YouTube save is unfinished. Continue it or set it aside first.'), { unfinished: true });
+    if (!mine() || state.job.complete) state.job = { print, name: name.trim(), privacy, ids, channel: state.session.channel.id, done: 0, complete: false, uncertain: false, check: false, skipped };
     return run();
   }
   async function resume() {
     await ready();
-    if (!state.job || state.job.complete) throw new Error('There is no unfinished YouTube save.');
+    if (!mine() || state.job.complete) throw new Error('There is no unfinished YouTube save.');
     if (busy || auth) throw new Error('A YouTube step is already in progress.');
     return run();
   }
   async function abandon() { await ready(); if (busy) throw new Error('Finish the current YouTube step first.'); state.job = null; await persist(); return status(); }
 
   async function run() {
-    const job = state.job;
+    const job = state.job, resumed = !!job.id; // a playlist from before may already hold songs we never heard back about
     busy = true;
     try {
       if (job.uncertain) throw new Error('YouTube did not confirm whether it created “' + job.name + '”. Look for it on YouTube, then set this save aside to start again.');
@@ -235,7 +238,7 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
         }
         await wait(2500);
       }
-      if (job.check || job.done > 0) await reconcile(job);
+      if (resumed || job.check) await reconcile(job);
       let retries = 0;
       while (job.done < job.ids.length) {
         onProgress({ done: job.done, total: job.ids.length });

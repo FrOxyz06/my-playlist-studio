@@ -16,10 +16,16 @@ function cleanTrack(t) {
   return track;
 }
 
+// Exporting must not fail because one song has an odd name, so names are tidied here. Opening a file stays strict.
+// eslint-disable-next-line no-control-regex
+const neat = (t) => ({ ...t, title: String(t.title ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 500), artist: String(t.artist ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 500) });
+/** Links in someone else's file can point at any track, so they are checked with Spotify before use. */
+const received = (t) => ({ ...t, key: songKey(t.artist, t.title), ...(t.uri ? { unchecked: true } : {}) });
+
 /** A playlist file holds names, order and optional track links. Never plays, dates, reasons or accounts. */
 export function encodePlaylist(name, tracks) {
   if (!Array.isArray(tracks) || !tracks.length || tracks.length > MAX_TRACKS) throw new Error('Choose between 1 and 5,000 songs.');
-  const text = JSON.stringify({ format: 'playlist-studio', version: 1, name: clean(name, 'playlist name', 200), tracks: tracks.map(cleanTrack) }, null, 2);
+  const text = JSON.stringify({ format: 'playlist-studio', version: 1, name: clean(name, 'playlist name', 200), tracks: tracks.map(neat).map(cleanTrack) }, null, 2);
   if (size(text) > MAX_BYTES) throw new Error('This playlist is too large to export.');
   return text;
 }
@@ -33,19 +39,19 @@ const list = (tracks) => { if (!Array.isArray(tracks) || !tracks.length || track
 export function decodePlaylist(text) {
   const file = read(text);
   if (file?.format !== 'playlist-studio' || file.version !== 1) throw new Error('This is not a Playlist Studio playlist. Ask your friend to export it again.');
-  return { name: clean(file.name, 'playlist name', 200), tracks: list(file.tracks).map(cleanTrack).map((t) => ({ ...t, key: songKey(t.artist, t.title) })) };
+  return { name: clean(file.name, 'playlist name', 200), tracks: list(file.tracks).map(cleanTrack).map(received) };
 }
 
 /** A taste card: up to 300 favorite songs with a 1–10 strength. No dates, counts or times of day. */
 export function encodeTaste(name, songs) {
   const top = Math.max(...songs.map((s) => s.weight), 1e-9);
   return JSON.stringify({ format: 'playlist-studio-taste', version: 1, name: clean(name, 'name', 60),
-    songs: songs.slice(0, 300).map((s) => ({ ...cleanTrack(s), strength: Math.max(1, Math.round((10 * s.weight) / top)) })) }, null, 2);
+    songs: songs.slice(0, 300).map((s) => ({ ...cleanTrack(neat(s)), strength: Math.max(1, Math.round((10 * s.weight) / top)) })) }, null, 2);
 }
 export function decodeTaste(text) {
   const file = read(text);
   if (file?.format !== 'playlist-studio-taste' || file.version !== 1) throw new Error('This is not a Playlist Studio taste card.');
-  return { name: clean(file.name, 'name', 60), songs: list(file.songs).map((s) => ({ ...cleanTrack(s), key: songKey(s.artist, s.title), strength: Math.min(10, Math.max(1, Number(s.strength) || 1)) })) };
+  return { name: clean(file.name, 'name', 60), songs: list(file.songs).map((s) => ({ ...received(cleanTrack(s)), strength: Math.min(10, Math.max(1, Number(s.strength) || 1)) })) };
 }
 
 export function toCsv(tracks) {

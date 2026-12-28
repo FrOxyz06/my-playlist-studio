@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
-import { addPlays, emptyLibrary, fromLegacy, parseRows, readFlag } from '../src/core/history.js';
-import { songKey } from '../src/core/text.js';
-import { readHistoryZip } from '../src/core/zip.js';
+import { addPlays, emptyLibrary, fromLegacy, parseRows, readFlag, refresh } from '../src/core/history.js';
+import { songKey, splitTitle, words } from '../src/core/text.js';
+import { readHistoryZip as readZip } from '../src/core/zip.js';
 
 const basic = (artistName, trackName, endTime = '2026-01-02 03:04', msPlayed = 180000) => ({ artistName, trackName, endTime, msPlayed });
 const extended = (artist, title, ts = '2026-01-02T03:04:31Z', ms = 180000, more = {}) => ({ ts, ms_played: ms, master_metadata_track_name: title, master_metadata_album_artist_name: artist, master_metadata_album_album_name: 'Album', spotify_track_uri: 'spotify:track:' + 'a'.repeat(22), ...more });
@@ -41,12 +41,12 @@ test('remasters and featured credits merge; live cuts and remixes stay separate'
 });
 
 test('data saved by version 1 is converted with plays, links and genre labels', () => {
-  const uri = 'spotify:track:' + 'b'.repeat(22);
-  const { library, genres } = fromLegacy({ plays: [{ title: 'One', artist: 'A', ms: 1000, date: 5, skipped: true, uri }, { title: 'Two', artist: 'B', ms: 2000, date: 4 }, { broken: true }], labels: { a: ['jazz'], b: [] } });
+  const uri = 'spotify:track:' + 'b'.repeat(22), T = Date.UTC(2024, 0, 1);
+  const { library, genres } = fromLegacy({ plays: [{ title: 'One', artist: 'A', ms: 1000, date: T + 5, skipped: true, uri }, { title: 'Two', artist: 'B', ms: 2000, date: T + 4 }, { broken: true }], labels: { a: ['jazz'], b: [] } });
   assert.equal(library.song.length, 2);
   assert.equal(library.tracks.find((t) => t.title === 'One').uri, uri);
-  assert.deepEqual(genres, { a: ['jazz'] });
-  assert.deepEqual([...library.date], [4, 5]);
+  assert.deepEqual({ ...genres }, { a: ['jazz'] });
+  assert.deepEqual([...library.date], [T + 4, T + 5]);
   assert.equal(fromLegacy(null).library.song.length, 0);
 });
 
@@ -64,6 +64,7 @@ function zip(entries, { lie } = {}) {
   const all = Buffer.concat([...parts, ...central, end]);
   return all.buffer.slice(all.byteOffset, all.byteOffset + all.length);
 }
+const readHistoryZip = (buffer) => Array.fromAsync(readZip(buffer));
 const HISTORY = { name: 'MyData/StreamingHistory_music_0.json', text: '[{"trackName":"Song"}]' };
 test('a Spotify ZIP gives only listening history, never identity or payment files', async () => {
   for (const method of [0, 8]) {
@@ -78,4 +79,34 @@ test('damaged, encrypted or dishonest ZIP files are refused with guidance', asyn
   await assert.rejects(readHistoryZip(zip([HISTORY], { lie: 3 })), /larger than it declares/);
   await assert.rejects(readHistoryZip(zip([{ ...HISTORY, encrypted: true }])), /Encrypted/);
   const cut = zip([HISTORY]); await assert.rejects(readHistoryZip(cut.slice(0, cut.byteLength - 30)), /Extract|damaged/);
+});
+
+test('a ZIP whose entries share data, or that holds hundreds of them, is refused', async () => {
+  const twice = new Uint8Array(zip([HISTORY, { ...HISTORY, name: 'MyData/StreamingHistory_music_1.json' }])), view = new DataView(twice.buffer);
+  const second = twice.findLastIndex((_, i) => i + 4 <= twice.length && view.getUint32(i, true) === 0x02014b50);
+  view.setUint32(second + 42, 0, true); // the second entry now points at the first one's data
+  await assert.rejects(readHistoryZip(twice.buffer), /not a Spotify export/);
+  await assert.rejects(readHistoryZip(zip(Array.from({ length: 201 }, (_, i) => ({ ...HISTORY, name: `MyData/StreamingHistory_music_${i}.json` })))), /not a Spotify export/);
+});
+test('plays with impossible dates are left out, and endless names are cut', () => {
+  const plays = parseRows([extended('A', 'Fine'), extended('A', 'Future', '+275760-01-01T00:00:00Z'), extended('A', 'Old', '1970-01-01T00:00:00Z'), extended('A', 'x'.repeat(90000), undefined, 180001)]);
+  assert.deepEqual(plays.map((p) => p.title.length), [4, 500]);
+});
+test('words keep the signs that tell songs apart in other scripts', () => {
+  assert.notEqual(songKey('A', 'की'), songKey('A', 'का'), 'Hindi');
+  assert.notEqual(songKey('A', 'ที่'), songKey('A', 'ทา'), 'Thai');
+  assert.equal(songKey('A', 'مُحَمَّد'), songKey('A', 'محمد'), 'Arabic vowel points are optional');
+  assert.deepEqual(words('दिल से'), ['दिल', 'से']);
+});
+test('a title with several dashes loses only its notes', () => {
+  assert.equal(splitTitle('The Planets - Mars - 2011 Remaster').base, 'The Planets - Mars');
+  assert.notEqual(songKey('A', 'The Planets - Mars - 2011 Remaster'), songKey('A', 'The Planets - Venus - 2011 Remaster'));
+  const started = performance.now(); splitTitle(' '.repeat(50000) + 'x' + ' '.repeat(50000) + '- y'); assert.ok(performance.now() - started < 200, 'long runs of spaces are not slow');
+});
+test('a library saved under older rules is brought up to date once', () => {
+  const { library } = addPlays(emptyLibrary(), parseRows([extended('A', 'One'), extended('A', 'Two', '2026-01-03T00:00:00Z')]));
+  assert.equal(refresh(library), library, 'nothing to do');
+  library.tracks[1].key = 'stale';
+  const fixed = refresh(library);
+  assert.deepEqual(fixed.tracks.map((t) => t.key), [songKey('A', 'One'), songKey('A', 'Two')]); assert.equal(fixed.song.length, 2);
 });

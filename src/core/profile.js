@@ -3,6 +3,7 @@ import { readFlag } from './history.js';
 
 export const DAY = 86400000;
 export const SESSION_GAP = 30 * 60000;
+export const RECENT_DAYS = 30;
 
 /**
  * How long is each song? Exports never say. When a song is played to the end, its playing time is the same
@@ -69,13 +70,15 @@ export function buildProfile(library, { asOf = Infinity, signals = engagement(li
 
   const column = () => new Float64Array(count);
   const plays = column(), loved = column(), skips = column(), days = column(), first = column(), last = column(), power = column();
-  const week = column(), month = column(), season = column(), chosen = column(), lastDay = new Float64Array(count).fill(-1);
+  const week = column(), month = column(), season = column(), chosen = column(), counted = column(), recent = column(), lastDay = new Float64Array(count).fill(-1);
   for (let i = 0; i < end; i++) {
     const s = song[i], age = Math.max(0.04, (now - date[i]) / DAY), e = signals.value[i];
     plays[s]++;
     if (signals.skipped[i]) skips[s] += Math.exp(-age / 180);
     if (!e) continue;
     loved[s] += e;
+    counted[s]++;
+    if (age <= RECENT_DAYS) recent[s]++;
     if (!first[s]) first[s] = date[i];
     last[s] = date[i];
     const day = Math.floor(date[i] / DAY);
@@ -94,11 +97,11 @@ export function buildProfile(library, { asOf = Infinity, signals = engagement(li
   tracks.forEach((track, s) => {
     const key = artistKey(track.artist);
     let a = artistIndex.get(key);
-    if (a === undefined) { a = artists.length; artistIndex.set(key, a); artists.push({ key, name: track.artist, loved: 0, season: 0, songs: 0, last: 0 }); }
+    if (a === undefined) { a = artists.length; artistIndex.set(key, a); artists.push({ key, name: track.artist, loved: 0, counted: 0, season: 0, songs: 0, last: 0 }); }
     artistOf[s] = a;
     if (!loved[s]) return;
     const artist = artists[a];
-    artist.loved += loved[s]; artist.season += season[s]; artist.songs++; artist.last = Math.max(artist.last, last[s]);
+    artist.loved += loved[s]; artist.counted += counted[s]; artist.season += season[s]; artist.songs++; artist.last = Math.max(artist.last, last[s]);
   });
 
   const features = new Float64Array(count * FEATURES.length);
@@ -113,5 +116,6 @@ export function buildProfile(library, { asOf = Infinity, signals = engagement(li
       Math.log1p((now - first[s]) / DAY), Math.log1p(chosen[s]),
     ], row);
   }
-  return { now, end, count, plays, loved, skips, days, first, last, week, month, season, artistOf, artists, artistIndex, features, durations: signals.durations };
+  // `loved` weighs a half-heard play as half. `counted` and `recent` are whole plays, for anything shown to a person.
+  return { now, end, count, plays, loved, counted, recent, skips, days, first, last, week, month, season, artistOf, artists, artistIndex, features, durations: signals.durations };
 }

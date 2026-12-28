@@ -52,7 +52,7 @@ export function mergeCandidates(engine, lists, { adventure = 0.5 } = {}) {
     tracks.forEach((t, rank) => {
       if (!t?.title || !t?.artist) return;
       const key = songKey(t.artist, t.title), s = index.get(key);
-      if (seeds.has(key) || (s !== undefined && profile.loved[s])) return; // already played: not a discovery
+      if (seeds.has(key) || (s !== undefined && profile.plays[s])) return; // already played, even if only to skip it: not a discovery
       const entry = pool.get(key) || { ...t, key, score: 0, links: new Map(), via: anchor.key }, gain = anchor.weight / (20 + rank);
       entry.score += gain;
       const name = anchor.title || anchor.artist;

@@ -8,7 +8,7 @@ const CONFIG = { installed: { client_id: '123-example.apps.googleusercontent.com
 const ok = (data) => ({ ok: true, status: 200, json: async () => data }), no = (status, reason) => ({ ok: false, status, json: async () => ({ error: { errors: [{ reason }] } }) });
 
 /** A tiny YouTube. `insert`, `read` and `create` may return a failure for the nth call, before or after storing. */
-function harness({ respond, insert, read, create, search, token, store } = {}) {
+function harness({ channel = () => 'channel', respond, insert, read, create, search, token, store } = {}) {
   const h = { stored: [], calls: [], waits: [], creates: 0, inserts: 0, reads: 0, saved: null }; let handler, open = true;
   const server = { once() { return this; }, listen(_p, _h, cb) { open = true; cb(); return this; }, address: () => (open ? { port: 41234 } : null), close() { open = false; } };
   h.hit = (state, more = {}) => { const res = { setHeader() {}, writeHead(s) { this.status = s; }, end() {} }; handler({ method: 'GET', headers: { host: '127.0.0.1:41234' }, url: '/callback?' + new URLSearchParams({ state, code: 'the-code', ...more }) }, res); return res; };
@@ -20,7 +20,7 @@ function harness({ respond, insert, read, create, search, token, store } = {}) {
       h.calls.push({ url, method: options.method, body: options.body, headers: options.headers });
       if (url.startsWith('https://oauth2')) { h.tokenBody = options.body; return token?.(options.body) || ok({ access_token: 'secret-access', refresh_token: 'secret-refresh', expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube' }); }
       const u = new URL(url), what = u.pathname.split('/').pop(), body = options.body && JSON.parse(options.body);
-      if (what === 'channels') return ok({ items: [{ id: 'channel', snippet: { title: 'My channel' } }] });
+      if (what === 'channels') return ok({ items: [{ id: channel(), snippet: { title: 'My channel' } }] });
       if (what === 'search') return search?.() || ok({ items: [{ id: { videoId: A } }] });
       if (what === 'videos') return ok({ items: u.searchParams.get('id').split(',').map((id) => ({ id, snippet: { title: 'T', channelTitle: 'C' }, contentDetails: { duration: 'PT3M' }, status: { privacyStatus: id === B ? 'private' : 'public', uploadStatus: 'processed' } })) });
       if (what === 'playlists') { h.creates++; h.created = body; return create?.() || ok({ id: 'PL' + h.creates }); }
@@ -109,4 +109,17 @@ test('videos that vanished are skipped and counted; a changed playlist is left a
 test('quota on insert stops at once and keeps progress; bad input never reaches YouTube', async () => {
   const h = harness({ insert: (n) => (n === 2 ? no(403, 'quotaExceeded') : null) }), s = await h.connect(); await assert.rejects(s.save(plan), (e) => e.quota); assert.equal(h.inserts, 2); assert.equal((await s.status()).unfinished.done, 1);
   const i = harness(), t = await i.connect(); for (const bad of [{ ids: ['javascript:x'] }, { privacy: 'odd' }, { name: ' ' }, { ids: [] }]) await assert.rejects(t.save({ ...plan, ...bad })); assert.equal(i.creates, 0);
+});
+test('a first song whose reply was lost is not added twice', async () => {
+  const h = harness({ insert: (n) => (n === 1 ? { after: true } : null) }), s = await h.connect(); await assert.rejects(s.save(plan)); assert.deepEqual(h.stored, [A]);
+  const saved = JSON.parse(h.saved); saved.job.check = false; h.saved = JSON.stringify(saved); h.start(); // as if the app was closed before it could note the doubt
+  await h.service.resume(); assert.deepEqual(h.stored, plan.ids);
+});
+test('an unfinished save waits while another channel is connected', async () => {
+  let id = 'mine'; const h = harness({ channel: () => id, insert: (n) => (n === 2 ? no(403, 'quotaExceeded') : null) }), s = await h.connect(); await assert.rejects(s.save(plan));
+  id = 'other'; await s.connect(); assert.equal((await s.status()).unfinished, null); await assert.rejects(s.resume(), /no unfinished/);
+  id = 'mine'; await s.connect(); assert.equal((await s.status()).unfinished.done, 1); await s.resume(); assert.deepEqual(h.stored, plan.ids); assert.equal(h.creates, 1);
+});
+test('a missing video is told apart from being offline', async () => {
+  const s = await harness().connect(); await assert.rejects(s.lookup('https://youtu.be/' + B), (e) => e.gone === true);
 });

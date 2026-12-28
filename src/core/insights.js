@@ -1,9 +1,10 @@
 import { DAY } from './profile.js';
 import { daysSince, MOMENTS } from './compose.js';
+import { squash, words } from './text.js';
 
 /** The listening timeline: hours per week for the leading artists, with everyone else grouped. */
 export function timeline(engine, { layers = 7 } = {}) {
-  const { library, signals, profile } = engine;
+  const { library, heard: signals, profile } = engine;
   if (!profile.end) return { weeks: [], layers: [], rest: [] };
   const start = Math.floor(library.date[0] / DAY / 7) * 7 * DAY, bins = Math.floor((profile.now - start) / (7 * DAY)) + 1;
   // Long histories are drawn by fortnight or month so the shape stays readable.
@@ -29,16 +30,17 @@ export function timeline(engine, { layers = 7 } = {}) {
 }
 
 export function overview(engine, period = null) {
-  const { library, signals, profile } = engine, songs = new Float64Array(profile.count), hours = Array.from({ length: 7 }, () => new Float64Array(24));
+  const { library, heard: signals, profile } = engine, songs = new Float64Array(profile.count), debut = new Float64Array(profile.count), hours = Array.from({ length: 7 }, () => new Float64Array(24));
   let ms = 0, plays = 0, skips = 0, first = Infinity, last = 0;
   const days = new Set();
   for (let i = 0; i < profile.end; i++) {
     const started = library.date[i] - library.ms[i];
+    if (signals.value[i]) debut[library.song[i]] ||= library.date[i];
     if (period && (started < period.from || started >= period.to)) continue;
     plays++; ms += library.ms[i]; skips += signals.skipped[i];
     first = Math.min(first, library.date[i]); last = Math.max(last, library.date[i]);
     if (!signals.value[i]) continue;
-    songs[library.song[i]] += signals.value[i];
+    songs[library.song[i]]++;
     const d = new Date(started);
     hours[d.getDay()][d.getHours()] += library.ms[i] / 3600000;
     days.add(Math.floor((started - d.getTimezoneOffset() * 60000) / DAY));
@@ -48,15 +50,15 @@ export function overview(engine, period = null) {
   songs.forEach((n, s) => {
     if (!n) return;
     songCount++;
-    if (!period || profile.first[s] >= period.from) newSongs++;
+    if (!period || debut[s] >= period.from) newSongs++;
     const a = profile.artistOf[s];
     artists.set(a, (artists.get(a) || 0) + n);
   });
   const top = [...songs.keys()].filter((s) => songs[s]).sort((a, b) => songs[b] - songs[a]).slice(0, 25);
   return {
     plays, hours: ms / 3600000, skipRate: plays ? skips / plays : 0, days: days.size, songs: songCount, artists: artists.size, newSongs, first, last,
-    topSongs: top.map((s) => ({ ...library.tracks[s], plays: Math.round(songs[s]) })),
-    topArtists: [...artists].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([a, n]) => ({ key: profile.artists[a].key, name: profile.artists[a].name, plays: Math.round(n) })),
+    topSongs: top.map((s) => ({ ...library.tracks[s], plays: songs[s] })),
+    topArtists: [...artists].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([a, n]) => ({ key: profile.artists[a].key, name: profile.artists[a].name, plays: n })),
     clock: hours.map((row) => [...row]),
   };
 }
@@ -72,24 +74,26 @@ export function suspects(engine) {
   const best = new Map();
   for (const [id, n] of perDay) { const s = +id.split(':')[0]; if (n > (best.get(s) || 0)) best.set(s, n); }
   return [...best]
-    .filter(([s, n]) => n >= 10 && n / profile.loved[s] >= 0.4 && profile.days[s] <= 6)
+    .filter(([s, n]) => n >= 10 && n / profile.counted[s] >= 0.4 && profile.days[s] <= 6)
     .sort((a, b) => b[1] - a[1]).slice(0, 12)
-    .map(([s, n]) => ({ ...library.tracks[s], plays: Math.round(profile.loved[s]), burst: n, days: profile.days[s] }));
+    .map(([s, n]) => ({ ...library.tracks[s], plays: profile.counted[s], burst: n, days: profile.days[s] }));
 }
 
 /** Search songs and artists the way people type: any word order, prefixes allowed, loved songs first. */
 export function searchLibrary(engine, query, limit = 8) {
-  const terms = engine.fold(query).split(' ').filter(Boolean), { profile, library } = engine;
-  if (!terms.length) return { songs: [], artists: [] };
-  engine.searchText ??= library.tracks.map((t) => ' ' + engine.fold(t.title + ' ' + t.artist));
-  engine.artistText ??= profile.artists.map((a) => ' ' + engine.fold(a.name));
-  const hit = (text) => terms.every((t) => text.includes(' ' + t) || (t.length > 3 && text.includes(t)));
+  const terms = words(query), joined = squash(query), { profile, library } = engine;
+  if (!joined) return { songs: [], artists: [] };
+  // Punctuation never has to be typed: "dont stop" finds "Don't Stop", and "acdc" finds "AC/DC".
+  const entry = (...names) => ({ text: ' ' + words(names.join(' ')).join(' '), solid: names.map(squash) });
+  engine.searchText ??= library.tracks.map((t) => entry(t.title, t.artist));
+  engine.artistText ??= profile.artists.map((a) => entry(a.name));
+  const hit = ({ text, solid }) => (terms.length > 0 && terms.every((t) => text.includes(' ' + t) || (t.length > 3 && text.includes(t)))) || solid.some((name) => name.startsWith(joined) || (joined.length > 4 && name.includes(joined)));
   const songs = [], artists = [];
-  engine.searchText.forEach((text, s) => { if (hit(text)) songs.push(s); });
-  engine.artistText.forEach((text, a) => { if (hit(text)) artists.push(a); });
+  engine.searchText.forEach((item, s) => { if (hit(item)) songs.push(s); });
+  engine.artistText.forEach((item, a) => { if (hit(item)) artists.push(a); });
   return {
-    songs: songs.sort((a, b) => profile.loved[b] - profile.loved[a]).slice(0, limit).map((s) => ({ ...library.tracks[s], plays: Math.round(profile.loved[s]) })),
-    artists: artists.sort((a, b) => profile.artists[b].loved - profile.artists[a].loved).slice(0, 4).map((a) => ({ key: profile.artists[a].key, name: profile.artists[a].name, plays: Math.round(profile.artists[a].loved) })),
+    songs: songs.sort((a, b) => profile.loved[b] - profile.loved[a]).slice(0, limit).map((s) => ({ ...library.tracks[s], plays: profile.counted[s] })),
+    artists: artists.sort((a, b) => profile.artists[b].loved - profile.artists[a].loved).slice(0, 4).map((a) => ({ key: profile.artists[a].key, name: profile.artists[a].name, plays: profile.artists[a].counted })),
   };
 }
 
@@ -101,9 +105,10 @@ export function ideas(engine) {
   for (let s = 0; s < profile.count; s++) if (profile.days[s] >= 3 && daysSince(profile, s) > 60) dormant++;
   if (dormant >= 15) out.push({ id: 'forgotten', title: 'Songs you drifted from', detail: dormant + ' favorites you have not played in two months', recipe: { flavor: 'forgotten' } });
   const ago = new Date(now); ago.setFullYear(ago.getFullYear() - 1);
-  if (library.date[0] < ago.getTime() + 20 * DAY) {
-    const from = Math.max(library.date[0], ago.getTime() - 21 * DAY), to = ago.getTime() + 21 * DAY;
-    out.push({ id: 'year-ago', title: 'This time last year', detail: new Date(from).toLocaleDateString('en', { month: 'long', year: 'numeric' }), recipe: { period: { from, to } } });
+  const from = ago.getTime() - 21 * DAY, to = ago.getTime() + 21 * DAY, then = new Set();
+  for (let i = 0; i < profile.end; i++) if (signals.value[i] && library.date[i] >= from && library.date[i] < to) then.add(library.song[i]);
+  if (then.size >= 10) {
+    out.push({ id: 'year-ago', title: 'This time last year', detail: ago.toLocaleDateString('en', { month: 'long', year: 'numeric' }), recipe: { period: { from, to } } });
   }
   const share = Object.fromEntries(Object.keys(MOMENTS).map((k) => [k, 0]));
   let total = 0;

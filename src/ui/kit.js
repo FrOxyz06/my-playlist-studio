@@ -116,8 +116,10 @@ export const clock = (ms) => { const s = Math.round(ms / 1000); return Math.floo
 export const duration = (ms) => { const m = Math.round(ms / 60000); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); };
 export const day = (t, options = { day: 'numeric', month: 'short', year: 'numeric' }) => new Date(t).toLocaleDateString('en', options);
 
-export function download(name, text, type) {
-  const url = URL.createObjectURL(new Blob([text], { type })), link = h('a', { href: url, download: name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 100) });
+/** The extension is always ours: a playlist name from someone else's file must not be able to choose it. */
+export const fileName = (name, extension) => (name.replace(/[<>:"/\\|?*\u0000-\u001f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '_').slice(0, 80).replace(/^[. ]+|[. ]+$/g, '') || 'Playlist') + extension;
+export function download(name, extension, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type })), link = h('a', { href: url, download: fileName(name, extension) });
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }

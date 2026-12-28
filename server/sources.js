@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { readBytes, readJson } from './read.js';
 
 const LABS = 'https://labs.api.listenbrainz.org/', LISTENS = 'https://api.listenbrainz.org/1/', LASTFM = 'https://ws.audioscrobbler.com/2.0/';
 const SIMILAR_RECORDINGS = 'session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30';
@@ -29,6 +30,7 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
     next.set(host, at + (pace[host] ?? 300));
     if (at > now) await new Promise((r) => { const timer = setTimeout(r, at - now); signal.addEventListener('abort', () => { clearTimeout(timer); r(); }, { once: true }); });
     signal.throwIfAborted();
+    if ((pausedUntil.get(host) || 0) > Date.now()) throw new Error('paused'); // asked to slow down while this one waited
     const response = await request(url, { ...options, headers: { 'User-Agent': 'desktop-playlist-app/2.0', ...options.headers }, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
     signal.throwIfAborted();
     if (response.status === 429 || response.status === 503) pausedUntil.set(host, Date.now() + Math.min(120, Number(response.headers.get('Retry-After')) || 20) * 1000);
@@ -38,8 +40,10 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
     const response = await polite(url);
     if (response.status === 404 || response.status === 400 || response.status === 204) return null;
     if (!response.ok) throw new Error('HTTP ' + response.status);
-    return response.json();
+    return readJson(response);
   };
+  /** Names from outside end up in matching and on screen, so odd or endless ones are dropped here. */
+  const named = (t) => typeof t.title === 'string' && typeof t.artist === 'string' && !!t.title && !!t.artist && t.title.length <= 500 && t.artist.length <= 500;
 
   const file = (kind, id, extension) => path.join(cacheDir, kind, crypto.createHash('sha1').update(id.toLowerCase()).digest('hex') + extension);
   /** Remember successful answers, including "nothing exists". Network failures are not remembered. */
@@ -72,14 +76,15 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
     const id = await identify(artist, title);
     if (!id) return null;
     const rows = await json(LABS + 'similar-recordings/json?' + new URLSearchParams({ recording_mbids: id.recording, algorithm: SIMILAR_RECORDINGS }));
-    const tracks = (rows || []).filter((r) => r.recording_name && r.artist_credit_name).sort((a, b) => b.score - a.score)
-      .map((r) => ({ title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined, mbid: r.recording_mbid }));
+    const tracks = (rows || []).sort((a, b) => b.score - a.score)
+      .map((r) => ({ title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined, mbid: r.recording_mbid })).filter(named);
     if (tracks.length >= 8 || !id.artist) return tracks;
     // Rare songs have no song-level data. Fall back to well-loved songs by the closest artists.
     const near = ((await json(LABS + 'similar-artists/json?' + new URLSearchParams({ artist_mbids: id.artist, algorithm: SIMILAR_ARTISTS }))) || []).slice(0, 4);
     for (const other of near) {
+      if (!MBID.test(other.artist_mbid || '')) continue;
       const popular = (await json(LISTENS + 'popularity/top-recordings-for-artist/' + other.artist_mbid)) || [];
-      tracks.push(...popular.slice(0, 4).map((r) => ({ title: r.recording_name, artist: r.artist_name, album: r.release_name || undefined, mbid: r.recording_mbid, durationMs: r.length || undefined })));
+      tracks.push(...popular.slice(0, 4).map((r) => ({ title: r.recording_name, artist: r.artist_name, album: r.release_name || undefined, mbid: r.recording_mbid, durationMs: r.length || undefined })).filter(named));
     }
     return tracks;
   });
@@ -89,7 +94,7 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
     if (!key) throw new Error('no key'); // thrown so that adding a key later takes effect at once
     const data = await json(LASTFM + '?' + new URLSearchParams({ method: 'track.getSimilar', artist, track: title, api_key: key, format: 'json', limit: '60', autocorrect: '1' }));
     if (data?.error && data.error !== 6) throw new Error('Last.fm error ' + data.error);
-    return (data?.similartracks?.track || []).map((t) => ({ title: t.name, artist: t.artist?.name, durationMs: t.duration ? t.duration * 1000 : undefined }));
+    return (data?.similartracks?.track || []).map((t) => ({ title: t.name, artist: t.artist?.name, durationMs: t.duration ? t.duration * 1000 : undefined })).filter(named);
   });
 
   return {
@@ -121,8 +126,8 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
         const response = await polite('https://coverartarchive.org/release/' + id.release + '/front-250');
         if (response.status === 404) return null;
         if (!response.ok || !/^image\/(jpeg|png)/.test(response.headers.get('Content-Type') || '')) throw new Error('No image');
-        const bytes = Buffer.from(await response.arrayBuffer());
-        if (bytes.length > 2_000_000) return null;
+        const bytes = await readBytes(response, 2_000_000).catch(() => null);
+        if (!bytes) return null;
         await fs.mkdir(path.dirname(target), { recursive: true });
         await fs.writeFile(target, bytes);
         return true;

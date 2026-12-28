@@ -1,9 +1,16 @@
 // Text identity for songs. Everything that decides "is this the same recording?" lives here.
 
+/** A lookup table with no inherited names. An artist called "Constructor" is just another key in it. */
+export const table = (...sources) => Object.assign(Object.create(null), ...sources);
+
+// Latin accents, optional Hebrew and Arabic vowel points, and emoji style marks. Every other mark is part of a word:
+// removing the signs of Hindi, Thai or Japanese turns different words into the same one.
+const OPTIONAL_MARKS = /[\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670\ufe00-\ufe0f]/g;
+
 export const fold = (value) =>
   String(value ?? '')
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(OPTIONAL_MARKS, '')
     .toLowerCase()
     .replace(/[’‘`´]/g, "'")
     .replace(/&/g, ' and ')
@@ -13,10 +20,10 @@ export const fold = (value) =>
 /** Letters and digits only, any script. Falls back to the folded text for names such as "!!!". */
 export const squash = (value) => {
   const folded = fold(value);
-  return folded.replace(/[^\p{L}\p{N}]+/gu, '') || folded;
+  return folded.replace(/[^\p{L}\p{N}\p{M}]+/gu, '') || folded;
 };
 
-export const words = (value) => fold(value).replace(/'/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+export const words = (value) => fold(value).replace(/'/g, '').split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean);
 
 // Edition notes describe the same recording. Version notes describe a different one.
 const EDITION =
@@ -41,20 +48,19 @@ const VERSIONS = [
  * "Creep (Acoustic)"       → { base: "Creep",  versions: ["acoustic"] }
  */
 export function splitTitle(title) {
-  let base = String(title ?? '').trim();
+  const whole = String(title ?? '').replace(/\s+/g, ' ').trim(); // single spaces keep the patterns below fast
+  let base = whole;
   const notes = [];
-  base = base.replace(/\s*[([]([^()[\]]*)[)\]]/g, (whole, note) => {
+  base = base.replace(/\s*[([]([^()[\]]*)[)\]]/g, (all, note) => {
     const keep = !EDITION.test(note) && !FEATURE.test(note.trim()) && !VERSIONS.some(([, re]) => re.test(note));
-    if (keep) return whole; // "(I Can't Get No) Satisfaction" is part of the name
+    if (keep) return all; // "(I Can't Get No) Satisfaction" is part of the name
     notes.push(note);
     return '';
   });
-  const dash = base.match(/^(.+?)\s+[-–—]\s+(.+)$/);
-  if (dash && (EDITION.test(dash[2]) || FEATURE.test(dash[2]) || VERSIONS.some(([, re]) => re.test(dash[2])))) {
-    base = dash[1];
-    notes.push(dash[2]);
-  }
-  base = base.replace(/\s+(feat\.?|ft\.?|featuring)\s.+$/i, '').trim() || String(title ?? '').trim();
+  // Only a part that is a note ends the name, so "The Planets - Mars - 2011 Remaster" stays Mars.
+  const parts = base.split(/ [-–—] /), at = parts.findIndex((p, i) => i > 0 && (EDITION.test(p) || FEATURE.test(p) || VERSIONS.some(([, re]) => re.test(p))));
+  if (at > 0) { base = parts.slice(0, at).join(' - '); notes.push(...parts.slice(at)); }
+  base = base.replace(/ (feat\.?|ft\.?|featuring) .+$/i, '').trim() || whole;
   const text = notes.join(' ');
   return { base, versions: VERSIONS.filter(([, re]) => re.test(text)).map(([name]) => name) };
 }

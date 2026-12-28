@@ -1,9 +1,9 @@
 import { decodePlaylist } from '../core/share.js';
-import { button, day, h, icon, iconButton, number, pickFile, plural, sheet, toast, link } from './kit.js';
-import { addPlaylist, ask, bus, changed, colorOf, desktop, loadPlaylists, newRecipe, online, persist, setSummary, spotify, state } from './state.js';
+import { button, confirmSheet, day, h, icon, iconButton, number, pickFile, plural, sheet, toast, link } from './kit.js';
+import { addPlaylist, ask, bus, changed, colorOf, desktop, loadPlaylists, newRecipe, online, lookupsReady, persist, setSummary, spotify, state } from './state.js';
 import { addTrack, hasEditor, onNavigate, onOpen, redraw, renderMake, startWith, undo } from './make.js';
 import { renderListening } from './listening.js';
-import { renderSettings } from './settings.js';
+import { deleteEverything, renderSettings } from './settings.js';
 import { stripes, strata } from './strata.js';
 import { sendToSpotify } from './send.js';
 
@@ -33,7 +33,7 @@ function drawSidebar() {
     h('h2', {}, 'Kept playlists'),
     state.playlists.length ? h('ul', { class: 'shelf' }, state.playlists.map((p) => h('li', {}, h('button', { type: 'button', class: 'shelf-item', title: p.name, 'aria-current': state.openId === p.id ? 'page' : null, onClick: () => go('playlist', p.id) }, stripes(p.tracks, colorOf), h('span', {}, h('b', {}, p.name), h('small', { class: 'figures' }, plural(p.tracks.length, 'song')))))))
       : h('div', { class: 'shelf' }, h('p', { class: 'hint shelf-empty' }, 'Playlists you keep appear here.')),
-    h('button', { type: 'button', class: 'nav', title: 'Open a shared playlist', onClick: async () => openFiles(await pickFile('.json')) }, icon('file'), h('span', {}, 'Open a shared playlist')),
+    h('button', { type: 'button', class: 'nav', title: 'Open a shared playlist', onClick: openShared }, icon('file'), h('span', {}, 'Open a shared playlist')),
     item('settings', 'Settings', 'settings'));
   sidebar.querySelector('.shelf').scrollTop = scroll;
   if (focused) sidebar.querySelector(`[title="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
@@ -65,7 +65,7 @@ function demoStrata() {
 }
 
 /* Files: history, a shared playlist or a taste card, told apart by what is inside. */
-async function openFiles(files) {
+async function openFiles(files, { shared = false } = {}) {
   if (!files.length) return;
   if (files.length === 1 && /\.json$/i.test(files[0].name) && files[0].size < 6e6) {
     const text = await files[0].text();
@@ -80,6 +80,8 @@ async function openFiles(files) {
       }
     } catch (error) { return toast(error.message); }
   }
+  // Someone who asked for a friend's file must never end up with its contents in their own history.
+  if (shared) return problemSheet('This is not a shared playlist', ['Ask your friend to use “Export to share” on a playlist, or “Export taste card” in Settings.'], '');
   return importFiles(files);
 }
 async function blend(text) {
@@ -87,7 +89,7 @@ async function blend(text) {
   const friend = await ask('readTaste', { text });
   startWith({ friend }, () => go('make'));
 }
-export const importTaste = async () => openFiles(await pickFile('.json'));
+export const openShared = async () => openFiles(await pickFile('.json'), { shared: true });
 
 let importing = false;
 async function importFiles(files) {
@@ -104,12 +106,17 @@ async function importFiles(files) {
     // More history means a better playlist, unless someone has already arranged this one by hand.
     if (result.added && state.draft && !state.draft.tracks.some((t) => t.locked)) state.draft.tracks = [];
     go('make');
-    toast(result.added ? `Added ${plural(result.added, 'play')}, back to ${day(result.first)}.` + (result.duplicates ? ` ${number(result.duplicates)} were already here.` : '') : 'You already had all of these plays.');
+    toast(result.added ? `Added ${plural(result.added, 'play')}, back to ${day(result.first)}.` + (result.duplicates ? ` ${number(result.duplicates)} were already here.` : '') : 'You already had all of these plays.', result.canUndo ? { label: 'Undo', run: undoImport } : undefined);
     if (result.notes.length) problemSheet('Some files were skipped', result.notes);
     if (first && !online.asked()) askOnline(); else enrich();
   } catch (error) { importing = false; s.close(); problemSheet('The import did not finish', [error.message]); } finally { importing = false; state.busy--; }
 }
-const problemSheet = (title, notes) => sheet(title, [h('ul', { class: 'list' }, notes.map((n) => h('li', {}, h('span', { class: 'wrap' }, n)))), h('p', { class: 'hint' }, 'Playlist Studio reads files named StreamingHistory or Streaming_History, or the ZIP that Spotify sends.')]);
+async function undoImport() {
+  setSummary(await ask('undoImport'));
+  if (state.draft && !state.draft.tracks.some((t) => t.locked)) state.draft.tracks = [];
+  go('make'); toast('Those plays were taken out again.');
+}
+const problemSheet = (title, notes, hint = 'Playlist Studio reads files named StreamingHistory or Streaming_History, or the ZIP that Spotify sends.') => sheet(title, [h('ul', { class: 'list' }, notes.map((n) => h('li', {}, h('span', { class: 'wrap' }, n)))), hint && h('p', { class: 'hint' }, hint)]);
 function askOnline() {
   const s = sheet('Look things up online?', [h('p', {}, 'Playlist Studio works fully offline. With lookups on, it can also find music you have never played, show cover art and learn genres.'),
     h('p', {}, 'It sends song and artist names to ListenBrainz, MusicBrainz and the Cover Art Archive, which are free and need no account. Your plays and dates stay on this computer.'),
@@ -132,8 +139,8 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null } 
     { title: 'Make a new playlist', glyph: 'make', run: () => startWith({}, () => go('make')) },
     { title: 'Your listening', glyph: 'listening', run: () => go('listening') },
     { title: 'Import history', glyph: 'upload', run: async () => importFiles(await pickFile('.json,.zip', { multiple: true })) },
-    { title: 'Open a shared playlist', glyph: 'file', run: async () => openFiles(await pickFile('.json')) },
-    { title: 'Blend with a friend', glyph: 'friend', run: importTaste },
+    { title: 'Open a shared playlist', glyph: 'file', run: openShared },
+    { title: 'Blend with a friend', glyph: 'friend', run: openShared },
     { title: 'Switch between light and dark', glyph: 'settings', run: () => globalThis.theme.set(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') },
     { title: 'Keyboard shortcuts', glyph: 'settings', run: shortcuts },
     { title: 'Settings', glyph: 'settings', run: () => go('settings') },
@@ -207,18 +214,23 @@ async function start() {
     await loadPlaylists();
     go('make');
     if (summary.migrated) { toast(`Moved ${plural(summary.migrated, 'play')} over from your earlier version.`); if (!online.asked()) askOnline(); }
-  } catch (error) { main.replaceChildren(h('div', { class: 'welcome' }, h('div', {}, h('h1', {}, 'Your library could not be opened'), h('p', { class: 'lead' }, error.message + ' Nothing has been deleted.')), h('div', {}, button('Try again', () => location.reload(), { kind: 'primary' })))); return; }
+  } catch (error) { main.replaceChildren(h('div', { class: 'welcome' }, h('div', {}, h('h1', {}, 'Your library could not be opened'), h('p', { class: 'lead' }, error.message + ' Nothing has been deleted.')), h('div', { class: 'row' }, button('Try again', () => location.reload(), { kind: 'primary' }), button('Delete everything', () => confirmSheet('Start over with an empty library?', 'This deletes the listening history, kept playlists and taste settings on this computer. You can import your history again afterwards.', 'Delete everything', () => deleteEverything(go)), { kind: 'danger' })))); return; }
   await session;
-  if (problem) toast(problem.message);
-  if (spotify.connected()) await spotify.loadProfile().catch((error) => { if (signedIn) toast(error.message); });
-  drawTitlebar();
-  if (signedIn && spotify.profile()) {
-    toast('Spotify is connected as ' + spotify.profile().display_name + '.');
-    // Carry on with the playlist they were sending, if that is where they came from.
-    const id = spotify.returnTo(), playlist = id === 'draft' ? state.draft : state.playlists.find((p) => p.id === id);
-    if (playlist?.tracks.length) { if (id !== 'draft') go('playlist', id); sendToSpotify(playlist, () => persist(playlist)); }
-  }
-  changed('accounts');
+  await welcomeBack(problem, signedIn);
+  await lookupsReady();
   enrich();
 }
+/** Show who is connected. After a sign-in, carry on with the playlist they were sending. */
+async function welcomeBack(problem, signedIn) {
+  if (problem) toast(problem.message);
+  if (spotify.connected()) await spotify.loadProfile().catch((error) => { if (signedIn) toast(error.message); });
+  if (signedIn && spotify.profile()) {
+    toast('Spotify is connected as ' + spotify.profile().display_name + '.');
+    const id = spotify.returnTo(), playlist = id === 'draft' ? state.draft : state.playlists.find((p) => p.id === id);
+    if (playlist?.tracks.length && !state.busy) { document.querySelectorAll('dialog[open]').forEach((d) => d.close()); go(...(id === 'draft' ? ['make'] : ['playlist', id])); sendToSpotify(playlist, () => persist(playlist)); }
+  }
+  changed('accounts');
+  if (state.view === 'settings' && signedIn) go('settings');
+}
+spotify.onReturn((problem) => welcomeBack(problem, !problem));
 start();

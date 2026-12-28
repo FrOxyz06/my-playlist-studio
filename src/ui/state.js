@@ -4,7 +4,9 @@ import { createSpotify } from './spotify.js';
 import { day } from './kit.js';
 
 // One shared state object, one way to change it, one event when it does.
-const worker = new Worker('/src/ui/worker.js', { type: 'module' }), waiting = new Map();
+// The page's policy allows no script address except this one.
+const policy = globalThis.trustedTypes?.createPolicy('studio', { createScriptURL: (url) => { if (url !== '/src/ui/worker.js') throw new Error('Unknown script.'); return url; } }) || { createScriptURL: (url) => url };
+const worker = new Worker(policy.createScriptURL('/src/ui/worker.js'), { type: 'module' }), waiting = new Map();
 let nextId = 0;
 worker.onmessage = ({ data }) => {
   const call = waiting.get(data.id);
@@ -28,11 +30,16 @@ export async function working(task) { state.busy++; try { return await task(); }
 // Online lookups are off until chosen. They send song and artist names, never plays or dates.
 export const online = { asked: () => localStorage.getItem('studio-online') !== null, on: () => localStorage.getItem('studio-online') === 'on' && !state.summary.sample, async set(value) {
   localStorage.setItem('studio-online', value ? 'on' : 'off');
-  ask('lookups', { on: value });
-  await fetch('/api/lookups?on=' + (value ? 1 : 0), { method: 'POST', headers: { 'Content-Type': 'application/json' } }).catch(() => {});
+  await online.apply();
   changed('online');
+}, /** The worker and the local server both refuse lookups until they are told the choice. */
+async apply() {
+  const on = localStorage.getItem('studio-online') === 'on';
+  ask('lookups', { on });
+  await fetch('/api/lookups?on=' + (on ? 1 : 0), { method: 'POST', headers: { 'Content-Type': 'application/json' } }).catch(() => {});
 } };
-ask('lookups', { on: localStorage.getItem('studio-online') === 'on' });
+const ready = online.apply();
+export const lookupsReady = () => ready;
 
 /** Leading artists keep one colour everywhere. Others get a quieter tint, so a colour never claims to be someone else. */
 let lead = new Map();
