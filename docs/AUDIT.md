@@ -1,0 +1,54 @@
+# Audit: 1.0.21 and 2.0
+
+Both versions were judged on the same 15 criteria. The scores are the judgement of the person who did the work, so the evidence matters more than the number. A 10 would mean no known weakness.
+
+| | 1.0.21 | 2.0 | Evidence for 1.0.21 | Evidence for 2.0 | Still weak |
+| --- | --- | --- | --- | --- | --- |
+| Visual design | 4 | 8 | Decorative turntable, sidebar of settings, small-caps eyebrows, everything in a box | One idea, the listening timeline, colours playlists, covers and statistics in both themes | Covers appear only with lookups on |
+| User experience | 3 | 8 | Page 3,605 px tall. *Make my mix* put the result below the fold. The smallest window showed only the turntable | The playlist is on screen on arrival and changes with each control. Undo instead of confirmations | Spotify's export takes days to arrive |
+| Recommendation quality | 5 | 7 | Forgotten songs 5.2%, below chance at 6.6% | Forgotten 17.4%, seeded 22.2% from 19.3%. No measurable change on favorites or recent songs | One real listener |
+| Personalization | 5 | 8 | Counts and recency, genres typed by hand | Sittings, hours, seasons, skips, corrections, fatigue | Skips need the extended export |
+| Playlist quality | 5 | 8 | Same artist twice in a row 0.72 times per list | None. Neighbouring songs belong together twice as often | Order is not judged by listeners yet |
+| Music discovery | 3 | 6 | Needed a Last.fm key and a Spotify sign-in | Works with neither, and names the songs behind each pick | Quality not measured. Leans to well-known songs |
+| Feature usefulness | 6 | 8 | Good parts, hard to find | Fewer controls, period selection, taste cards, listening review | |
+| Reliability | 5 | 7 | YouTube matches and progress lost on closing. One unmatched song blocked a Spotify save | Saves resume after a restart and check what is already there. 76 unit and 14 app checks | Live saves not repeated |
+| Performance | 7 | 9 | 150,000 plays handled on the page itself, stored as about 20 MB | 200,000 plays import in 1.1 s with no pause over 24 ms, stored as 3.4 MB | |
+| Security and privacy | 6 | 8 | Encrypted sign-ins, but the saved Last.fm key was sent back to the page. 10 known package warnings | Key never returned. Lookups off by default. Delete clears everything | Installer unsigned. 6 moderate warnings in build tools |
+| Accessibility | 4 | 8 | Automatic scan: 46 contrast failures in one theme, 3 other rules broken | Same scan: none on 8 screens in both themes. All editing works by keyboard | Not tried with a screen reader |
+| Code architecture | 3 | 8 | Scripts replaced each other's functions and watched the page to stay in step | Pure core, one data worker, thin interface | |
+| Maintainability | 3 | 8 | Very long one-line code, documentation out of date | Tests per module, a repeatable benchmark, this record | Some interface lines are still dense |
+| Competitive advantage | 4 | 6 | A smaller copy of what Spotify does | Inspectable, correctable, private. Finds what others let you forget | Spotify's five-user limit caps growth |
+| Portfolio value | 5 | 8 | Many features, little proof | Measured claims, honest limits, a clear idea | Needs a public demo |
+
+## The original features, checked in 1.0.21
+
+| Feature | 1.0.21 | 2.0 |
+| --- | --- | --- |
+| Basic and extended import, ZIP | Worked | Works, and overlapping exports are merged |
+| Familiar, recent, rediscovery | Worked. Rediscovery performed below chance | Works, measured |
+| Start from a song | Worked, one song | Songs, artists and genres, several at once |
+| Songs outside your history | Partly: needed two outside accounts | Works without accounts |
+| Similarity | Partly: from genres and listening times | From songs played together. Nothing analyses sound |
+| Genres | By hand only | Looked up, editable |
+| Length, artist limit, keep the starting song | Worked | Works |
+| Spotify playlists | Worked. An unmatched song blocked the save | Saves the rest and lists what is missing |
+| YouTube matching and review | Partly: lost on closing | Kept, with a confidence for each song |
+| YouTube partial saves | Partly: compared with the real playlist after an error, but forgot everything when the window closed | Same comparison, and it survives a restart |
+| Sharing without private history | Worked | Works, plus taste cards |
+| Shortcuts, command search, themes | Partly | Works |
+
+## Before and after
+
+| 1.0.21 | 2.0 |
+| --- | --- |
+| ![Old main page](images/before-mix.png) | ![New main page](images/make-light.png) |
+| ![Old smallest window](images/before-min.png) | ![New smallest window](images/min.png) |
+| ![Old YouTube dialog](images/before-youtube.png) | ![New listening page](images/listening.png) |
+
+All pictures use the built-in fictional listener.
+
+## Not verified
+
+- Signing in to Spotify and YouTube and saving a real playlist. Both are tested against simulated services only, because they need the owner's accounts.
+- Updating an installed 1.0.21 through GitHub Releases. The move of old data was tested on a copy of its storage format.
+- Screen readers, and computers other than the development PC.

@@ -1,9 +1,27 @@
-## Playlist Studio 1.0.21
+## Playlist Studio 2.0
 
-- Standardized controls, typography, spacing, and dialog sizing across the workspace, song picker, account settings, YouTube transfer, exports, and update prompts.
-- Moved responsive rules after component styles and removed 269 overridden declarations.
-- Kept desktop dialogs below the title bar and improved compact-window layouts.
-- Fixed stale song artwork, broken fallback symbols, and sidebar selection when opening account dialogs.
-- Unified the window title as Playlist Studio.
+A new Playlist Studio, built around your own listening. Your history, genre labels and connections from version 1 carry over.
 
-Validation: all 87 automated tests pass. Frontend script syntax, stylesheet structure, breakpoint ordering, and unique markup IDs checked. The local desktop preview was launched successfully; a full visual review remains unverified.
+**New**
+- A timeline of your listening. Drag across it to make a playlist from that time.
+- The playlist is there when you open the app and follows every change you make.
+- Start from songs, artists or genres, and mix several.
+- One slider from all your own songs to all new ones. It works without a Last.fm key or Spotify sign-in.
+- Lock, swap, move, remove and undo, all by keyboard too.
+- Your listening: artists over time, hours of the day, and a test of how well the app knows you.
+- Points out music that was probably not you and leaves it out if you agree.
+- Taste cards: blend your taste with a friend's, without sharing your history.
+
+**Better**
+- Forgotten songs are found far more often: in tests on a real year, 17% of the picks were played again within four weeks, up from 5%. Playlists that start from a song also improved. Favorites and recent mixes score the same as before, with more artists and a better order.
+- YouTube matches and progress are kept when you close the app, and a stopped save carries on.
+- A song Spotify cannot find no longer blocks the rest.
+- Large histories import in about a second without freezing the window.
+
+**Privacy**
+- Online lookups are off until you allow them.
+- *Delete everything* also removes the copy kept by version 1.
+- The page can no longer read your saved Last.fm key.
+
+**Changed**
+- The turntable is gone. Familiar, Discover and Blend became one slider.

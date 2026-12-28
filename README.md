@@ -1,146 +1,95 @@
-# My Playlist Studio
+# Playlist Studio
 
-A local web app that turns Spotify listening-history exports into playlists. Built with vanilla JavaScript, HTML, CSS, and a small Node.js server, with no runtime dependencies.
+Playlists made from the music you actually play. Playlist Studio reads the listening history Spotify gives you, works out on your own computer which songs matter to you and which ones you have forgotten, and builds playlists you can send to Spotify or YouTube.
 
-## Run
+It is free, needs no account of its own, and works offline.
 
-Install Node.js 22 or newer, then run:
+![Making a playlist](docs/images/make-dark.png)
 
-```sh
-npm start
-```
+## Install
 
-Open http://127.0.0.1:8791. On Windows, you can also double-click `Start Playlist Studio.cmd`.
+**Windows app.** Download the newest `Playlist-Studio-Setup` file from [Releases](https://github.com/FrOxyz06/my-playlist-studio/releases). The installer is not signed, so Windows may ask you to confirm it.
 
-Click **Explore sample music** to explore with fictional data. Import Spotify history JSON files or a ZIP export to use your own music.
-
-## Features
-
-- Basic and extended Spotify history formats, with duplicate-record filtering.
-- Artist filters and manually assigned genre labels.
-- Favorites, recent favorites, rediscovery, and shuffle mixes.
-- Playlist length and per-artist limits; remove individual songs.
-- CSV and Spotify-link exports; genre-label import/export.
-- Optional private-playlist saving with Spotify OAuth Authorization Code + PKCE.
-- Matching by track URI, or exact normalized title and artist when no URI is available.
-- Retry support after a partial save without appending duplicate tracks.
-
-## Optional Spotify connection
-
-1. Create or select your app at https://developer.spotify.com/dashboard.
-2. Register `http://127.0.0.1:8791/callback` as its redirect URI.
-3. Start this app locally and paste the **public Client ID** into its connection field.
-4. Connect Spotify, authorize private-playlist management, and generate a playlist.
-5. Click **Save to Spotify**.
-
-Never put a Client Secret in this app. Spotify development-mode eligibility and account restrictions apply; see the [official migration guide](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide).
-
-## How selection works
-
-A substantial listen lasts at least 30 seconds and is not marked skipped. The engine groups tracks by normalized artist and title. Favorites use logarithmic listening frequency with a skip penalty. Recent favorites use exponential recency weighting; rediscovery boosts older substantial listens. Recency is relative to the latest play in the imported export, rather than today's date. Shuffle samples eligible songs. Genre labels are supplied by the user; this app does not infer mood or fetch genre metadata.
-
-## Privacy and security
-
-History files are processed in the browser and are not uploaded. Spotify receives selected song/artist searches and track IDs when saving, plus the ordinary OAuth/API requests needed to connect. The public Client ID is stored in localStorage. Tokens and the selected playlist are in tab sessionStorage; imported full history remains in memory. Disconnect clears connection and retry data. Clear collection clears imported music and labels, but does not disconnect Spotify.
-
-The server binds only to 127.0.0.1, validates the Host header, serves an explicit file allowlist, and sends a Content Security Policy. ZIP entries have declared and actual size checks. CSV exports escape formula-like cells. Do not commit your personal Spotify export, tokens, or generated playlists.
-
-## Tests
+**From source.** Install Node.js 22 or newer, then:
 
 ```sh
-npm test
+npm install
+npm run desktop   # the desktop app
+npm start         # or in a browser, at http://127.0.0.1:8791 (no YouTube)
 ```
 
-All 17 regression tests passed during the October 26, 2026 review, using fictional records and mocked OAuth requests. Browser checks verified sample playlist generation, artist and genre filters, track removal, clearing data, and live Spotify connection. The owner confirmed successful playlist saving to Spotify; that save result was reported by the owner rather than independently inspected.
+Only one can run at a time, because both use port 8791.
 
-## Troubleshooting
+## Get your history
 
-Keep the local server running throughout Spotify sign-in. If the callback reports that 127.0.0.1 refused to connect, restart the launcher and refresh the original callback tab. If the authorization session has expired, start Connect Spotify again from the app.
+1. Open [Spotify's privacy page](https://www.spotify.com/account/privacy/) and request your data. *Account data* covers the last year. *Extended streaming history* covers everything and tells the app about skips, so it gives better results.
+2. When Spotify emails you, drop the ZIP or the JSON files onto the window.
 
-## Limitations
+You can import again whenever you like. Plays you already have are ignored. To look around first, choose **Try the sample**.
 
-- Playlists contain music already present in the imported history, rather than discovering new artists.
-- Use one export type per listening period; different export formats can report the same play differently.
-- ZIP64, encrypted ZIPs, unsupported compression, and oversized history must be extracted or split first. Modern browser support for deflate-raw decompression is required for compressed ZIP imports.
-- Sign-in restores the selected playlist, not the full imported history. Reimport history to generate more mixes after redirect.
-- If creation times out before Spotify returns the new playlist ID, check Spotify before retrying; an empty playlist may already exist.
+## What it does
 
-## Source layout
+- **Favorites, Lately, Forgotten, Surprise me.** Four ways into your history. *Forgotten* finds songs you used to play a lot and then stopped.
+- **Start from anything.** A song, an artist, a genre, or several at once.
+- **A slider from all yours to all new.** New songs come with the reason they were picked. This needs online lookups, which are off until you allow them.
+- **A timeline you can select.** Drag across the bands at the top to make a playlist from one summer.
+- **Editing that keeps up.** Lock songs, swap one for another, move, remove and undo. Locked songs stay when you shuffle.
+- **Your listening.** Artists over time, hours of the day, music that looks like it was not you (sleep sounds, someone else's playlist), and a test of how well the app predicts what you go back to.
+- **Taste cards.** Trade a small file with a friend and blend your tastes. It lists favorite songs with a strength from 1 to 10, and no dates or play counts.
 
-| File | Purpose |
+### Keyboard
+
+| Keys | Action |
 | --- | --- |
-| `playlist-engine.js` | Parsing, scoring, filtering, and exports |
-| `playlist-studio.js` | UI, ZIP import, labels, and local state |
-| `spotify-auth.js` | PKCE, token refresh, and API requests |
-| `spotify-save.js` | Track matching and private-playlist saving |
-| `studio-server.cjs` | Local HTTP server |
-| `studio-polish.js` | Mix controls, track rendering, record animation, removal undo, and inline save feedback |
-| `test/` | Node.js regression tests |
+| `Ctrl K` | Search songs, artists and commands |
+| `Ctrl 1`, `Ctrl 2`, `Ctrl ,` | Make a playlist, Your listening, Settings |
+| `Ctrl Z` | Undo |
+| Up, Down | Move between songs |
+| `L`, `Delete`, `Alt Up`, `Alt Down` | Lock, remove or move the selected song |
 
-## Interface rebuild
+## Send to Spotify
 
-The October 26 rebuild replaces the frontend with a responsive listening workspace: collection navigation, an animated CSS turntable, four mix choices, editable tracks with undo, and inline save feedback. Motion honors the system reduced-motion preference. No external fonts or image requests are needed.
+Choose **Send to Spotify** and sign in in your browser. Songs are matched by Spotify's own ID when your history has one, otherwise by title and artist. Anything uncertain is shown to you, and a missing song never blocks the rest.
 
-Browser checks on the rebuilt interface covered 375px and 768px layouts without horizontal overflow, 12-song generation, single-artist filtering, removal and undo, native minimum-value validation, and CSV download. All 17 regression tests passed. Spotify authorization and live saving were not repeated for this visual rebuild.
+Spotify limits apps like this one to a handful of approved people, and the app's owner needs Premium. If sign-in is refused, create your own app at [developer.spotify.com](https://developer.spotify.com/dashboard), add `http://127.0.0.1:8791/callback` as its redirect address, and paste its public Client ID under **Settings**. Never paste a Client Secret.
 
-## Windows desktop app
+## Send to YouTube
 
-Run `npm install`, then `npm run desktop`. Build the per-user Windows installer with `npm run dist:win`. Close the standalone local server first: the desktop app owns port 8791 for Spotify callbacks.
+YouTube needs your own free Google project. The app walks you through it once. Google allows 100 searches a day, so a long playlist may take two days. Progress is saved after every song, and a save that stops halfway carries on without adding anything twice. Songs that are already matched open on YouTube straight away, even when the daily limit is used up.
 
-The app keeps history and settings in its Electron user-data directory. Spotify tokens are encrypted with Windows-backed Electron safeStorage and expire 30 days after authorization; refreshing access tokens does not restart that timer. Sign-in opens in the default browser and returns to the desktop app. Browser history and sessions do not migrate automatically: import and connect once in the desktop app.
+## Privacy
 
-Install a newer version over the old one using the same app ID to preserve app data. Automatic updates are not enabled. Builds are currently unsigned. Last.fm credentials stay outside the installer: development startup copies the existing local configuration into the user-data directory on this PC.
+- Your history never leaves your computer. There is no server, account or analytics.
+- Online lookups are off until you say yes. When on, the app sends the titles and artists it needs to [ListenBrainz](https://listenbrainz.org) and the [Cover Art Archive](https://coverartarchive.org), and to Last.fm if you add a key. It never sends dates, play counts or who you are.
+- Spotify and YouTube see only the songs you send them.
+- Sign-ins are encrypted with Windows and expire after 30 days. **Settings, Delete everything** removes the history, playlists and saved lookups.
 
-Version 1.0.1 adds direct Spotify sign-in with the configured public application ID. Users enter credentials only on Spotify’s website. An advanced Client ID override remains available for other developer apps; Spotify development-mode account restrictions still apply.
+## Development
 
-Version 1.0.2 adds Last.fm settings in the sidebar. Save and check connection validates a key with Last.fm before replacing local configuration. The status endpoint reports only whether a key exists; it never returns the saved key. Cross-origin writes are rejected. The Windows menu strip is replaced by a draggable title bar with native window controls.
+```sh
+npm test            # unit tests, about a second
+npm run test:app    # drives the real desktop app in a temporary profile
+npm run bench       # compares the 1.0.21 and 2.0 recommenders on a made-up listener
+npm run bench -- path/to/your/history   # the same on real files; prints totals only
+npm run dist:win    # builds the installer into dist/, never publishes
+```
 
-Version 1.0.3 displays the connected Spotify account’s name and profile image in the header, with initials when artwork is unavailable. Clicking the badge opens connection settings. No profile data is stored outside the existing Spotify session.
+| Folder | Contents |
+| --- | --- |
+| `src/core` | History, recommendations, matching. Pure functions, no page or network |
+| `src/ui` | The interface, and the worker that owns your data |
+| `server` | The local server and the online lookups |
+| `desktop` | Electron window, encrypted sign-ins, YouTube, updates |
+| `bench` | The benchmark and a frozen copy of the old recommender |
 
+More: [how the recommendations were measured](docs/BENCHMARKS.md), [research and decisions](docs/DECISIONS.md), [before and after audit](docs/AUDIT.md).
 
-Version 1.0.5 unifies the desktop title bar and page header. Theme and account controls share the toolbar; native caption buttons retain their own reserved space. The caption colors follow the selected light/dark appearance.
+### Releasing
 
-Version 1.0.6 includes imported songs in Last.fm discovery and directly reuses their Spotify IDs when available. Empty results distinguish missing recommendations from unsuccessful Spotify matching. The unified toolbar has no separator border.
+Raise the version in `package.json` and `package-lock.json`, update `RELEASE_NOTES.md`, then push a matching tag such as `v2.0.0`. The workflow tests, builds and publishes. Installed copies ask before downloading or restarting. A push to `main` publishes only if the commit message contains `[release]`.
 
-Version 1.0.7 falls back to imported listening history when Last.fm is unavailable, returns no songs, or produces no Spotify matches. Collection mixes prefer shared artist labels, listening within 30 minutes of the starting song, and substantial listens, with a soft artist variety penalty. These are listening-history signals rather than audio similarity analysis. The fallback also works without Spotify sign-in; saving still requires Spotify.
+## Known limits
 
-
-## GitHub desktop updates (1.0.8)
-
-Install the NSIS release once to enable updates. The packaged app checks GitHub Releases eight seconds after launch. Check for updates in the sidebar checks manually. Download and restart each require confirmation; closing the app does not automatically install a deferred update. Failed checks leave the app usable. History, the encrypted Spotify session, and Last.fm settings remain in the existing user-data directory.
-
-Release process: commit the tested source, increase package.json and package-lock.json versions together, and push a matching tag such as v1.0.8. The Windows release workflow runs tests, builds NSIS, and uploads a **draft** release to FrOxyz06/my-playlist-studio. Inspect the installer and its latest.yml and .blockmap assets, then publish the draft for installed apps to see it. A source-code push alone does not release an update. The workflow uses GitHub's scoped GITHUB_TOKEN; no publishing token is embedded in the app. The configured update feed requires publicly accessible releases for ordinary users. The first live update still needs verification between two published installed versions. Builds remain unsigned.
-
-
-Version 1.0.9 restores the original sidebar layout with compact-window adjustments, cover-led suggestions, SVG theme controls, and a compact account trigger. The account dialog supports adding, switching and removing up to ten Spotify accounts. Desktop accounts are encrypted separately from the active session; browser accounts remain in sessionStorage for that tab. Switching verifies Spotify identity and requires reconnecting after thirty days. Existing imported history remains device-wide, not separate per account. Live multi-account sign-in and visual resize checks still need verification.
-
-Release workflow: an explicit [release] commit on main, a matching version tag, or manual dispatch now builds and publishes a release after npm ci and all tests succeed. Ordinary commits do not publish. Versions must be increased before releasing.
-
-
-Version 1.0.10 replaces the manual update link with a header indicator visible only when an update is available. Startup checks and six-hour checks are silent; downloading and installing still require explicit approval. Last.fm settings now loads the saved key into a password field; Show reveals it through a same-origin JSON request. Ordinary GET status responses still never include credentials.
-
-
-### Similarity selection (1.0.11)
-Discovery expands the starting song through up to four strong recommendations from distinct artists. Indirect scores are discounted and remain anchored to the original song. The selector uses Last.fm listener similarity rather than play counts, excludes weak connections, caps each artist at three songs, and modestly reduces recent recommendations. Recommendations are cached in memory for 30 minutes; the last 300 recommendation keys are stored locally. This is not audio analysis. Spotify matching remains exact and results can be shorter when evidence or matches are insufficient.
-
-
-### Sharing playlists (1.0.13)
-Export for a friend creates a .playlist.json file from the current mix. Import shared playlist previews the name and songs before replacing the current mix. Track order is preserved, up to 5,000 songs are supported, and history and credentials are excluded. This release does not convert to YouTube or import Spotify playlist URLs. YouTube conversion needs a separate OAuth/API integration.
-
-
-### YouTube transfer (1.0.14)
-Choose Convert to YouTube after generating a mix or importing a shared playlist. YouTube transfer is also accessible in the sidebar. Load the Google Desktop OAuth client JSON under One-time Google setup, connect YouTube in the system browser, then find matches. Each click searches the next 50 unmatched songs. Review the selected recordings, choose visibility (private by default), and confirm before creating the playlist. Skipped or unmatched songs are excluded; selected songs keep their source order. Repeated songs remain repeated.
-
-Google setup requires a Google Cloud project with YouTube Data API v3 enabled, a configured OAuth consent screen, and a Desktop app OAuth client. While the project is in testing, the account signing in must be an authorized test user. Download that client's JSON and load it inside the app. Do not paste account passwords into Playlist Studio. App client configuration is encrypted with Windows secure storage. Google access tokens stay in the main process memory, never go into renderer storage, and are discarded when the app closes or disconnects. After token expiry, sign in again. For sharing this build, the developer still needs to configure and distribute an appropriate Google client; no production Google client is bundled.
-
-Google API quotas apply. The app stops on quota errors and retains its current review while the window stays open. Interrupted playlist saves reconcile the existing video sequence before retrying, avoiding repeated inserts after a lost acknowledgement. If playlist creation itself has an unknown outcome, the app asks the user to check YouTube and does not automatically create a second playlist. Do not alter the review after a partially saved playlist; retry the same plan. Match review and save progress are session-only and are not restored after closing the app. Automated tests use simulated Google and YouTube responses; live end-to-end authorization requires an actual configured Google client and account.
-
-Documentation: https://developers.google.com/identity/protocols/oauth2/native-app and https://developers.google.com/youtube/v3/docs/
-
-
-### Update dialog (1.0.15)
-Update confirmations now use a themed dialog inside Playlist Studio, with a version badge, download progress, Later, and Restart & update actions. Downloads and installation still require separate explicit clicks. Escape defers the action. Restart is disabled during Spotify saves, YouTube actions, history imports, and account switches. Closing the window, navigating, or allowing a prompt to expire declines the pending action. The updater keeps installation disabled on ordinary app exit. The new dialog becomes available after installing 1.0.15; the update from an older version uses that older version’s prompt.
-
-
-### Frontend and starting song (1.0.16)
-The workspace, navigation, controls, picker, dialogs, and playlist rows share a consolidated light/dark stylesheet. Save actions are grouped separately from exports, and discovery hides irrelevant history controls. Generated playlists place the chosen starting song first, remove duplicate copies, and count it toward the requested length. A requested length of one returns only the starting song without querying recommendation services. Shared playlist imports keep their original order. Desktop visual review was unavailable; markup, resource, and automated behavior checks were performed.
+- The recommender was measured on one real listener and one made-up one. Suggestions of songs you have never played have not been measured.
+- Spotify no longer offers audio features to new apps, so "goes with" means *played together*, not *sounds alike*.
+- Encrypted ZIPs and ZIPs over 4 GB must be extracted first.
