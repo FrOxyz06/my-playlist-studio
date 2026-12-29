@@ -76,7 +76,8 @@ function edited() {
 const settled = (here) => { here.root.classList.remove('loading'); here.root.removeAttribute('aria-busy'); };
 
 let timer;
-function recompose() { clearTimeout(timer); timer = setTimeout(compose, 60); }
+/** Only for the page that asked: by the time it runs, a kept or shared playlist may be open, and those are never rebuilt. */
+function recompose() { const here = page; clearTimeout(timer); timer = setTimeout(() => { if (here === page && isDraft()) compose(); }, 60); }
 async function compose() {
   const here = page, playlist = here.playlist, run = ++here.run, { recipe } = playlist;
   // Anything changed by hand stays exactly where it is.

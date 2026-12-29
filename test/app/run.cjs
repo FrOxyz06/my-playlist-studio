@@ -152,6 +152,10 @@ app.whenReady().then(async () => {
   });
   await check('a shared playlist opens with its order intact', async () => {
     await drop('mix.playlist.json', JSON.stringify({ format: 'playlist-studio', version: 1, name: 'From Sam', tracks: [{ title: 'Z', artist: 'Q' }, { title: 'A', artist: 'R' }] })); await until(() => document.querySelector('.name')?.value === 'From Sam', 'shared'); assert.deepEqual(await titles(), ['Z', 'A']);
+    // A choice made just before opening it belongs to the playlist that was open then.
+    await click('Make a playlist'); await until(() => document.querySelector('.track') && !document.querySelector('.loading'), 'the working playlist');
+    await run((text) => { document.querySelector('.length input:not(:checked)').click(); const data = new DataTransfer(); data.items.add(new File([text], 'two.playlist.json', { type: 'application/json' })); dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); }, JSON.stringify({ format: 'playlist-studio', version: 1, name: 'From Kim', tracks: [{ title: 'Y', artist: 'Q' }, { title: 'B', artist: 'R' }] }));
+    await until(() => document.querySelector('.name')?.value === 'From Kim', 'second shared'); await sleep(500); assert.deepEqual(await titles(), ['Y', 'B'], 'a shared playlist is never filled up');
   });
   await check('the listening page, its time menu, chart and self test work', async () => {
     await click('Your listening'); await until(() => /You listened/.test(document.querySelector('.sentence')?.innerText || ''), 'overview');
