@@ -108,8 +108,8 @@ A second walk through both apps side by side, with the owner's own history, show
 
 The owner cares about what the app does and how it looks, more than about how it explains itself. Both apps were then used from start to finish with the same starting song. 1.0.20 had the stronger page: one big picture on the left, choices on the right. 2.0 had the better playlist (18 artists where 1.0.20 gave 24 songs by one), but a small striped picture under a crowded toolbar. What changed:
 
-- The cover is large and sits on the left with *Send to Spotify*, *YouTube*, *Keep* and *Share or export*. It stays in view while the songs scroll.
-- That side takes its colour from the cover. Only the hue is used; lightness is fixed per theme, so text stays readable. This is what went wrong with cover colours in 1.0.21. The few covers that only a connected Spotify account finds may not be read by the page, so they use the colour of the first artist.
+- The cover sits in a band across the top, with the starting-song field, the name and *Send to Spotify*, *YouTube*, *Keep* and *Share or export* beside it. It was first a full-height column on the left. The owner found that column mostly empty, and it was: everything under the buttons was bare colour. The band gives that width to the songs.
+- The band takes its colour from the cover. Only the hue is used; lightness is fixed per theme, so text stays readable. This is what went wrong with cover colours in 1.0.21. The few covers that only a connected Spotify account finds may not be read by the page, so they use the colour of the first artist.
 - Without a cover, five broad bands replace one thin stripe per song, which looked like a barcode.
 - After choosing a starting song, the list of suggestions stays closed. It used to open again on top of the new playlist.
 - Swap, remove and more are always visible on a song. They only appeared under the pointer.
@@ -122,6 +122,7 @@ The owner tried 2.0 and asked where the covers were. They were off until online 
 
 - Covers now come from the public card Spotify offers for every song ([oEmbed](https://developer.spotify.com/documentation/embeds/tutorials/using-the-oembed-api)), which needs no account or key. ListenBrainz says which song it is, for a whole list in one request. The same 24 songs gave 22 covers in 1.4 seconds.
 - A connected Spotify account and then the archive fill in what is missing, one song at a time, so they hold nothing up.
+- A history from Spotify names only the first artist, while songs are filed under all of them, so most songs with guests had no cover: 1 of 24 famous ones was found. The app now also asks with the guests in the title, then with the names the song is filed under. The same title, version and artist are required, so another song's cover is never shown. In a mixed list of 29 songs with guests or little-known artists, 28 now get a cover; the other was a song the test had under the wrong artist.
 - *Show covers* is a button on the picture itself and on *Your listening*. Nothing is sent before a yes.
 - Spotify's [design rules](https://developer.spotify.com/documentation/design) ask for whole covers with nothing on top, and a link back. So the disc behind the cover is gone, the play sign takes the place of the song's number, and every cover opens the song in Spotify. Their pictures are kept in memory only.
 - Still open before a release: the rules also ask for Spotify's logo near its content. The app names Spotify in words.

@@ -116,7 +116,7 @@ app.whenReady().then(async () => {
     await click('Different songs'); await until(() => !document.querySelector('.loading'), 'shuffle'); await sleep(200); assert.equal((await titles())[0], before[0], 'a locked song stays');
     const now = await titles(); await run(() => document.querySelector('.track').focus());
     await key('Down', ['alt']); assert.deepEqual((await titles()).slice(0, 2), [now[1], now[0]]);
-    await key('Delete'); assert.equal((await titles()).length, 29); assert.ok(!(await titles()).includes(now[0]));
+    await key('Delete'); assert.equal((await titles()).length, 29); assert.deepEqual(await titles(), now.slice(1));
     await key('Z', ['control']); assert.deepEqual((await titles()).slice(0, 2), [now[1], now[0]]);
     assert.ok(await run(() => document.activeElement.classList.contains('track') || document.activeElement === document.body));
   });

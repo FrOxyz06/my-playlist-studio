@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { isTrackUri } from '../src/core/text.js';
+import { artistKey, isTrackUri, songKey, splitTitle } from '../src/core/text.js';
 import { readBytes, readJson } from './read.js';
 
 const LABS = 'https://labs.api.listenbrainz.org/', LISTENS = 'https://api.listenbrainz.org/1/', LASTFM = 'https://ws.audioscrobbler.com/2.0/';
@@ -13,6 +13,11 @@ const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const SPOTIFY_IMAGES = /^https:\/\/([a-z0-9-]+\.)+(spotifycdn\.com|scdn\.co)\//;
 const TOGETHER = 25, IN_MEMORY = 300;
+
+const GUESTS = /[([](?:feat\.?|ft\.?|featuring|with) ([^)\]]+)|\s(?:feat\.|ft\.|featuring) (.+)$/i;
+/** "Mustard & Travis Scott" → ["Mustard", "Travis Scott"] */
+const credits = (names) => names.split(/, | & | \+ | and | x | with | feat\. | ft\. | featuring /i).map((n) => n.trim()).filter(Boolean);
+const guestsIn = (title) => { const found = GUESTS.exec(title); return found ? credits(found[1] || found[2]) : []; };
 
 /**
  * Free music metadata. ListenBrainz, Spotify's public song cards and the Cover Art Archive need no account; Last.fm joins in when the
@@ -113,7 +118,32 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
       for (const w of group) w.resolve(rows.find((r) => r.artist_name === w.artist && r.track_name === w.title)?.spotify_track_ids?.find((x) => /^[A-Za-z0-9]{22}$/.test(x)) || null);
     } catch (error) { for (const w of group) w.reject(error); }
   }
-  const spotifyUri = (artist, title) => cached('spotify', artist + '\n' + title, async () => { const id = await spotifyId(artist, title); return id && 'spotify:track:' + id; });
+  const firstId = async (pairs) => (await Promise.all(pairs.map(([artist, title]) => spotifyId(artist, title)))).find(Boolean);
+  /**
+   * The same song under the names other databases use. A listening history names only the first artist, while a song with guests is filed
+   * under all of them. Only the same title, in the same version, by the same artist counts.
+   */
+  const alsoFiledAs = (artist, title) => cached('filed-as', artist + '\n' + title, async () => {
+    const { base, versions } = splitTitle(title), short = versions.length ? base : base.split(' - ')[0];
+    const rows = (await json(LABS + 'recording-search/json?' + new URLSearchParams({ query: short + ' ' + artist }), { lane: 'names' })) || [];
+    const titles = new Set([songKey(artist, title), versions.length ? '' : songKey(artist, short)]), me = artistKey(artist);
+    return rows.map((r) => ({ title: r.recording_name, artist: r.artist_credit_name, release: r.release_mbid || null })).filter(named)
+      .filter((r) => titles.has(songKey(artist, r.title)) && [r.artist, ...credits(r.artist)].some((name) => artistKey(name) === me)).slice(0, 8);
+  });
+  const spotifyUri = (artist, title) => cached('spotify-song', artist + '\n' + title, async () => {
+    const guests = guestsIn(title);
+    let id = await firstId([[artist, title], ...(guests.length ? [[[artist, ...guests].join(', '), title]] : [])]);
+    if (!id) {
+      const names = (await alsoFiledAs(artist, title)).flatMap((r) => {
+        const all = credits(r.artist), others = all.filter((name) => artistKey(name) !== artistKey(artist)), titles = [title, r.title];
+        // Many titles on Spotify name the guests themselves.
+        if (others.length) for (const and of [' & ', ' and ']) titles.push(`${r.title} (feat. ${[others.slice(0, -1).join(', '), others.at(-1)].filter(Boolean).join(and)})`);
+        return [r.artist, all.join(', ')].flatMap((who) => titles.map((name) => who + '\n' + name));
+      });
+      id = await firstId([...new Set(names)].slice(0, TOGETHER).map((n) => n.split('\n')));
+    }
+    return id ? 'spotify:track:' + id : null;
+  });
 
   /** The cover on a song's public Spotify card. Spotify's pictures are kept in memory only, never on disk. */
   function spotifyCover(uri) {
@@ -162,12 +192,12 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
     }),
     /** The same from the free archive, which has fewer and can take many seconds. Asked separately, so it holds nothing up. */
     archiveArtwork: begin(async (artist, title) => {
-      const id = await identify(artist, title);
-      if (!MBID.test(id?.release || '')) return null;
-      const target = file('covers', id.release, '.jpg');
+      const release = [(await identify(artist, title))?.release, ...(await alsoFiledAs(artist, title)).map((r) => r.release)].find((id) => MBID.test(id || ''));
+      if (!release) return null;
+      const target = file('covers', release, '.jpg');
       try { return await fs.readFile(target); } catch { /* not cached yet */ }
-      const found = await cached('cover-status', id.release, async () => {
-        const response = await polite('https://coverartarchive.org/release/' + id.release + '/front-250');
+      const found = await cached('cover-status', release, async () => {
+        const response = await polite('https://coverartarchive.org/release/' + release + '/front-250');
         if (response.status === 404) return null;
         if (!response.ok || !/^image\/(jpeg|png)/.test(response.headers.get('Content-Type') || '')) throw new Error('No image');
         const bytes = await readBytes(response, 2_000_000).catch(() => null);

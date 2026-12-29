@@ -21,10 +21,11 @@ export function renderMake(main, playlist = null) {
   history.length = 0;
   const own = playlist || (state.draft ??= { id: 'draft', name: '', recipe: newRecipe(), tracks: [], sent: {} });
   page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), sleeve: sleeve(colorOf, coverOf, (tone) => page.root?.style.setProperty('--tone', tone)), name: nameField(own), find: findField(), tools: h('div', { class: 'tools' }), notes: h('div', {}), foot: h('div', { class: 'list-end' }), root: null, run: 0 };
-  page.root = h('div', { class: 'studio' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), playlist ? null : recipeBar(), h('section', { class: 'pane', 'aria-label': 'The playlist' }, page.head), h('div', { class: 'songs' }, page.tools, page.notes, page.list, page.foot));
+  page.start = playlist ? null : startField();
+  page.root = h('div', { class: 'studio' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), h('section', { class: 'pane', 'aria-label': 'The playlist' }, page.head), playlist ? null : recipeBar(), h('div', { class: 'songs' }, page.tools, page.notes, page.list, page.foot));
   wireList(page.list);
   main.replaceChildren(page.root);
-  if (playlist || own.tracks.length) drawPlaylist();
+  drawPlaylist();
   if (!playlist && (own.stale || !own.tracks.length)) recompose(); // also finishes what was interrupted by leaving
 }
 
@@ -53,7 +54,10 @@ function replaceDraft(draft, go) {
   go();
   if (old?.tracks.length) toast('Started a new playlist.', { label: 'Bring back the last one', run: () => { state.draft = old; saveSoon(old); go(); } });
 }
-function drawRecipe() { keepFocus(() => page.recipe, () => page.recipe.replaceWith(recipeBar())); }
+function drawRecipe() {
+  keepFocus(() => page.start, () => { const old = page.start; page.start = startField(); old.replaceWith(page.start); });
+  keepFocus(() => page.recipe, () => page.recipe.replaceWith(recipeBar()));
+}
 
 const snapshot = () => structuredClone({ name: current().name, named: current().named, recipe: current().recipe, tracks: current().tracks, stale: !!current().stale });
 const remember = () => { history.push(snapshot()); if (history.length > 50) history.shift(); };
@@ -130,7 +134,6 @@ function recipeBar() {
   lengths.classList.add('length'); lengths.append(size);
   const extra = [recipe.moment, recipe.perArtist !== 3, recipe.order !== 'flow', recipe.adventure !== 0.5, recipe.onlySeeds].filter(Boolean).length;
   page.recipe = h('section', { class: 'recipe', 'aria-label': 'What goes in' },
-    startField(),
     h('div', { class: 'controls' },
       known && !recipe.friend && control('Your songs', FLAVORS.find(([key]) => key === recipe.flavor)?.[2], segmented('flavor', 'Your songs', FLAVORS, recipe.flavor, (flavor) => update({ flavor }))),
       known && !recipe.friend && control('New music', out, h('div', { class: 'newness' }, range)),
@@ -228,7 +231,7 @@ export function startField(recipe = current().recipe, pick = null) {
 }
 function quietly(change) {
   quiet = true;
-  try { change(); page.recipe?.querySelector('.start input')?.focus(); } finally { quiet = false; }
+  try { change(); page.start?.querySelector('input')?.focus(); } finally { quiet = false; }
 }
 export const songItem = (t) => ({ glyph: 'song', title: t.title, detail: t.artist, plays: t.plays, seed: { type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.uri, ...(t.durationMs ? { durationMs: t.durationMs } : {}) } });
 const artistItem = (a) => ({ glyph: 'artist', title: a.name, detail: 'Artist', plays: a.plays, seed: { type: 'artist', key: a.key, name: a.name } });
@@ -256,9 +259,9 @@ function drawPlaylist() {
   const playlist = current(), { tracks } = playlist, focus = page.list.contains(document.activeElement) ? document.activeElement.closest('.track')?.dataset.key : null;
   const total = tracks.reduce((sum, t) => sum + (t.durationMs || 210000), 0), artists = new Set(tracks.map((t) => artistKey(t.artist))).size, fresh = tracks.filter((t) => t.isNew).length;
   if (document.activeElement !== page.name) page.name.value = playlist.name;
-  if (!page.head.firstChild) { page.head.append(page.sleeve.root, h('div', { class: 'about' }, page.name, h('p', { class: 'meta figures' }), h('div', { class: 'actions' }))); page.tools.append(h('div', { class: 'change' }), page.find); }
+  if (!page.head.firstChild) { page.head.append(page.sleeve.root, h('div', { class: 'about' }, page.start, page.name, h('p', { class: 'meta figures' }), h('div', { class: 'actions' }))); page.tools.append(h('div', { class: 'change' }), page.find); }
   page.sleeve.show(tracks, online.on(), online.on() || state.summary.sample || !tracks.length ? null : button('Show covers', () => askOnline(drawPlaylist), { glyph: 'image' }));
-  page.head.querySelector('.meta').textContent = tracks.length ? [plural(tracks.length, 'song'), duration(total), plural(artists, 'artist'), fresh && fresh + ' new to you'].filter(Boolean).join(', ') : 'No songs yet';
+  page.head.querySelector('.meta').textContent = tracks.length ? [plural(tracks.length, 'song'), duration(total), plural(artists, 'artist'), fresh && fresh + ' new to you'].filter(Boolean).join(', ') : isDraft() && !page.result ? '' : 'No songs yet';
   const actions = () => page.head.querySelector('.actions');
   keepFocus(actions, () => actions().replaceWith(h('div', { class: 'actions' },
       button('Send to Spotify', () => sendToSpotify(playlist, () => save(playlist)), { kind: 'primary', disabled: !tracks.length }),
@@ -304,7 +307,7 @@ export function art(track, { ready = false } = {}) {
   }
   return box;
 }
-const observer = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) { observer.unobserve(e.target); e.target.load(); } }, { rootMargin: '200px' });
+const observer = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) { observer.unobserve(e.target); e.target.load(); } }, { scrollMargin: '300px' });
 
 function titleLink(track) {
   const a = h('a', { href: spotifyUrl(track), target: '_blank', rel: 'noopener noreferrer', tabIndex: -1, title: 'Open in Spotify' }, track.title);

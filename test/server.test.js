@@ -110,6 +110,7 @@ test('covers come from Spotify in one request for the whole list, and from the f
     calls.push(url);
     if (url.includes('spotify-id-from-metadata')) return reply(JSON.parse(options.body).map((t) => ({ ...t, spotify_track_ids: t.track_name === 'Rare' ? [] : [ID(t.track_name)] })).reverse());
     if (url.includes('/oembed')) return reply({ thumbnail_url: host + new URL(url).searchParams.get('url').slice(-22) });
+    if (url.includes('recording-search')) return reply([]);
     if (url.includes('acr-lookup')) return reply([{ recording_mbid: MBID, artist_mbids: [MBID], release_mbid: MBID }]);
     return picture(url.includes('coverartarchive') ? 'archive' : url.slice(-22));
   } });
@@ -121,6 +122,20 @@ test('covers come from Spotify in one request for the whole list, and from the f
   await text('A', 'Known', 'spotify:track:' + ID(77)); assert.equal(calls.filter((u) => u.includes('spotify-id')).length, 1, 'a song that says which one it is needs no search');
   assert.equal(await text('A', 'Rare'), undefined); assert.equal((await s.archiveArtwork('A', 'Rare')).toString(), 'archive');
   host = 'https://spotifycdn.com.evil.example/'; assert.equal(await text('A', '99'), undefined); assert.ok(!calls.some((u) => u.includes('evil.example')), 'only pictures from Spotify itself');
+});
+test('a song with guests is found under all its artists, and never as another song', async () => {
+  const cacheDir = path.join(dir, 'c10'), ID = 'g'.repeat(22), asked = [], FILED = new Set(['Mustard, Travis Scott|Parking Lot', 'Gunna, Burna Boy|wgft (feat. Burna Boy)', 'Simon & Garfunkel|America', 'Daft Punk, Pharrell Williams, Nile Rodgers|Get Lucky (feat. Pharrell Williams and Nile Rodgers)']);
+  let names = 0;
+  const s = createSources({ cacheDir, pace: {}, fetch: async (url, options) => {
+    if (url.includes('recording-search')) { names++; return reply([['Parking Lot (Remix)', 'Mustard & Travis Scott'], ['Parking Lot', 'Mustardeers'], ['Parking Lots', 'Mustard'], ['Parking Lot', 'Mustard & Travis Scott'], ['Get Lucky', 'Daft Punk feat. Pharrell Williams & Nile Rodgers']].map(([recording_name, artist_credit_name]) => ({ recording_name, artist_credit_name, release_mbid: MBID }))); }
+    const songs = JSON.parse(options.body); asked.push(...songs.map((x) => x.artist_name + '|' + x.track_name));
+    return reply(songs.map((x) => ({ ...x, spotify_track_ids: FILED.has(x.artist_name + '|' + x.track_name) ? [ID] : [] })));
+  } });
+  assert.equal(await s.spotifyUri('Gunna', 'wgft (feat. Burna Boy)'), 'spotify:track:' + ID); assert.equal(await s.spotifyUri('Simon & Garfunkel', 'America'), 'spotify:track:' + ID); assert.equal(names, 0, 'the title already names the guest');
+  assert.equal(await s.spotifyUri('Mustard', 'Parking Lot'), 'spotify:track:' + ID); assert.equal(names, 1);
+  assert.equal(await s.spotifyUri('Daft Punk', 'Get Lucky'), 'spotify:track:' + ID, 'the title on Spotify may name the guests');
+  assert.ok(!asked.some((x) => /Remix|Mustardeers|Lots/.test(x)), 'other versions, artists and titles are left alone');
+  assert.equal(await s.spotifyUri('Mustard', 'Parking Lot - Live'), null, 'a live version is not swapped for the studio one');
 });
 test('a cover someone is looking at does not wait behind background lookups', async () => {
   const order = [], s = createSources({ cacheDir: path.join(dir, 'c9'), pace: { 'labs.api.listenbrainz.org': 60 }, fetch: async (url) => { order.push(url.includes('spotify-id') ? 'cover' : 'genre'); return reply([]); } });
