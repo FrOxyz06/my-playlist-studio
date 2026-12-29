@@ -123,7 +123,7 @@ async function undoImport() {
 const problemSheet = (title, notes, hint = 'Playlist Studio reads files named StreamingHistory or Streaming_History, or the ZIP that Spotify sends.') => sheet(title, [h('ul', { class: 'list' }, notes.map((n) => h('li', {}, h('span', { class: 'wrap' }, n)))), hint && h('p', { class: 'hint' }, hint)]);
 export function askOnline(then) {
   const s = sheet('Look things up online?', [h('p', {}, 'Playlist Studio works fully offline. With lookups on, it can also search all music, find songs you have never played, show cover art and learn genres.'),
-    h('p', {}, 'It sends song and artist names to ListenBrainz, MusicBrainz and the Cover Art Archive, which are free and need no account, and to Spotify if you connect it. Your plays and dates stay on this computer.'),
+    h('p', {}, 'It sends song and artist names to ListenBrainz, MusicBrainz and the Cover Art Archive, and asks Spotify for the covers of songs you see. All are free and need no account. Your plays and dates stay on this computer.'),
     h('div', { class: 'sheet-actions' }, button('Stay offline', () => { online.set(false); s.close(); }), button('Turn on lookups', async () => { await online.set(true); s.close(); then?.(); }, { kind: 'primary' }))]);
 }
 /** Genres arrive quietly in the background; nothing waits for them. */

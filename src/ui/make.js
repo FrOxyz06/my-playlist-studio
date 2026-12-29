@@ -91,7 +91,7 @@ async function compose() {
     if (!playlist.named) playlist.name = nameFor(recipe);
     if (recipe.newness > 0 && !online.on() && !state.summary.sample) notes.unshift({ kind: 'online' });
     here.result = notes;
-    drawPlaylist(); if (tracks.length) here.sleeve.reveal(); save();
+    drawPlaylist(); save();
   } catch (error) { if (run === here.run) here.notes.replaceChildren(note('alert', error.message, button('Try again', recompose))); } finally { if (run === here.run) settled(here); }
 }
 function again() {
@@ -255,8 +255,8 @@ function drawPlaylist() {
   const playlist = current(), { tracks } = playlist, focus = page.list.contains(document.activeElement) ? document.activeElement.closest('.track')?.dataset.key : null;
   const total = tracks.reduce((sum, t) => sum + (t.durationMs || 210000), 0), artists = new Set(tracks.map((t) => artistKey(t.artist))).size, fresh = tracks.filter((t) => t.isNew).length;
   if (document.activeElement !== page.name) page.name.value = playlist.name;
-  if (!page.head.firstChild) { page.head.append(page.sleeve.root, h('div', { class: 'about' }, page.name, h('p', { class: 'meta figures' }), page.sleeve.offer, h('div', { class: 'actions' }))); page.tools.append(h('div', { class: 'change' }), page.find); }
-  page.sleeve.show(tracks, online.on(), online.on() || state.summary.sample || !tracks.length ? null : button('Show covers', () => askOnline(drawPlaylist)));
+  if (!page.head.firstChild) { page.head.append(page.sleeve.root, h('div', { class: 'about' }, page.name, h('p', { class: 'meta figures' }), h('div', { class: 'actions' }))); page.tools.append(h('div', { class: 'change' }), page.find); }
+  page.sleeve.show(tracks, online.on(), online.on() || state.summary.sample || !tracks.length ? null : button('Show covers', () => askOnline(drawPlaylist), { glyph: 'image' }));
   page.head.querySelector('.meta').textContent = tracks.length ? [plural(tracks.length, 'song'), duration(total), plural(artists, 'artist'), fresh && fresh + ' new to you'].filter(Boolean).join(', ') : 'No songs yet';
   const actions = () => page.head.querySelector('.actions');
   keepFocus(actions, () => actions().replaceWith(h('div', { class: 'actions' },
@@ -269,23 +269,30 @@ function drawPlaylist() {
   keepFocus(change, () => change().replaceWith(h('div', { class: 'change' }, isDraft() ? button('Different songs', again, { glyph: 'again', disabled: !tracks.length }) : button('Make another like this', () => replaceDraft({ id: 'draft', name: '', recipe: { ...newRecipe(), ...playlist.recipe, salt: Date.now() % 1e6, exclude: [] }, tracks: [], sent: {} }, page.go), { glyph: 'again' }))));
   page.notes.replaceChildren(...(isDraft() ? (page.result || []).map(describeNote).filter(Boolean) : []));
   page.list.replaceChildren(...tracks.map(row));
-  page.foot.replaceChildren(...(tracks.length ? [button('Add a song', pickSong, { glyph: 'plus' })] : []));
+  page.foot.replaceChildren(...(tracks.length ? [button('Add a song', pickSong, { glyph: 'plus' }), online.on() && h('span', { class: 'hint' }, 'Covers from Spotify and the Cover Art Archive')].filter(Boolean) : []));
   if (tracks.length < 8) page.find.value = '';
   filterSongs();
   if (focus) page.list.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
 export const onNavigate = (go) => { if (page) page.go = go; };
 
-/** A loaded picture for a song, or null. The free archive first, then Spotify for what it lacks; nothing is asked once it is no longer `wanted`. */
-async function coverOf(track, wanted = () => true) {
+/**
+ * A loaded picture for a song, or null. The quick source answers first. With `patient`, the connected Spotify and the slow
+ * archive fill in what it lacks, one song at a time. Nothing is asked once it is no longer `wanted`.
+ */
+let archiveLine = Promise.resolve();
+async function coverOf(track, wanted = () => true, patient = true) {
   const get = (src) => new Promise((done) => { const image = new Image(); image.decoding = 'async'; image.alt = ''; image.onload = () => done(image); image.onerror = () => done(null); image.src = src; });
   if (!catalog.hasCover(track)) {
     if (!online.on()) return null;
-    const free = await get('/api/artwork?' + new URLSearchParams({ artist: track.artist, title: track.title }));
-    if (free || !wanted()) return free;
+    const quick = await get('/api/artwork?' + new URLSearchParams({ artist: track.artist, title: track.title, ...(track.uri && { uri: track.uri }) }));
+    if (quick || !patient || !wanted()) return quick;
   }
-  const url = await catalog.cover(track);
-  return url && wanted() ? get(url) : null;
+  const url = await catalog.cover(track), own = url && wanted() && await get(url);
+  if (own || !online.on() || !wanted()) return own || null;
+  const answer = archiveLine.then(() => (wanted() && online.on() ? get('/api/artwork?' + new URLSearchParams({ artist: track.artist, title: track.title, from: 'archive' })) : null));
+  archiveLine = answer;
+  return answer;
 }
 /** `ready` shows only a cover that is already here, for lists that change with every letter typed. */
 export function art(track, { ready = false } = {}) {
@@ -304,15 +311,16 @@ function titleLink(track) {
   return a;
 }
 /** The picture of a song opens it where it can be heard. The title does the same for keyboards and screen readers. */
-function listen(track) {
-  const a = h('a', { class: 'listen', href: spotifyUrl(track), target: '_blank', rel: 'noopener noreferrer', tabIndex: -1, 'aria-hidden': 'true', title: 'Listen on Spotify' }, art(track), icon('play'));
+export const listen = (track) => toSpotify(track, 'listen', art(track));
+function toSpotify(track, name, ...body) {
+  const a = h('a', { class: name, href: spotifyUrl(track), target: '_blank', rel: 'noopener noreferrer', tabIndex: -1, 'aria-hidden': 'true', title: 'Listen on Spotify' }, ...body);
   a.draggable = false;
   return a;
 }
 function row(track, index) {
   const locked = !!track.locked;
   return h('li', { class: 'track' + (locked ? ' locked' : ''), dataset: { key: track.key }, tabIndex: index ? -1 : 0, draggable: true, 'aria-label': `${index + 1}. ${track.title} by ${track.artist}. ${track.reason?.text || ''}${locked ? '. Locked' : ''}` },
-    h('span', { class: 'track-number' }, index + 1), listen(track),
+    toSpotify(track, 'track-number', h('span', {}, index + 1), icon('play')), listen(track),
     h('div', { class: 'track-main' }, h('b', {}, titleLink(track)), h('span', {}, track.artist)),
     h('span', { class: 'track-why', title: track.reason?.text }, track.isNew && h('b', { class: 'track-new' }, 'New. '), track.reason?.text || ''),
     h('span', { class: 'track-length figures' }, track.durationMs ? clock(track.durationMs) : ''),

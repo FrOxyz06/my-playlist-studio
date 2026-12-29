@@ -96,12 +96,37 @@ test('being offline is reported and not remembered; rate limits pause a host', a
 test('turning lookups off gives up queued requests and writes nothing more', async () => {
   const cacheDir = path.join(dir, 'c4'); let asked = 0, release;
   const s = createSources({ cacheDir, pace: { 'labs.api.listenbrainz.org': 40 }, fetch: async (_url, { signal }) => { asked++; await new Promise((r) => { release = r; signal.addEventListener('abort', r); }); return new Response('[]'); } });
-  const all = Promise.allSettled(Array.from({ length: 8 }, (_, i) => s.spotifyUri('Artist', 'Song ' + i)));
+  const all = Promise.allSettled(Array.from({ length: 8 }, (_, i) => s.genres('Artist ' + i, 'Song')));
   while (!asked) await new Promise((r) => setTimeout(r, 5));
   await s.clearCache(); release();
   assert.ok((await all).every((r) => r.status === 'rejected'));
   const soFar = asked; await new Promise((r) => setTimeout(r, 120));
   assert.equal(asked, soFar); assert.ok(asked < 8); await assert.rejects(fs.access(cacheDir));
+});
+test('covers come from Spotify in one request for the whole list, and from the free archive only when asked', async () => {
+  const cacheDir = path.join(dir, 'c8'), calls = [], ID = (i) => String(i).padStart(22, 'x'), picture = (text) => new Response(text, { headers: { 'Content-Type': 'image/jpeg' } });
+  let host = 'https://image-cdn-ak.spotifycdn.com/';
+  const s = createSources({ cacheDir, pace: {}, fetch: async (url, options) => {
+    calls.push(url);
+    if (url.includes('spotify-id-from-metadata')) return reply(JSON.parse(options.body).map((t) => ({ ...t, spotify_track_ids: t.track_name === 'Rare' ? [] : [ID(t.track_name)] })).reverse());
+    if (url.includes('/oembed')) return reply({ thumbnail_url: host + new URL(url).searchParams.get('url').slice(-22) });
+    if (url.includes('acr-lookup')) return reply([{ recording_mbid: MBID, artist_mbids: [MBID], release_mbid: MBID }]);
+    return picture(url.includes('coverartarchive') ? 'archive' : url.slice(-22));
+  } });
+  const text = async (...song) => (await s.artwork(...song))?.toString();
+  assert.deepEqual(await Promise.all(Array.from({ length: 20 }, (_, i) => text('A', String(i)))), Array.from({ length: 20 }, (_, i) => ID(i)), 'every song gets its own cover');
+  assert.equal(calls.filter((u) => u.includes('spotify-id')).length, 1); assert.ok(!calls.some((u) => u.includes('coverartarchive')));
+  await assert.rejects(fs.access(path.join(cacheDir, 'covers')), 'pictures from Spotify are not written to disk');
+  const count = calls.length; await text('A', '3'); assert.equal(calls.length, count, 'a cover on show is not fetched again');
+  await text('A', 'Known', 'spotify:track:' + ID(77)); assert.equal(calls.filter((u) => u.includes('spotify-id')).length, 1, 'a song that says which one it is needs no search');
+  assert.equal(await text('A', 'Rare'), undefined); assert.equal((await s.archiveArtwork('A', 'Rare')).toString(), 'archive');
+  host = 'https://spotifycdn.com.evil.example/'; assert.equal(await text('A', '99'), undefined); assert.ok(!calls.some((u) => u.includes('evil.example')), 'only pictures from Spotify itself');
+});
+test('a cover someone is looking at does not wait behind background lookups', async () => {
+  const order = [], s = createSources({ cacheDir: path.join(dir, 'c9'), pace: { 'labs.api.listenbrainz.org': 60 }, fetch: async (url) => { order.push(url.includes('spotify-id') ? 'cover' : 'genre'); return reply([]); } });
+  const genres = Promise.allSettled(Array.from({ length: 10 }, (_, i) => s.genres('Artist ' + i, 'Song')));
+  await s.artwork('A', 'B'); assert.ok(order.indexOf('cover') < 4, order.join());
+  s.stop(); await genres;
 });
 test('a sign-in the app did not start is turned away', async () => {
   assert.equal((await call('/callback?code=x&state=stranger')).status, 400);
@@ -127,7 +152,7 @@ test('endless or odd answers are dropped instead of filling memory', async () =>
 test('requests already waiting stop when a service asks us to slow down', async () => {
   let count = 0;
   const s = createSources({ cacheDir: path.join(dir, 'c7'), pace: { 'labs.api.listenbrainz.org': 20 }, fetch: async () => { count++; return reply({}, 429); } });
-  await Promise.allSettled(Array.from({ length: 5 }, (_, i) => s.spotifyUri('A', 'T' + i)));
+  await Promise.allSettled(Array.from({ length: 5 }, (_, i) => s.genres('A' + i, 'T')));
   assert.equal(count, 1);
 });
 test('song search needs lookups on, refuses bad input, and leaves no trace of what was typed', async () => {

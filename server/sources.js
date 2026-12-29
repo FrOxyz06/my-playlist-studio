@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isTrackUri } from '../src/core/text.js';
 import { readBytes, readJson } from './read.js';
 
 const LABS = 'https://labs.api.listenbrainz.org/', LISTENS = 'https://api.listenbrainz.org/1/', LASTFM = 'https://ws.audioscrobbler.com/2.0/';
@@ -10,24 +11,29 @@ const SIMILAR_ARTISTS = 'session_based_days_7500_session_300_contribution_3_thre
 const DAY = 86400000, FOUND = 30 * DAY, MISSING = 4 * DAY;
 const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
+const SPOTIFY_IMAGES = /^https:\/\/([a-z0-9-]+\.)+(spotifycdn\.com|scdn\.co)\//;
+const TOGETHER = 25, IN_MEMORY = 300;
+
 /**
- * Free music metadata. ListenBrainz and the Cover Art Archive need no account; Last.fm joins in when the
+ * Free music metadata. ListenBrainz, Spotify's public song cards and the Cover Art Archive need no account; Last.fm joins in when the
  * user adds a key. Every answer is cached on disk, every host is paced, and every failure returns "nothing found"
  * so the app keeps working offline.
  */
-export function createSources({ cacheDir, loadLastfmKey = async () => null, fetch: request = globalThis.fetch, pace = { 'labs.api.listenbrainz.org': 350, 'api.listenbrainz.org': 1000, 'ws.audioscrobbler.com': 250, 'coverartarchive.org': 120 } }) {
+export function createSources({ cacheDir, loadLastfmKey = async () => null, fetch: request = globalThis.fetch, pace = { 'labs.api.listenbrainz.org': 350, 'api.listenbrainz.org': 1000, 'ws.audioscrobbler.com': 250, 'coverartarchive.org': 120, 'open.spotify.com': 50, 'image-cdn-ak.spotifycdn.com': 20, 'image-cdn-fa.spotifycdn.com': 20 } }) {
   const pending = new Map(), next = new Map(), pausedUntil = new Map();
-  let running = new AbortController();
+  const waiting = [], images = new Map();
+  let running = new AbortController(), gathering = null;
   // A lookup takes several requests. All of them follow the signal that was current when it began.
   const scope = new AsyncLocalStorage(), begin = (task) => (...args) => scope.run(running.signal, task, ...args);
-  const stop = () => { running.abort(); running = new AbortController(); next.clear(); const left = [...pending.values()]; pending.clear(); return left; };
+  const stop = () => { running.abort(); running = new AbortController(); next.clear(); const left = [...pending.values()]; pending.clear(); clearTimeout(gathering); gathering = null; for (const w of waiting.splice(0)) w.reject(new Error('stopped')); return left; };
 
-  async function polite(url, options = {}) {
-    const host = new URL(url).hostname, now = Date.now(), signal = scope.getStore();
+  /** Requests to one host leave one after another. `lane` is for what someone is looking at right now: it does not wait behind background work. */
+  async function polite(url, { lane = '', ...options } = {}) {
+    const host = new URL(url).hostname, line = host + lane, now = Date.now(), signal = scope.getStore();
     signal.throwIfAborted();
     if ((pausedUntil.get(host) || 0) > now) throw new Error('paused');
-    const at = Math.max(now, next.get(host) || 0);
-    next.set(host, at + (pace[host] ?? 300));
+    const at = Math.max(now, next.get(line) || 0);
+    next.set(line, at + (pace[host] ?? 300));
     if (at > now) await new Promise((r) => { const timer = setTimeout(r, at - now); signal.addEventListener('abort', () => { clearTimeout(timer); r(); }, { once: true }); });
     signal.throwIfAborted();
     if ((pausedUntil.get(host) || 0) > Date.now()) throw new Error('paused'); // asked to slow down while this one waited
@@ -36,8 +42,8 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
     if (response.status === 429 || response.status === 503) pausedUntil.set(host, Date.now() + Math.min(120, Number(response.headers.get('Retry-After')) || 20) * 1000);
     return response;
   }
-  const json = async (url) => {
-    const response = await polite(url);
+  const json = async (url, options) => {
+    const response = await polite(url, options);
     if (response.status === 404 || response.status === 400 || response.status === 204) return null;
     if (!response.ok) throw new Error('HTTP ' + response.status);
     return readJson(response);
@@ -97,6 +103,35 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
     return (data?.similartracks?.track || []).map((t) => ({ title: t.name, artist: t.artist?.name, durationMs: t.duration ? t.duration * 1000 : undefined })).filter(named);
   });
 
+  /** Which song this is on Spotify. A list on screen asks for all its songs at the same moment, so they travel in one request. */
+  const spotifyId = (artist, title) => new Promise((resolve, reject) => { waiting.push({ artist, title, resolve, reject }); gathering ??= setTimeout(askTogether, 30); });
+  async function askTogether() {
+    const group = waiting.splice(0, TOGETHER);
+    gathering = waiting.length ? setTimeout(askTogether, 0) : null;
+    try {
+      const rows = (await json(LABS + 'spotify-id-from-metadata/json', { lane: 'covers', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(group.map((w) => ({ artist_name: w.artist, release_name: '', track_name: w.title }))) })) || [];
+      for (const w of group) w.resolve(rows.find((r) => r.artist_name === w.artist && r.track_name === w.title)?.spotify_track_ids?.find((x) => /^[A-Za-z0-9]{22}$/.test(x)) || null);
+    } catch (error) { for (const w of group) w.reject(error); }
+  }
+  const spotifyUri = (artist, title) => cached('spotify', artist + '\n' + title, async () => { const id = await spotifyId(artist, title); return id && 'spotify:track:' + id; });
+
+  /** The cover on a song's public Spotify card. Spotify's pictures are kept in memory only, never on disk. */
+  function spotifyCover(uri) {
+    if (!images.has(uri)) {
+      const answer = (async () => {
+        const card = await json('https://open.spotify.com/oembed?' + new URLSearchParams({ url: 'https://open.spotify.com/track/' + uri.split(':')[2] }));
+        if (!SPOTIFY_IMAGES.test(card?.thumbnail_url || '')) return null;
+        const response = await polite(card.thumbnail_url, { redirect: 'error' });
+        if (!response.ok || !/^image\/(jpeg|png)/.test(response.headers.get('Content-Type') || '')) throw new Error('No image');
+        return readBytes(response, 2_000_000);
+      })();
+      images.set(uri, answer);
+      answer.catch(() => images.delete(uri));
+      if (images.size > IN_MEMORY) images.delete(images.keys().next().value);
+    }
+    return images.get(uri);
+  }
+
   const plain = (value) => value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   return {
     /** Songs by name, from all music. What was typed is never written to disk. */
@@ -119,13 +154,14 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
       const tags = (row?.tag?.artist || []).filter((t) => t.genre_mbid && t.count > 0).sort((a, b) => b.count - a.count).slice(0, 4).map((t) => t.tag);
       return tags.length ? tags : null;
     })),
-    spotifyUri: begin((artist, title) => cached('spotify', artist + '\n' + title, async () => {
-      const [row] = (await json(LABS + 'spotify-id-from-metadata/json?' + new URLSearchParams({ artist_name: artist, release_name: '', track_name: title }))) || [];
-      const id = (row?.spotify_track_ids || []).find((x) => /^[A-Za-z0-9]{22}$/.test(x));
-      return id ? 'spotify:track:' + id : null;
-    })),
-    /** A 250-pixel cover as bytes, or null. */
-    artwork: begin(async (artist, title) => {
+    spotifyUri: begin(spotifyUri),
+    /** A cover as bytes, or null. Spotify's is quick and nearly always there. */
+    artwork: begin(async (artist, title, uri) => {
+      const known = isTrackUri(uri) ? uri : await spotifyUri(artist, title);
+      return known ? spotifyCover(known) : null;
+    }),
+    /** The same from the free archive, which has fewer and can take many seconds. Asked separately, so it holds nothing up. */
+    archiveArtwork: begin(async (artist, title) => {
       const id = await identify(artist, title);
       if (!MBID.test(id?.release || '')) return null;
       const target = file('covers', id.release, '.jpg');
@@ -144,6 +180,6 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
     }),
     /** Give up everything queued or under way, for when lookups are turned off. */
     stop() { stop(); },
-    async clearCache() { await Promise.allSettled(stop()); await fs.rm(cacheDir, { recursive: true, force: true }); },
+    async clearCache() { await Promise.allSettled(stop()); images.clear(); await fs.rm(cacheDir, { recursive: true, force: true }); },
   };
 }

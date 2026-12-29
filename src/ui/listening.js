@@ -1,15 +1,17 @@
 import { button, day, fill, h, keepFocus, number, plural, toast } from './kit.js';
-import { ask, colorOf, periodSelect, setSummary, state } from './state.js';
-import { art, startWith } from './make.js';
+import { askOnline } from './app.js';
+import { ask, colorOf, online, periodSelect, setSummary, state } from './state.js';
+import { listen, startWith } from './make.js';
 import { strata } from './strata.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 let period = null;
 
 export function renderListening(main, go) {
-  const songs = h('div', {}), hours = h('div', {}), extra = h('div', {}), when = h('div', { class: 'when' }), make = button('Make a playlist from this', () => startWith({ period }, go), { kind: 'primary' });
+  const songs = h('div', {}), hours = h('div', {}), extra = h('div', {}), when = h('div', { class: 'when' }),
+    offer = online.on() || state.summary.sample ? null : button('Show covers', () => askOnline(() => { offer.remove(); draw(); }), { glyph: 'image' }), make = button('Make a playlist from this', () => startWith({ period }, go), { kind: 'primary' });
   const chart = strata(state.summary.timeline, { height: 200, period, colorOf, onPeriod: (value) => { period = value; choose(); draw(); } });
-  fill(main, h('div', { class: 'page' }, h('div', { class: 'page-head listening-head' }, h('h1', {}, 'Your listening'), when, make), songs,
+  fill(main, h('div', { class: 'page' }, h('div', { class: 'page-head listening-head' }, h('h1', {}, 'Your listening'), offer, when, make), songs,
     h('section', { class: 'section block' }, h('h2', {}, 'Who you played over time'), h('p', { class: 'hint' }, 'Each color is one of your most played artists. The thicker it is, the more you played them then. Drag across it to look at one part only.'), chart, legend(go, chart.shown)), hours, extra));
   const choose = () => keepFocus(() => when, () => {
     const menu = periodSelect(period, (value) => { period = value; chart.setPeriod(value); choose(); draw(); });
@@ -42,7 +44,7 @@ const legend = (go, layers) => h('div', { class: 'legend' }, layers.slice().sort
 function ranked(title, items) {
   const list = h('ol', { class: 'rank' });
   let all = false;
-  const draw = () => list.replaceChildren(...items.slice(0, all ? 25 : 5).map((t, i) => h('li', {}, h('span', { class: 'figures' }, i + 1), art(t.picture), h('div', {}, h('b', {}, t.name), t.detail && h('small', {}, t.detail)), h('span', { class: 'figures' }, plural(t.plays, 'play')))));
+  const draw = () => list.replaceChildren(...items.slice(0, all ? 25 : 5).map((t, i) => h('li', {}, h('span', { class: 'figures' }, i + 1), listen(t.picture), h('div', {}, h('b', {}, t.name), t.detail && h('small', {}, t.detail)), h('span', { class: 'figures' }, plural(t.plays, 'play')))));
   draw();
   const toggle = button('Show more', () => { all = !all; toggle.lastChild.textContent = all ? 'Show fewer' : 'Show more'; draw(); }, { kind: 'quiet' });
   return h('section', { class: 'block' }, h('h2', {}, title), list, items.length > 5 && toggle);

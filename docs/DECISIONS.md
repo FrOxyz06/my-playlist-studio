@@ -82,12 +82,12 @@ The owner found that 2.0 missed things 1.0.21 had. Comparing every control of bo
 | Staying close to the starting song | A quarter of the playlist is by the same artist when the history allows, and overall favorites count for less. A limit per artist set in *Options* still wins |
 | Making a playlist with no history | The first screen starts from any song |
 | Recent picks, and suggestions with covers and a refresh | In the list under the starting-song field |
-| A cover on show | The cover of the first song that has one is the picture of the playlist, with a disc made from the same cover looking out behind it. The owner wanted the cover to lead and the turntable as inspiration only. Without covers, the playlist's stripes stand in |
+| A cover on show | The cover of the first song that has one is the picture of the playlist. The owner wanted the cover to lead and the turntable as inspiration only. Without covers, the playlist's stripes stand in |
 | Typing an exact length | The number can be typed, 1 to 200 |
 | Finding a song inside a playlist | *Find in this playlist*, `Ctrl F` |
 | The genre screen, with export and import | *Your genres*. Opens version 1 files |
 | A file with a link per song | *Export song links* |
-| Covers from Spotify | Fill gaps in the free covers, when connected and lookups are on |
+| Covers from Spotify | The first place asked, with no sign-in needed. See *Where covers come from* |
 | Theme switch, import, remove and song links in plain sight | Title bar, sidebar and song rows |
 | Notice of a new version | A button in the title bar. 2.0 found updates at startup but never said so |
 
@@ -109,12 +109,22 @@ A second walk through both apps side by side, with the owner's own history, show
 The owner cares about what the app does and how it looks, more than about how it explains itself. Both apps were then used from start to finish with the same starting song. 1.0.20 had the stronger page: one big picture on the left, choices on the right. 2.0 had the better playlist (18 artists where 1.0.20 gave 24 songs by one), but a small striped picture under a crowded toolbar. What changed:
 
 - The cover is large and sits on the left with *Send to Spotify*, *YouTube*, *Keep* and *Share or export*. It stays in view while the songs scroll.
-- That side takes its colour from the cover. Only the hue is used; lightness is fixed per theme, so text stays readable. This is what went wrong with cover colours in 1.0.21. Covers from Spotify may not be read by the page, so they use the colour of the first artist.
+- That side takes its colour from the cover. Only the hue is used; lightness is fixed per theme, so text stays readable. This is what went wrong with cover colours in 1.0.21. The few covers that only a connected Spotify account finds may not be read by the page, so they use the colour of the first artist.
 - Without a cover, five broad bands replace one thin stripe per song, which looked like a barcode.
 - After choosing a starting song, the list of suggestions stays closed. It used to open again on top of the new playlist.
 - Swap, remove and more are always visible on a song. They only appeared under the pointer.
 - One length control instead of two that both said 25, and one search field on the page instead of two.
 - The picture of a song opens it in Spotify, to listen.
+
+## Where covers come from
+
+The owner tried 2.0 and asked where the covers were. They were off until online lookups were allowed, and only the main page offered that. A test with 24 famous songs then showed that allowing them would have disappointed too: the Cover Art Archive gave 3 covers in 23 seconds, and the rest timed out.
+
+- Covers now come from the public card Spotify offers for every song ([oEmbed](https://developer.spotify.com/documentation/embeds/tutorials/using-the-oembed-api)), which needs no account or key. ListenBrainz says which song it is, for a whole list in one request. The same 24 songs gave 22 covers in 1.4 seconds.
+- A connected Spotify account and then the archive fill in what is missing, one song at a time, so they hold nothing up.
+- *Show covers* is a button on the picture itself and on *Your listening*. Nothing is sent before a yes.
+- Spotify's [design rules](https://developer.spotify.com/documentation/design) ask for whole covers with nothing on top, and a link back. So the disc behind the cover is gone, the play sign takes the place of the song's number, and every cover opens the song in Spotify. Their pictures are kept in memory only.
+- Still open before a release: the rules also ask for Spotify's logo near its content. The app names Spotify in words.
 
 ## Considered and rejected
 

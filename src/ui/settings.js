@@ -45,7 +45,7 @@ async function lookups(node) {
   const draw = () => {
     const key = h('input', { type: 'password', placeholder: '32 letters and numbers', autocomplete: 'off' });
     fill(node, head('Online lookups'),
-      toggle('Find new music, cover art and genres', 'Sends song and artist names to ListenBrainz, MusicBrainz and the Cover Art Archive. These are free and need no account. Your plays and dates never leave this computer.', localStorage.getItem('studio-online') === 'on', (v) => { online.set(v); draw(); }),
+      toggle('Find new music, cover art and genres', 'Sends song and artist names to ListenBrainz, MusicBrainz and the Cover Art Archive, and asks Spotify for the covers of songs you see. These are free and need no account. Your plays and dates never leave this computer.', localStorage.getItem('studio-online') === 'on', (v) => { online.set(v); draw(); }),
       h('details', {}, h('summary', {}, 'Add Last.fm for more suggestions'), h('div', { class: 'stack' }, h('p', { class: 'hint' }, 'Optional. A free key from ', link('Last.fm', 'https://www.last.fm/api/account/create'), ' adds a second opinion on which songs belong together.'),
         configured ? h('div', { class: 'row' }, h('span', { class: 'state on' }, 'Key saved on this computer'), button('Remove key', async () => { try { configured = (await call('DELETE')).configured; draw(); } catch (e) { fail(e); } }))
           : h('form', { class: 'stack', onSubmit: async (e) => { e.preventDefault(); try { configured = (await call('POST', { key: key.value.trim() })).configured; draw(); toast('Last.fm is on.'); } catch (error) { fail(error); } } }, field('API key', key), h('div', {}, h('button', { class: 'button', type: 'submit' }, 'Check and save'))))));
@@ -89,6 +89,6 @@ const look = (node) => fill(node, head('Appearance'), h('div', {}, segmented('ap
 
 async function about(node) {
   const u = await desktop?.updateStatus().catch(() => null);
-  fill(node, head('About'), h('p', { class: 'hint' }, 'Playlist Studio' + (u ? ' ' + u.current : '') + ' is free, with no account, ads or tracking. Music data comes from ', link('ListenBrainz', 'https://listenbrainz.org'), ' and MusicBrainz. It is not made or endorsed by Spotify, YouTube or Last.fm.'),
+  fill(node, head('About'), h('p', { class: 'hint' }, 'Playlist Studio' + (u ? ' ' + u.current : '') + ' is free, with no account, ads or tracking. Music data comes from ', link('ListenBrainz', 'https://listenbrainz.org'), ' and MusicBrainz, and covers from Spotify and the Cover Art Archive. It is not made or endorsed by Spotify, YouTube or Last.fm.'),
     h('div', { class: 'row' }, desktop && button('Check for updates', () => desktop.checkForUpdates()), button('Keyboard shortcuts', () => bus.dispatchEvent(new Event('shortcuts')))));
 }

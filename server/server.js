@@ -81,7 +81,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
           if (route === '/api/similar') return reply(200, await sources.similar(artist, title));
           if (route === '/api/genres') return reply(200, { genres: await sources.genres(artist, title) });
           if (route === '/api/spotify-uri') return reply(200, { uri: await sources.spotifyUri(artist, title) });
-          if (route === '/api/artwork') { const image = await sources.artwork(artist, title); return image ? send(200, image, 'image/jpeg') : send(404); }
+          if (route === '/api/artwork') { const image = await (url.searchParams.get('from') === 'archive' ? sources.archiveArtwork(artist, title) : sources.artwork(artist, title, url.searchParams.get('uri'))); return image ? send(200, image, 'image/jpeg') : send(404); }
         } catch { return reply(502, { error: 'The music service could not be reached.' }); }
         return send(404);
       }

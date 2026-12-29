@@ -28,7 +28,7 @@ A new Playlist Studio, built around your own listening. Your history, genre labe
 - The app refuses to start if its files were changed.
 
 **Changed**
-- The turntable made room for the music: a large cover leads the page and gives it its color, with the save buttons under it, always in view. Covers need online lookups.
+- The turntable made room for the music: a large cover leads the page and gives it its color, with the save buttons under it, always in view. One click on *Show covers* turns them on, with no account needed.
 - Familiar, Discover and Blend became one slider.
 - Every choice on the main page has a name and says what is chosen. Lengths of 10, 25 and 50 are one click.
 - The installer no longer asks for a folder. It installs for your Windows account only.
