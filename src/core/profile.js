@@ -8,12 +8,13 @@ export const RECENT_DAYS = 30;
 /**
  * How long is each song? Exports never say. When a song is played to the end, its playing time is the same
  * every time, so the most common long playing time is its length. One-off songs fall back to their longest play.
+ * Plays from `asOf` on are ignored: a later, longer play must not change what was known before.
  */
-export function estimateDurations(library) {
-  const { tracks, song, ms, flags } = library;
+export function estimateDurations(library, asOf = Infinity) {
+  const { tracks, song, ms, flags, date } = library;
   const finished = tracks.map(() => null), all = tracks.map(() => null);
   for (let i = 0; i < song.length; i++) {
-    if (ms[i] < 30000) continue;
+    if (ms[i] < 30000 || date[i] >= asOf) continue;
     (all[song[i]] ??= []).push(ms[i]);
     if (readFlag(flags[i], 'end') === 1) (finished[song[i]] ??= []).push(ms[i]);
   }
@@ -62,7 +63,7 @@ export const FEATURES = ['often', 'days', 'activation', 'week', 'month', 'season
  * Per-song facts and model features, using only plays before `asOf`.
  * Everything the recommender knows comes from here, so a backtest cannot see the future by accident.
  */
-export function buildProfile(library, { asOf = Infinity, signals = engagement(library) } = {}) {
+export function buildProfile(library, { asOf = Infinity, signals = engagement(library, estimateDurations(library, asOf)) } = {}) {
   const { tracks, song, date, flags } = library, count = tracks.length;
   let end = date.length;
   if (asOf !== Infinity) { let low = 0; while (low < end) { const mid = (low + end) >> 1; date[mid] < asOf ? (low = mid + 1) : (end = mid); } }

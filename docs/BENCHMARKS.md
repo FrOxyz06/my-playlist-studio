@@ -17,18 +17,20 @@ Settings were chosen on the first five months only. The last five are the *held-
 
 **Correction, December 2026.** Seeded was first compared with a fallback that 1.0.21 only used when online discovery found nothing (19.3%). The table now uses what 1.0.21 really shows after someone picks a song. This also revealed that 2.0 drifted from the chosen song to overall favorites, which has been changed; see below.
 
+**Second correction, December 2026.** Song lengths were estimated from the whole history, including plays after the clock stopped, so 2.0 saw a trace of the future. An automated review of the pull request found it. A test now guards against it and the two result tables were measured again. Forgotten went from 17.4% to 16.5% and Seeded from 20.2% to 20.0%. The table on staying close to a chosen song was not measured again.
+
 ## A real listener
 
 One year, about 30,000 plays of 3,400 songs, in the basic export format (no skip information). Totals only.
 
 | Task | Chance | 1.0.21 | 2.0 | 2.0, held out | Difference | p |
 | --- | --- | --- | --- | --- | --- | --- |
-| Forgotten | 6.6% | 5.2% | **17.4%** | 19.2% | +12.2 (9.0 to 15.5) | .002 |
-| Seeded | n/a | 9.9% | **20.2%** | 22.2% | +10.3 (7.4 to 13.2) | .002 |
-| Favorites | 18.1% | 88.7% | 88.2% | 88.6% | -0.6 (-3.2 to 2.3) | .754 |
-| Lately | 18.1% | 92.6% | 92.7% | 93.0% | +0.1 (-3.2 to 2.7) | 1.000 |
+| Forgotten | 6.7% | 5.2% | **16.5%** | 19.2% | +11.3 (7.8 to 15.1) | .002 |
+| Seeded | n/a | 9.9% | **20.0%** | 22.0% | +10.1 (7.3 to 12.9) | .002 |
+| Favorites | 18.2% | 88.7% | 88.9% | 89.9% | +0.2 (-2.1 to 2.8) | .955 |
+| Lately | 18.2% | 92.6% | 93.0% | 93.4% | +0.4 (-2.6 to 2.8) | .844 |
 
-**Forgotten and Seeded improved. Favorites and Lately did not**: they were already close to the ceiling, and on the held-out months 2.0 scores slightly lower on both (88.6 against 90.6, 93.0 against 95.5), within noise.
+**Forgotten and Seeded improved. Favorites and Lately did not**: they were already close to the ceiling, and on the held-out months 2.0 scores slightly lower on both (89.9 against 90.6, 93.4 against 95.5), within noise.
 
 What changed for those two is the shape of the list:
 
@@ -36,10 +38,10 @@ What changed for those two is the shape of the list:
 | --- | --- | --- |
 | Favorites: different artists | 79% | 90% |
 | Favorites: same artist twice in a row, per playlist | 0.72 | 0 |
-| Favorites: how often neighbouring songs belong together (0 to 1) | .195 | .385 |
-| Favorites: songs that change on *Different songs* | 57% | 32% |
+| Favorites: how often neighbouring songs belong together (0 to 1) | .195 | .382 |
+| Favorites: songs that change on *Different songs* | 57% | 34% |
 | Seeded: different artists | 44% | 78% |
-| Seeded: songs by the starting song's artist | 56% | 19% |
+| Seeded: songs by the starting song's artist | 55% | 19% |
 
 The lower change on shuffle is a trade: lists stay closer to your best songs.
 

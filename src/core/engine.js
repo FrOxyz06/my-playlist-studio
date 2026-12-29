@@ -1,10 +1,10 @@
-import { buildProfile, engagement } from './profile.js';
+import { buildProfile, engagement, estimateDurations } from './profile.js';
 import { buildNeighbors } from './neighbors.js';
 import { table } from './text.js';
 
 /** Everything the recommender needs, computed once per library. `asOf` rewinds it for backtests. */
 export function createEngine(library, { asOf, genres = {}, feedback = null, never = null, muted = null, signals } = {}) {
-  signals ??= engagement(library);
+  signals ??= engagement(library, estimateDurations(library, asOf));
   const heard = signals; // what was really played, for statistics; `signals` is what the owner wants learned from
   if (muted && (muted.songs?.size || muted.artists?.size)) signals = mute(library, signals, muted);
   const profile = buildProfile(library, { asOf, signals });

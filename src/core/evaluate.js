@@ -31,7 +31,7 @@ export function future(library, signals, from, horizon = 28) {
 export function backtest(library, { flavor = 'favorites', length = 25, max = 6, genres } = {}) {
   const signals = engagement(library);
   return cutoffs(library, { max }).map((asOf) => {
-    const engine = createEngine(library, { asOf, signals, genres }), { played } = future(library, signals, asOf), { profile } = engine;
+    const engine = createEngine(library, { asOf, genres }), { played } = future(library, signals, asOf), { profile } = engine;
     const tracks = compose({ ...engine, clock: asOf }, { flavor, length, order: 'ranked' }).tracks;
     const hits = tracks.filter((t) => played.has(engine.index.get(t.key))).length;
     let pool = 0, returned = 0;

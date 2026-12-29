@@ -59,6 +59,7 @@ app.whenReady().then(async () => {
   if (!page) { console.error('The app did not start. Is Playlist Studio already open?'); return app.exit(1); }
   const window = BrowserWindow.fromWebContents(page);
   page.debugger.attach('1.3'); await page.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await page.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }); // servers often have animations turned off
 
   await check('first run explains itself and offers a sample', async () => { await until(() => document.querySelector('.welcome'), 'welcome'); assert.match(await run(() => document.body.innerText), /Choose your history file/); });
   await check('a playlist can start from one song, with no history at all', async () => {

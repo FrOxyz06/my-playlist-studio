@@ -164,6 +164,14 @@ test('the in-app test never lets a playlist see the month it is judged on', () =
   assert.ok(months.every((m) => m.hits <= m.length && m.chance >= 0 && m.chance <= 1));
 });
 
+test('later plays do not change what an earlier month knew about a song’s length', () => {
+  const at = (day) => Date.UTC(2025, 0, 1) + day * 86400000, play = (day, ms) => ({ title: 'Song', artist: 'A', date: at(day), ms, flags: 0 });
+  const before = [1, 2, 3].map((d) => play(d, 60000)), later = [40, 41, 42].map((d) => play(d, 300000));
+  const known = (plays) => { const { profile } = createEngine(addPlays(emptyLibrary(), plays).library, { asOf: at(30) }); return [profile.loved[0], profile.last[0]]; };
+  assert.deepEqual(known([...before, ...later]), known(before));
+  assert.ok(known(before)[0] > 0);
+});
+
 test('artists named like built-in words are ordinary artists', () => {
   const names = ['Constructor', '__proto__', 'toString', 'hasOwnProperty'], plays = names.flatMap((n) => [1, 2, 3].map((d) => [n, 'Song by ' + n, d]));
   const e = build(plays, { genres: { constructor: ['jazz'] }, feedback: { songs: table(), artists: table(), shown: table() } });

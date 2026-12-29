@@ -28,7 +28,7 @@ const tasks = only ? [only] : ['favorites', 'lately', 'forgotten', 'seeded'];
 for (const task of tasks) report(task, folds.map((asOf, fold) => runFold(task, asOf, fold)));
 
 function runFold(task, asOf, fold) {
-  const engine = { ...createEngine(library, { asOf, signals }), clock: asOf, tuning: tuning ? JSON.parse(tuning) : undefined }, { profile } = engine, { played, sittings } = future(library, signals, asOf);
+  const engine = { ...createEngine(library, { asOf }), clock: asOf, tuning: tuning ? JSON.parse(tuning) : undefined }, { profile } = engine, { played, sittings } = future(library, signals, asOf);
   const old = Old.summarize(oldPlays.filter((p) => p.date < asOf)), random = randomFrom(fold + 1), score = { old: [], new: [] }, lists = { old: [], new: [] }, seeds = [];
   if (task === 'seeded') {
     for (const [n, sitting] of sittings.entries()) {
