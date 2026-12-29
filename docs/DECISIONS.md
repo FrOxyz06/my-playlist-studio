@@ -66,7 +66,7 @@ The full review before release followed [Electron's checklist](https://www.elect
 
 | Removed | Instead |
 | --- | --- |
-| The turntable as the main thing on the page, status eyebrows | The timeline, which shows real data and can be used. The idea of a record on show came back as the playlist's cover, see *Brought back* |
+| The turntable as the main thing on the page, status eyebrows | The playlist itself. The idea of a record on show came back as the playlist's cover, see *Brought back* |
 | Separate Familiar, Discover and Blend modes | One slider from all yours to all new |
 | Typing genres by hand for every artist | Looked up when online lookups are on. Every artist can still be edited under *Your genres*, and version 1 labels and label files are kept |
 | Needing a Last.fm key | Optional |
@@ -96,3 +96,7 @@ What someone types is only sent outside after a pause in typing, never when they
 ## Considered and rejected
 
 A player or DJ mixer (Spotify's rules and scope), anything based on audio features (closed), cloud accounts and social feeds (privacy, running costs), a bulk playlist converter (not the purpose), Deezer or iTunes previews (licence conditions).
+
+## The timeline moved off the main page
+
+The timeline was meant to be the one idea of 2.0 and sat at the top of the main page. The owner opened it and asked what it was, which is the answer to whether it worked there. Now *Your listening* starts with top songs and artists, the chart comes below them with a title and one line on how to read it, and it shows five artists instead of seven and a grey rest. Choosing a time no longer needs the chart: a menu does it there and under *Options*, and a chosen time shows as a chip in the starting field.

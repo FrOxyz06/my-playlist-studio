@@ -5,7 +5,7 @@ import { addTrack, everywhere, focusFind, hasEditor, onNavigate, onOpen, redraw,
 import { renderGenres } from './genres.js';
 import { renderListening } from './listening.js';
 import { deleteEverything, renderSettings } from './settings.js';
-import { stripes, strata } from './strata.js';
+import { stripes } from './strata.js';
 import { sendToSpotify } from './send.js';
 
 const main = document.getElementById('main'), sidebar = document.getElementById('sidebar'), titlebar = document.getElementById('titlebar');
@@ -56,7 +56,6 @@ const importHistory = async () => importFiles(await pickFile('.json,.zip', { mul
 /* First run */
 function renderWelcome() {
   main.replaceChildren(h('div', { class: 'welcome' },
-    demoStrata(),
     h('div', {}, h('h1', {}, 'Playlists from the music you have really lived with'), h('p', { class: 'lead' }, 'Bring your Spotify listening history. Playlist Studio learns what you finish, skip and return to, then builds playlists you can question and change. All of it stays on this computer.')),
     h('div', { class: 'drop', id: 'drop' }, button('Choose your history file', importHistory, { kind: 'primary', glyph: 'upload' }), h('p', { class: 'hint' }, 'or drop it anywhere in this window. A ZIP from Spotify, or the StreamingHistory JSON files inside it.')),
     h('div', { class: 'stack' }, h('h2', {}, 'Or start with a song'), startField({ seeds: [] }, (seed) => startWith({ seeds: [seed] }, () => go('make'))), h('p', { class: 'hint' }, 'No history needed. You get a playlist of songs that go well with it.')),
@@ -64,14 +63,6 @@ function renderWelcome() {
       h('div', { class: 'stack' }, h('h2', {}, 'No file yet?'), h('ol', { class: 'steps' }, h('li', {}, 'Open ', link('Spotify’s privacy page', 'https://www.spotify.com/account/privacy/'), ' and sign in.'), h('li', {}, 'Request “Extended streaming history” for everything you have ever played, or “Account data” for the past year.'), h('li', {}, 'Spotify emails you a download link. Account data usually takes a few days, extended history up to 30.'))),
       h('div', { class: 'stack' }, h('h2', {}, 'Look around first'), h('p', { class: 'hint' }, 'Explore with a made-up listener. Your own import replaces it.'), h('div', {}, button('Try the sample', async () => { setSummary(await ask('sample')); state.draft = null; state.playlists = []; go('make'); }))))));
 }
-/** A quiet, fictional picture of what the app will draw from real data. */
-function demoStrata() {
-  const weeks = 60, wave = (c, w, a) => Array.from({ length: weeks }, (_, i) => a * Math.exp(-(((i - c) / w) ** 2)) + a * 0.05), keys = Array.from({ length: 7 }, (_, i) => 'demo' + i);
-  const chart = strata({ start: 0, size: 7 * 86400000, weeks: Array.from({ length: weeks }, (_, i) => i), rest: Array(weeks).fill(1.6), layers: keys.map((key, i) => ({ artist: 'x'.repeat(99), key, values: wave(4 + i * 8.6, 7 + (i % 3) * 3, 5 + ((i * 5) % 4)) })) }, { height: 150, dates: false, others: false, colorOf: (key) => `var(--c${+key.slice(4) + 1})`, animate: true });
-  chart.setAttribute('aria-hidden', 'true'); chart.inert = true;
-  return chart;
-}
-
 /* Files: history, a shared playlist or a taste card, told apart by what is inside. */
 async function openFiles(files, { shared = false } = {}) {
   if (!files.length) return;

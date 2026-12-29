@@ -1,7 +1,7 @@
 import { DEFAULT_RECIPE, MOMENTS } from '../core/compose.js';
 import { artistKey, songKey } from '../core/text.js';
 import { createSpotify } from './spotify.js';
-import { day } from './kit.js';
+import { day, select } from './kit.js';
 
 // One shared state object, one way to change it, one event when it does.
 // The page's policy allows no script address except this one.
@@ -101,13 +101,26 @@ export function colorOf(value) {
 }
 
 export const newRecipe = (changes = {}) => ({ ...structuredClone(DEFAULT_RECIPE), newness: state.summary.ready ? 0 : 1, adventure: 0.5, salt: 1 + Math.floor(Math.random() * 1e6), ...changes });
+export function periodName({ from, to }) {
+  const month = { month: 'long', year: 'numeric' }, a = day(from + 3 * 86400000, month), b = day(to - 3 * 86400000, month);
+  return a === b ? a : a.split(' ')[1] === b.split(' ')[1] ? a.split(' ')[0] + ' to ' + b : a + ' to ' + b;
+}
+/** Which part of the history to look at: everything, lately, a year, or whatever was picked elsewhere. */
+export function periodSelect(period, onChange) {
+  const { start, size, weeks } = state.summary.timeline, end = start + weeks.length * size, back = (days) => ({ from: Math.max(start, end - days * 86400000), to: end });
+  const choices = [['Last 4 weeks', back(28)], ['Last 6 months', back(182)]];
+  const first = new Date(start).getFullYear(), latest = new Date(end - 1).getFullYear();
+  if (first !== latest) for (let y = latest; y >= first; y--) choices.push([String(y), { from: Math.max(start, +new Date(y, 0, 1)), to: Math.min(end, +new Date(y + 1, 0, 1)) }]);
+  const same = (p) => period && Math.abs(p.from - period.from) < 60000 && Math.abs(p.to - period.to) < 60000;
+  if (period && !choices.some(([, p]) => same(p))) choices.unshift([periodName(period), period]);
+  const node = select([['', 'All time'], ...choices.map(([name], i) => [i, name])], period ? choices.findIndex(([, p]) => same(p)) : '', (i) => onChange(i === '' ? null : choices[i][1]));
+  node.dataset.name = 'period';
+  return node;
+}
 export function nameFor(recipe) {
   if (recipe.friend) return 'With ' + recipe.friend.name;
   if (recipe.seeds.length) { const names = recipe.seeds.map((s) => s.title || s.name); return names.length > 2 ? names[0] + ' and more' : names.join(' and '); }
-  if (recipe.period) {
-    const { from, to } = recipe.period, month = { month: 'long', year: 'numeric' }, a = day(from + 3 * 86400000, month), b = day(to - 3 * 86400000, month);
-    return a === b ? a : a.split(' ')[1] === b.split(' ')[1] ? a.split(' ')[0] + ' to ' + b : a + ' to ' + b;
-  }
+  if (recipe.period) return periodName(recipe.period);
   const base = { favorites: 'Favorites', lately: 'On repeat', forgotten: 'Forgotten favorites', surprise: 'Out of the hat' }[recipe.flavor];
   if (recipe.moment) return recipe.flavor === 'favorites' ? MOMENTS[recipe.moment].label : base + ', ' + MOMENTS[recipe.moment].label.toLowerCase();
   return recipe.newness >= 0.95 ? 'All new' : recipe.newness > 0 && recipe.flavor === 'favorites' ? 'Favorites and firsts' : base;

@@ -4,7 +4,7 @@ Both versions were judged on the same 15 criteria. The scores are the judgement 
 
 | | 1.0.21 | 2.0 | Evidence for 1.0.21 | Evidence for 2.0 | Still weak |
 | --- | --- | --- | --- | --- | --- |
-| Visual design | 4 | 8 | Decorative turntable, sidebar of settings, small-caps eyebrows, everything in a box | One idea, the listening timeline, colours playlists, covers and statistics in both themes | Covers appear only with lookups on |
+| Visual design | 4 | 7 | Decorative turntable, sidebar of settings, small-caps eyebrows, everything in a box | The playlist's cover leads, statistics start with what is easy to read, and artists keep one colour in both themes | Covers appear only with lookups on |
 | User experience | 3 | 8 | Page 3,605 px tall. *Make my mix* put the result below the fold. The smallest window showed only the turntable | The playlist is on screen on arrival and changes with each control. Undo instead of confirmations | Spotify's export takes days to arrive |
 | Recommendation quality | 5 | 7 | Forgotten songs 5.2%, below chance at 6.6% | Forgotten 17.4%, seeded 20.2% from 9.9%. No measurable change on favorites or recent songs | One real listener |
 | Personalization | 5 | 8 | Counts and recency, genres typed by hand | Sittings, hours, seasons, skips, corrections, fatigue | Skips need the extended export |

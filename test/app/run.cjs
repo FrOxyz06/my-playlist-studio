@@ -146,10 +146,19 @@ app.whenReady().then(async () => {
   await check('a shared playlist opens with its order intact', async () => {
     await drop('mix.playlist.json', JSON.stringify({ format: 'playlist-studio', version: 1, name: 'From Sam', tracks: [{ title: 'Z', artist: 'Q' }, { title: 'A', artist: 'R' }] })); await until(() => document.querySelector('.name')?.value === 'From Sam', 'shared'); assert.deepEqual(await titles(), ['Z', 'A']);
   });
-  await check('the listening page, its self test and the period slider work', async () => {
-    await click('Your listening'); await until(() => /you played/.test(document.querySelector('.sentence')?.innerText || ''), 'overview');
-    await run(() => document.querySelector('.strata-handle').focus()); for (let i = 0; i < 4; i++) await key('Right'); await until(() => /^Between/.test(document.querySelector('.sentence').innerText), 'period'); await key('Escape'); await until(() => /^Since/.test(document.querySelector('.sentence').innerText), 'everything');
+  await check('the listening page, its time menu, chart and self test work', async () => {
+    await click('Your listening'); await until(() => /You listened/.test(document.querySelector('.sentence')?.innerText || ''), 'overview');
+    await run(() => document.querySelector('.strata-handle').focus()); for (let i = 0; i < 4; i++) await key('Right'); await until(() => document.querySelector('.when select').value !== '', 'period'); await key('Escape'); await until(() => document.querySelector('.when select').value === '', 'everything');
+    const hours = () => run(() => document.querySelector('.sentence b').textContent), all = await hours(); assert.equal(await run(() => document.querySelectorAll('.rank li').length), 10, 'five songs and five artists');
+    const time = (text) => run((t) => { const s = document.querySelector('.when select'); s.focus(); s.value = [...s.options].find((o) => o.textContent === t).value; s.dispatchEvent(new Event('change')); }, text);
+    await time('Last 4 weeks'); await until((before) => document.querySelector('.sentence b').textContent !== before, 'less time', all); assert.ok(await run(() => document.activeElement === document.querySelector('.when select') && document.querySelector('.strata').classList.contains('has-period')), 'the menu keeps focus and the chart follows'); await time('All time'); await until((before) => document.querySelector('.sentence b').textContent === before, 'all of it', all);
     await click('Run the test'); await until(() => /played again within four weeks|few months/.test(document.body.innerText), 'self test');
+  });
+  await check('a playlist can be made from one time, and opened up again', async () => {
+    await click('Your listening'); await until(() => document.querySelector('.when select') && document.querySelector('.rank li'), 'listening'); await run(() => { const s = document.querySelector('.when select'); s.value = '0'; s.dispatchEvent(new Event('change')); }); await click('Make a playlist from this');
+    await until(() => document.querySelector('.chip') && document.querySelectorAll('.track').length > 5, 'playlist'); assert.equal(await run(() => document.querySelector('.name').value), await run(() => document.querySelector('.chip').textContent));
+    await run(() => document.querySelector('.chip button').click()); await until(() => !document.querySelector('.chip') && document.querySelector('.name').value === 'Favorites', 'all time again');
+    await run(() => document.querySelector('[data-name=options]').click()); await until(() => !!document.querySelector('.options [data-name=period]'), 'time in options'); await run(() => { const s = document.querySelector('.options [data-name=period]'); s.value = '0'; s.dispatchEvent(new Event('change')); }); await until(() => document.querySelector('.chip'), 'chosen in options'); await run(() => document.querySelector('.popover')?.hidePopover()); await run(() => document.querySelector('.chip button').click()); await until(() => !document.querySelector('.chip'), 'cleared');
   });
   await check('offline means offline: nothing was looked up', async () => {
     const urls = await run(() => performance.getEntriesByType('resource').map((r) => r.name)); assert.ok(!urls.some((u) => /\/api\/(similar|genres|artwork|spotify-uri)/.test(u) || !u.startsWith('http://127.0.0.1:8791/')), urls.filter((u) => /api/.test(u)).join());

@@ -82,7 +82,7 @@ export function keepFocus(container, draw) {
   const active = container().contains(document.activeElement) ? name(document.activeElement) : null;
   draw();
   if (active === null || container().contains(document.activeElement)) return;
-  const options = [...container().querySelectorAll('button:not(:disabled), input')];
+  const options = [...container().querySelectorAll('button:not(:disabled), input, select')];
   (options.find((n) => name(n) === active) || options.find((n) => n.matches('input:checked')) || options[0])?.focus({ preventScroll: true });
 }
 export function menu(anchor, items, options) {

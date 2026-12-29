@@ -45,7 +45,7 @@ export function overview(engine, period = null) {
     hours[d.getDay()][d.getHours()] += library.ms[i] / 3600000;
     days.add(Math.floor((started - d.getTimezoneOffset() * 60000) / DAY));
   }
-  const artists = new Map();
+  const artists = new Map(), best = new Map();
   let songCount = 0, newSongs = 0;
   songs.forEach((n, s) => {
     if (!n) return;
@@ -53,12 +53,13 @@ export function overview(engine, period = null) {
     if (!period || debut[s] >= period.from) newSongs++;
     const a = profile.artistOf[s];
     artists.set(a, (artists.get(a) || 0) + n);
+    if (!(songs[best.get(a)] >= n)) best.set(a, s);
   });
   const top = [...songs.keys()].filter((s) => songs[s]).sort((a, b) => songs[b] - songs[a]).slice(0, 25);
   return {
     plays, hours: ms / 3600000, skipRate: plays ? skips / plays : 0, days: days.size, songs: songCount, artists: artists.size, newSongs, first, last,
     topSongs: top.map((s) => ({ ...library.tracks[s], plays: songs[s] })),
-    topArtists: [...artists].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([a, n]) => ({ key: profile.artists[a].key, name: profile.artists[a].name, plays: n })),
+    topArtists: [...artists].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([a, n]) => ({ key: profile.artists[a].key, name: profile.artists[a].name, plays: n, best: library.tracks[best.get(a)] })),
     clock: hours.map((row) => [...row]),
   };
 }

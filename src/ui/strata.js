@@ -1,16 +1,20 @@
-import { day, h, number, still } from './kit.js';
+import { day, h, plural } from './kit.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const s = (tag, attributes) => { const node = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attributes || {})) node.setAttribute(k, v); return node; };
 
+const SHOWN = 5;
+
 /**
- * The listening timeline: one band per leading artist, thickness is hours played, everyone else in grey.
- * `others: false` leaves the grey out, for the compact view.
+ * The listening timeline: one band per leading artist, thickness is hours played.
  * Drag across it, or use the two sliders, to choose a period.
  */
-export function strata(data, { height = 150, period = null, onPeriod = () => {}, colorOf, animate = false, others = true, dates = true }) {
+export function strata(data, { height = 150, period = null, onPeriod = () => {}, colorOf }) {
   const root = h('div', { class: 'strata', vars: { '--strata-height': height + 'px' } });
+  root.shown = []; root.setPeriod = () => {};
   if (!data?.weeks?.length) return root;
+  const chosen = new Set(data.layers.slice().sort((a, b) => b.hours - a.hours).slice(0, SHOWN));
+  root.shown = data.layers.filter((l) => chosen.has(l));
   const count = data.weeks.length, start = data.start, end = start + count * data.size;
   const svg = s('svg', { 'aria-hidden': 'true', preserveAspectRatio: 'none' }), labels = h('div', { class: 'strata-labels', 'aria-hidden': 'true' });
   const axis = h('div', { class: 'strata-axis', 'aria-hidden': 'true' }), tip = h('div', { class: 'strata-tip', hidden: true });
@@ -19,8 +23,8 @@ export function strata(data, { height = 150, period = null, onPeriod = () => {},
 
   // A light three-point average keeps one loud week from turning the shape into spikes.
   const smooth = (v) => v.map((x, i) => ((v[i - 1] ?? x) + 2 * x + (v[i + 1] ?? x)) / 4);
-  const layers = data.layers.map((l) => ({ ...l, shape: smooth(l.values) })), rest = others ? smooth(data.rest) : data.rest.map(() => 0);
-  const total = rest.map((r, i) => r + layers.reduce((sum, l) => sum + l.shape[i], 0)), top = Math.max(...total, 1e-9);
+  const layers = root.shown.map((l) => ({ ...l, shape: smooth(l.values) }));
+  const total = data.weeks.map((_, i) => layers.reduce((sum, l) => sum + l.shape[i], 0)), top = Math.max(...total, 1e-9);
 
   const x = (time, width) => ((time - start) / (end - start)) * width;
   function draw() {
@@ -36,15 +40,12 @@ export function strata(data, { height = 150, period = null, onPeriod = () => {},
       const upper = edge; edge = lower;
       return { upper, lower };
     };
-    const half = rest.map((v) => v / 2);
-    if (others) band(half, { class: 'strata-rest' });
     for (const layer of layers) {
       const { upper, lower } = band(layer.shape, { class: 'strata-band', fill: colorOf(layer.key) });
       label(layer, upper, lower, width, px);
     }
-    if (others) band(half, { class: 'strata-rest' });
-    if (dates) ticks(width);
-    select(current, false);
+    ticks(width);
+    select(current);
   }
   /** Name a band only where it is truly thick enough to hold the name. */
   function label(layer, upper, lower, width, px) {
@@ -108,9 +109,9 @@ export function strata(data, { height = 150, period = null, onPeriod = () => {},
   plot.addEventListener('pointermove', (e) => {
     const time = timeAt(e);
     if (anchor !== null && (moved || Math.abs(time - anchor) > data.size * 0.6)) { moved = true; tip.hidden = true; select({ from: Math.min(anchor, time), to: Math.max(anchor, time) }); return; }
-    const i = Math.min(count - 1, Math.floor((time - start) / data.size)), list = data.layers.map((l) => [l.artist, l.values[i], l.key]).filter((l) => l[1] > 0.05).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const i = Math.min(count - 1, Math.floor((time - start) / data.size)), list = root.shown.map((l) => [l.artist, l.values[i], l.key]).filter((l) => l[1] > 0.05).sort((a, b) => b[1] - a[1]);
     const hours = data.rest[i] + data.layers.reduce((sum, l) => sum + l.values[i], 0), r = plot.getBoundingClientRect(), left = e.clientX - r.left;
-    tip.replaceChildren(h('strong', {}, (data.size > 8 * 86400000 ? '' : 'Week of ') + day(data.weeks[i])), h('span', {}, number(hours) + ' hours'), ...list.map(([name, v, key]) => h('span', { class: 'strata-key', vars: { '--c': colorOf(key) } }, name, h('b', {}, v < 1 ? Math.round(v * 60) + ' min' : v.toFixed(1) + ' hr'))));
+    tip.replaceChildren(h('strong', {}, (data.size > 8 * 86400000 ? '' : 'Week of ') + day(data.weeks[i])), h('span', {}, plural(hours, 'hour') + ' of music'), ...list.map(([name, v, key]) => h('span', { class: 'strata-key', vars: { '--c': colorOf(key) } }, name, h('b', {}, v < 1 ? Math.round(v * 60) + ' min' : v.toFixed(1) + ' hr'))));
     tip.hidden = cursor.hidden = false;
     cursor.style.left = left + 'px';
     tip.style.left = Math.max(0, Math.min(r.width - tip.offsetWidth, left + (left > r.width / 2 ? -tip.offsetWidth - 12 : 12))) + 'px';
@@ -126,10 +127,9 @@ export function strata(data, { height = 150, period = null, onPeriod = () => {},
   plot.addEventListener('pointerleave', () => { tip.hidden = cursor.hidden = true; });
   plot.addEventListener('dblclick', () => pick(null));
 
-  root.append(plot, dates ? axis : '');
+  root.append(plot, axis);
   select(period); // names the slider values before the first drawing
   new ResizeObserver(draw).observe(plot);
-  if (animate && !still()) plot.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 900, easing: 'cubic-bezier(.3,.7,.2,1)' });
   root.setPeriod = select;
   return root;
 }

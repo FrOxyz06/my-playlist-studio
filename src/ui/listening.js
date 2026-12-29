@@ -1,27 +1,34 @@
-import { button, day, fill, h, icon, iconButton, number, plural, toast } from './kit.js';
-import { ask, colorOf, setSummary, state } from './state.js';
-import { startWith } from './make.js';
+import { button, day, fill, h, keepFocus, number, plural, toast } from './kit.js';
+import { ask, colorOf, periodSelect, setSummary, state } from './state.js';
+import { art, startWith } from './make.js';
 import { strata } from './strata.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 let period = null;
 
 export function renderListening(main, go) {
-  const detail = h('div', {}), extra = h('div', {}), make = button('Make a playlist from this', () => startWith({ period }, go), { kind: 'primary' });
-  const chart = strata(state.summary.timeline, { height: 220, period, colorOf, onPeriod: (value) => { period = value; draw(); } });
-  fill(main, h('div', { class: 'page' }, h('div', { class: 'page-head' }, h('h1', {}, 'Your listening'), make), chart, legend(go), detail, extra));
+  const songs = h('div', {}), hours = h('div', {}), extra = h('div', {}), when = h('div', { class: 'when' }), make = button('Make a playlist from this', () => startWith({ period }, go), { kind: 'primary' });
+  const chart = strata(state.summary.timeline, { height: 200, period, colorOf, onPeriod: (value) => { period = value; choose(); draw(); } });
+  fill(main, h('div', { class: 'page' }, h('div', { class: 'page-head listening-head' }, h('h1', {}, 'Your listening'), when, make), songs,
+    h('section', { class: 'section block' }, h('h2', {}, 'Who you played over time'), h('p', { class: 'hint' }, 'Each color is one of your most played artists. The thicker it is, the more you played them then. Drag across it to look at one part only.'), chart, legend(go, chart.shown)), hours, extra));
+  const choose = () => keepFocus(() => when, () => {
+    const menu = periodSelect(period, (value) => { period = value; chart.setPeriod(value); choose(); draw(); });
+    menu.setAttribute('aria-label', 'Time'); when.replaceChildren(menu);
+  });
+  choose();
   let run = 0;
   async function draw() {
     const mine = ++run, o = await ask('overview', { period });
     if (mine !== run) return;
-    if (!o?.plays) { fill(detail, h('div', { class: 'empty' }, h('h2', {}, 'Nothing played here'), h('p', {}, 'Drag a wider stretch of the timeline, or double-click it to see everything.'))); return; }
-    const range = period ? `Between ${day(period.from)} and ${day(period.to)}` : `Since ${day(o.first)}`;
-    fill(detail, 
-      h('p', { class: 'sentence' }, range + ' you played ', h('b', {}, plural(o.songs, 'song')), ' by ', h('b', {}, plural(o.artists, 'artist')), ' for ', h('b', {}, plural(o.hours, 'hour')), ' across ', h('b', {}, plural(o.days, 'day')), period ? `. ${number(o.newSongs)} of those songs were new to you then` : '', `. You skipped ${Math.round(o.skipRate * 100)}% of what came on.`),
+    make.disabled = !o?.plays;
+    if (!o?.plays) { fill(songs, h('div', { class: 'empty' }, h('h2', {}, 'Nothing played here'), h('p', {}, 'Choose another time at the top.'))); fill(hours); return; }
+    const skipped = Math.round(o.skipRate * 100);
+    fill(songs,
+      h('p', { class: 'sentence' }, 'You listened for ', h('b', {}, plural(o.hours, 'hour')), ' on ', h('b', {}, plural(o.days, 'day')), ', to ', h('b', {}, plural(o.songs, 'song')), ' by ', h('b', {}, plural(o.artists, 'artist')), period && o.newSongs ? `. ${number(o.newSongs)} of the songs were new to you` : '', skipped ? `. You skipped ${skipped}% of what came on.` : '.'),
       h('div', { class: 'columns' },
-        ranked('Songs', o.topSongs.map((t) => ({ name: t.title, detail: t.artist, plays: t.plays, color: colorOf(t) }))),
-        ranked('Artists', o.topArtists.map((a) => ({ name: a.name, plays: a.plays, color: colorOf(a.key) })))),
-      h('section', { class: 'section block' }, h('h2', {}, 'When you listen'), heat(o.clock)));
+        ranked('Top songs', o.topSongs.map((t) => ({ name: t.title, detail: t.artist, plays: t.plays, picture: t }))),
+        ranked('Top artists', o.topArtists.map((a) => ({ name: a.name, plays: a.plays, picture: a.best })))));
+    fill(hours, h('section', { class: 'section block' }, h('h2', {}, 'When you listen'), heat(o.clock)));
   }
   draw();
   suspects(extra);
@@ -29,16 +36,16 @@ export function renderListening(main, go) {
 }
 
 /** Which band is whose. Each name is also a way in: it starts a playlist around that artist. */
-const legend = (go) => h('div', { class: 'legend' }, state.summary.timeline.layers.slice().sort((a, b) => b.hours - a.hours).map((l) => h('button', { type: 'button', class: 'strata-key', title: 'Make a playlist around ' + l.artist, vars: { '--c': colorOf(l.key) }, onClick: () => startWith({ seeds: [{ type: 'artist', key: l.key, name: l.artist }] }, go) }, l.artist)), h('span', { class: 'strata-key', vars: { '--c': 'var(--c-rest)' } }, 'Everyone else'));
+const legend = (go, layers) => h('div', { class: 'legend' }, layers.slice().sort((a, b) => b.hours - a.hours).map((l) => h('button', { type: 'button', class: 'strata-key', title: 'Make a playlist around ' + l.artist, vars: { '--c': colorOf(l.key) }, onClick: () => startWith({ seeds: [{ type: 'artist', key: l.key, name: l.artist }] }, go) }, l.artist)));
 
-/** Plays that count: finished or nearly so. Skips are left out everywhere in the app. */
+/** Plays that count: finished or nearly so. Skips are left out everywhere in the app. An artist is shown by the cover of their most played song. */
 function ranked(title, items) {
-  const top = items[0]?.plays || 1, list = h('ol', { class: 'rank' });
+  const list = h('ol', { class: 'rank' });
   let all = false;
-  const draw = () => list.replaceChildren(...items.slice(0, all ? 25 : 10).map((t, i) => h('li', {}, h('span', { class: 'figures' }, i + 1), h('div', {}, h('b', {}, t.name), t.detail && h('small', {}, t.detail), h('div', { class: 'bar', vars: { '--w': (100 * t.plays) / top + '%', '--c': t.color } })), h('span', { class: 'figures' }, plural(t.plays, 'play')))));
+  const draw = () => list.replaceChildren(...items.slice(0, all ? 25 : 5).map((t, i) => h('li', {}, h('span', { class: 'figures' }, i + 1), art(t.picture), h('div', {}, h('b', {}, t.name), t.detail && h('small', {}, t.detail)), h('span', { class: 'figures' }, plural(t.plays, 'play')))));
   draw();
-  const toggle = button('Show 25', () => { all = !all; toggle.lastChild.textContent = all ? 'Show 10' : 'Show 25'; draw(); }, { kind: 'quiet' });
-  return h('section', { class: 'block' }, h('h2', {}, title), list, items.length > 10 && toggle);
+  const toggle = button('Show more', () => { all = !all; toggle.lastChild.textContent = all ? 'Show fewer' : 'Show more'; draw(); }, { kind: 'quiet' });
+  return h('section', { class: 'block' }, h('h2', {}, title), list, items.length > 5 && toggle);
 }
 function heat(clock) {
   const top = Math.max(...clock.flat(), 1e-9), order = [1, 2, 3, 4, 5, 6, 0], tag = (hr) => new Date(2024, 0, 1, hr).toLocaleTimeString('en', { hour: 'numeric' });

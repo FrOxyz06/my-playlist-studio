@@ -142,6 +142,7 @@ test('the timeline accounts for every counted hour', () => {
   assert.ok(Math.abs(shown - counted) < 1e-6);
   assert.equal(t.layers.length, 7);
   assert.ok(overview(engine).hours >= counted);
+  for (const a of overview(engine).topArtists) assert.equal(a.best.artist, a.name, 'an artist is pictured by their own song');
   assert.equal(overview(engine, { from: 0, to: 1 }).plays, 0);
 });
 test('search finds words in any order and ignores accents', () => {

@@ -2,8 +2,7 @@ import { MOMENTS } from '../core/compose.js';
 import { encodePlaylist, spotifyUrl, toCsv, toLinks } from '../core/share.js';
 import { artistKey, fold, songKey } from '../core/text.js';
 import { button, clock, download, duration, h, icon, iconButton, keepFocus, menu, plural, popover, segmented, select, field, toast } from './kit.js';
-import { addPlaylist, ask, catalog, colorOf, keep, nameFor, newRecipe, online, recentStarts, removePlaylist, saveSoon, state } from './state.js';
-import { strata } from './strata.js';
+import { addPlaylist, ask, catalog, colorOf, keep, nameFor, newRecipe, online, periodName, periodSelect, recentStarts, removePlaylist, saveSoon, state } from './state.js';
 import { sleeve } from './sleeve.js';
 import { askOnline, openShared, openSearch } from './app.js';
 import { sendToSpotify, sendToYouTube } from './send.js';
@@ -17,22 +16,15 @@ const current = () => page?.playlist;
 const isDraft = () => current()?.id === 'draft';
 
 /** The Make screen, and an opened playlist. Both share the same editor; only Make shows the recipe. */
-export function renderMake(main, playlist = null, { animate = false } = {}) {
+export function renderMake(main, playlist = null) {
   history.length = 0;
   const own = playlist || (state.draft ??= { id: 'draft', name: '', recipe: newRecipe(), tracks: [], sent: {} });
   page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), sleeve: sleeve(colorOf, coverOf), name: nameField(own), find: findField(), notes: h('div', {}), root: null, run: 0 };
-  page.root = h('div', { class: 'page' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), playlist ? null : [state.summary.ready && timeline(animate), recipeBar()].filter(Boolean), page.head, page.notes, page.list);
+  page.root = h('div', { class: 'page' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), playlist ? null : recipeBar(), page.head, page.notes, page.list);
   wireList(page.list);
   main.replaceChildren(page.root);
   if (playlist || own.tracks.length) drawPlaylist();
   if (!playlist && (own.stale || !own.tracks.length)) recompose(); // also finishes what was interrupted by leaving
-}
-
-function timeline(animate) {
-  const { timeline: data } = state.summary;
-  const chart = strata(data, { height: 108, others: false, period: current().recipe.period, colorOf, animate, onPeriod: (period) => update({ period }) });
-  page.chart = chart;
-  return chart;
 }
 
 /** Change the recipe and rebuild at once. There is no "generate" step to remember. */
@@ -60,7 +52,7 @@ function replaceDraft(draft, go) {
   go();
   if (old?.tracks.length) toast('Started a new playlist.', { label: 'Bring back the last one', run: () => { state.draft = old; saveSoon(old); go(); } });
 }
-function drawRecipe() { keepFocus(() => page.recipe, () => page.recipe.replaceWith(recipeBar())); page.chart?.setPeriod(current().recipe.period); }
+function drawRecipe() { keepFocus(() => page.recipe, () => page.recipe.replaceWith(recipeBar())); }
 
 const snapshot = () => structuredClone({ name: current().name, named: current().named, recipe: current().recipe, tracks: current().tracks, stale: !!current().stale });
 const remember = () => { history.push(snapshot()); if (history.length > 50) history.shift(); };
@@ -144,6 +136,7 @@ function recipeBar() {
 function options(anchor) {
   const { recipe } = current();
   popover(anchor, h('div', { class: 'options' },
+    state.summary.ready && !recipe.friend && field('Music you played in', periodSelect(recipe.period, (period) => update({ period }))),
     state.summary.ready && field('Time of day', select([['', 'Any time'], ...Object.entries(MOMENTS).map(([k, m]) => [k, m.label])], recipe.moment || '', (v) => update({ moment: v || null }))),
     recipe.seeds.some((s) => s.type === 'artist') && recipe.seeds.every((s) => s.type === 'artist') && field('Songs by', select([['', 'The artists you chose and others that fit'], ['1', 'Only the artists you chose']], recipe.onlySeeds ? '1' : '', (v) => update({ onlySeeds: !!v }))),
     field('Most songs by one artist', select([1, 2, 3, 4, 5, 8, 200].map((n) => [n, n === 200 ? 'No limit' : String(n)]), recipe.perArtist, (v) => update({ perArtist: +v }))),
@@ -223,6 +216,7 @@ export function startField(recipe = current().recipe, pick = null) {
   const chip = (text, remove) => h('span', { class: 'chip' }, h('span', {}, text), iconButton('Remove ' + text, 'close', remove));
   return h('div', { class: 'start' }, icon('search'),
     recipe.friend && chip('With ' + recipe.friend.name, () => update({ friend: undefined })),
+    recipe.period && chip(periodName(recipe.period), () => update({ period: null })),
     recipe.seeds.map((s) => chip(s.type === 'song' ? s.title + ' by ' + s.artist : s.name, () => drop(s))), input, results);
 }
 export const songItem = (t) => ({ glyph: 'song', title: t.title, detail: t.artist, plays: t.plays, seed: { type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.uri, ...(t.durationMs ? { durationMs: t.durationMs } : {}) } });
@@ -280,7 +274,7 @@ async function coverOf(track, wanted = () => true) {
   return url && wanted() ? get(url) : null;
 }
 /** `ready` shows only a cover that is already here, for lists that change with every letter typed. */
-function art(track, { ready = false } = {}) {
+export function art(track, { ready = false } = {}) {
   const box = h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(track) } }, [...track.artist.replace(/^the /i, '')][0]?.toUpperCase());
   if (catalog.hasCover(track) || (online.on() && !ready)) {
     observer.observe(box);

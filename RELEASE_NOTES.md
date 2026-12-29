@@ -3,7 +3,7 @@
 A new Playlist Studio, built around your own listening. Your history, genre labels and connections from version 1 carry over.
 
 **New**
-- A timeline of your listening. Drag across it to make a playlist from that time.
+- Your listening: top songs and artists with covers, for all time, the last weeks or a year. Make a playlist from any of them.
 - The playlist is there when you open the app and follows every change you make.
 - Start from songs, artists or genres, and mix several. Any song works, even one you have never played, and you can start with no history at all.
 - One slider from all your own songs to all new ones. It works without a Last.fm key or Spotify sign-in.

@@ -32,10 +32,10 @@ You can import again whenever you like. Plays you already have are ignored, and 
 - **Favorites, Lately, Forgotten, Surprise me.** Four ways into your history. *Forgotten* finds songs you used to play a lot and then stopped.
 - **Start from anything.** A song, an artist, a genre, or several at once. The song can be one you have never played, and no history is needed for that.
 - **A slider from all yours to all new.** New songs come with the reason they were picked. This needs online lookups, which are off until you allow them.
-- **A timeline you can select.** Drag across the bands at the top to make a playlist from one summer.
+- **A playlist from one time.** Pick the last four weeks, a year, or drag across the chart in *Your listening* to choose one summer.
 - **Editing that keeps up.** Lock songs, swap one for another, move, remove and undo. Locked songs stay when you shuffle.
 - **Your genres.** Make a playlist from a genre, correct any artist, and export or import your labels.
-- **Your listening.** Artists over time, hours of the day, music that looks like it was not you (sleep sounds, someone else's playlist), and a test of how well the app predicts what you go back to.
+- **Your listening.** Your top songs and artists, artists over time, hours of the day, music that looks like it was not you (sleep sounds, someone else's playlist), and a test of how well the app predicts what you go back to.
 - **Taste cards.** Trade a small file with a friend and blend your tastes. It lists favorite songs with a strength from 1 to 10, and no dates or play counts.
 
 ### Keyboard
