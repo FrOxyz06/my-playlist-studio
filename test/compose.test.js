@@ -204,7 +204,7 @@ test('reasons state only what the history holds', () => {
   plays.push(['C', 'Morning', 2, -600], ['C', 'Morning', 3]);
   const e = build(plays), reason = (title, recipe) => compose(e, { length: 5, ...recipe }).tracks.find((t) => t.title === title).reason.text;
   assert.equal(reason('Old love', { flavor: 'lately' }), 'Played 3 times in your latest 30 days');
-  assert.equal(reason('Old love'), 'Played 43 times on 43 different days', 'half-heard plays still count as plays');
+  assert.equal(reason('Old love'), 'Played 43 times on 43 days', 'half-heard plays still count as plays');
   assert.match(reason('New', { period: { from: NOW - 2.5 * DAY, to: NOW } }), /^Played twice in this period$/);
   for (const moment of ['morning', 'afternoon', 'evening', 'night']) for (const t of compose(e, { length: 5, moment }).tracks) assert.match(t.reason.text, /^\d+% of its plays are /);
 });

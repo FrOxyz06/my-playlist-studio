@@ -73,7 +73,7 @@ option { background: var(--surface); color: var(--ink); }
 .field > label { font-weight: 560; }
 .segmented { display: inline-flex; padding: 3px; border: 0; border-radius: var(--radius-m); background: var(--raised); }
 .segmented label { position: relative; cursor: pointer; }
-.segmented input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.segmented input[type=radio] { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .segmented span { display: block; padding: 5px 13px; border-radius: 7px; color: var(--ink-2); font-weight: 540; white-space: nowrap; transition: background var(--quick); }
 .segmented label:hover span { color: var(--ink); }
 .segmented input:checked + span { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .16); }
@@ -98,8 +98,8 @@ progress::-webkit-progress-value { background: var(--accent); transition: width 
 .desktop .titlebar { padding-right: calc(100vw - env(titlebar-area-width, calc(100vw - 140px)) + 8px); }
 .wordmark { display: flex; align-items: center; gap: 9px; padding-left: 18px; font-weight: 680; font-stretch: 112%; white-space: nowrap; }
 .wordmark img { width: 20px; height: 20px; }
-.find { justify-self: center; display: flex; align-items: center; gap: 9px; width: min(440px, 100%); height: 32px; padding: 0 11px; border-radius: var(--radius-s); background: var(--surface); color: var(--ink-3); }
-.find:hover { color: var(--ink-2); }
+.find { justify-self: end; display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px; border-radius: var(--radius-s); color: var(--ink-2); font-size: 13px; }
+.find:hover { background: var(--hover); color: var(--ink); }
 .find span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .titlebar-end { display: flex; align-items: center; gap: 4px; padding-left: 12px; }
 .account { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 6px; border-radius: var(--radius-s); color: var(--ink-2); font-size: 13px; max-width: 200px; }
@@ -155,7 +155,7 @@ main:focus { outline: 0; }
 .legend button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 
 /* Make: recipe */
-.recipe { display: grid; gap: 14px; padding: 14px 0 18px; border-bottom: 1px solid var(--line); }
+.recipe { display: grid; gap: 14px; padding: 16px var(--gutter) 4px; }
 .start { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; padding: 5px 6px 5px 12px; border: 1px solid var(--line); border-radius: var(--radius-m); }
 .start:focus-within { border-color: var(--ink-3); }
 .start > .icon { color: var(--ink-3); }
@@ -170,7 +170,7 @@ p.result { display: block; cursor: default; }
 .result .icon { color: var(--ink-3); }
 .result b { font-weight: 560; }
 .results h3, .palette-list h3 { padding: 10px 10px 4px; font-size: 13px; font-weight: 540; color: var(--ink-3); }
-.results:has(.art) .result { grid-template-columns: 32px minmax(0, 1fr) auto; }
+.results:has(.art) .result, .swap .result { grid-template-columns: 32px minmax(0, 1fr) auto; }
 .results:has(.art) .result > .icon { justify-self: center; }
 .result .art { width: 32px; height: 32px; font-size: 14px; }
 .result b, .result small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -179,49 +179,65 @@ p.result { display: block; cursor: default; }
 .control-label { display: flex; gap: 8px; margin: 0 0 6px; font-size: 13px; color: var(--ink-3); }
 .control-label b { font-weight: 560; color: var(--ink-2); }
 .newness { display: flex; align-items: center; width: 170px; height: 36px; }
-.length { display: flex; align-items: center; gap: 8px; }
-.length > label { display: flex; align-items: center; gap: 6px; font-weight: 540; }
-.length input[type=number] { appearance: textfield; width: 44px; height: 30px; padding: 0 4px; text-align: center; font-variant-numeric: tabular-nums; }
+.length input[type=number] { appearance: textfield; width: 58px; height: 30px; padding: 0 4px; border: 1px solid transparent; border-radius: 7px; background: none; text-align: center; font-weight: 540; font-variant-numeric: tabular-nums; }
+.length input[type=number]::placeholder { color: var(--ink-2); }
+.length input[type=number]:hover { border-color: var(--line); }
+.length input[type=number]:focus { border-color: var(--ink-3); background: var(--surface); outline: 0; }
+.length input.chosen { background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / .16); }
+:root[data-theme=dark] .length input.chosen { background: #4A4657; }
 .length input::-webkit-inner-spin-button { appearance: none; }
-.controls .push { margin-left: auto; }
 .ideas { display: flex; flex-wrap: wrap; gap: 4px 20px; color: var(--ink-3); }
 .ideas button { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
 .ideas button:hover { color: var(--ink); text-decoration-color: currentColor; }
 .options { display: grid; gap: 16px; width: 290px; padding: 16px; }
 
-/* Make: playlist */
-.playlist-head { --cover: 160px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 24px; align-items: end; padding: 24px 0 18px; }
-.sleeve { position: relative; width: calc(var(--cover) * 1.24); height: var(--cover); }
+/* Make: playlist. The picture and what to do with it on the left, in the colour of the cover; choices and songs on the right. */
+.studio { --cover: 236px; --tone: var(--c-rest); --pane: oklch(from var(--tone) .9 min(c, .055) h); display: grid; grid-template: auto 1fr / 320px minmax(0, 1fr); min-height: 100%; }
+:root[data-theme=dark] .studio { --pane: oklch(from var(--tone) .32 min(c, .045) h); }
+.pane { grid-area: 1 / 1 / 3 / 2; background: var(--pane); transition: background 400ms; }
+.recipe, .songs { grid-column: 2; }
+.studio:not(:has(.recipe)) .songs { grid-row: 1 / 3; padding-top: 16px; }
+.songs { padding: 16px var(--gutter) 72px; container: songs / inline-size; }
+.playlist-head { position: sticky; top: 0; display: grid; gap: 20px; padding: 28px 28px 24px; }
+.sleeve { position: relative; width: calc(var(--cover) * 1.12); height: var(--cover); }
 .sleeve-face, .sleeve-disc { position: absolute; top: 0; width: var(--cover); height: var(--cover); overflow: hidden; background: var(--c-rest); }
 .sleeve-face { left: 0; border-radius: 4px; box-shadow: 3px 0 10px rgb(0 0 0 / .35); }
 .sleeve-disc { top: 3%; right: 0; width: calc(var(--cover) * .94); height: calc(var(--cover) * .94); border-radius: 50%; }
 .sleeve-disc::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: repeating-radial-gradient(circle, rgb(0 0 0 / .42) 0 2px, rgb(0 0 0 / .3) 2px 4px); }
 .sleeve img, .sleeve .stripes { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; object-fit: cover; }
 .sleeve img { animation: appear var(--move); }
-.sleeve-offer { position: absolute; left: 8px; bottom: 8px; }
-.sleeve-offer .button { min-height: 28px; background: var(--surface); }
+.sleeve-offer:empty { display: none; }
+.sleeve-offer .button { min-height: 0; margin-bottom: 14px; padding: 0; background: none; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
+.sleeve-offer .button:hover { background: none; color: var(--ink); }
 @keyframes appear { from { opacity: 0; } }
-.name { width: 100%; height: auto !important; padding: 2px 6px !important; margin-left: -7px; border: 1px solid transparent !important; background: none !important; font-size: 30px; font-weight: 680; font-stretch: 116%; letter-spacing: -.012em; line-height: 1.2; text-overflow: ellipsis; }
-.name:hover { border-color: var(--line) !important; }
-.name:focus { border-color: var(--ink-3) !important; outline: 0; }
-.meta { color: var(--ink-2); margin: 2px 0 12px; }
+.name { display: block; width: calc(100% + 14px); field-sizing: content; resize: none; overflow: hidden; padding: 2px 6px; margin-left: -7px; border: 1px solid transparent; border-radius: var(--radius-s); background: none; font-size: 26px; font-weight: 680; font-stretch: 112%; letter-spacing: -.012em; line-height: 1.15; }
+.name:hover { border-color: color-mix(in oklab, var(--ink) 25%, transparent); }
+.name:focus { border-color: var(--ink-2); outline: 0; }
+.meta { color: var(--ink-2); margin: 4px 0 14px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions .button { flex: 1 1 auto; }
+.actions .primary { flex-basis: 100%; min-height: 40px; }
+.pane .button:not(.primary, .sleeve-offer *) { background: color-mix(in oklab, var(--ink) 11%, transparent); }
+.pane .button:not(.primary, .sleeve-offer *):hover:not(:disabled), .pane .icon-button:hover { background: color-mix(in oklab, var(--ink) 19%, transparent); }
+.pane .icon-button { width: 34px; height: 34px; color: var(--ink); }
+.tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.studio:not(:has(.recipe)) .tools { border-top: 0; }
 .note { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 9px 12px; border-radius: var(--radius-s); background: var(--raised); color: var(--ink-2); }
 .note .icon { color: var(--ink-3); }
 .note .button { margin-left: auto; min-height: 28px; }
 .tracks { list-style: none; padding: 0; }
-.list-end { display: flex; flex-wrap: wrap; gap: 8px; padding: 18px 0 8px; }
+.list-end { padding: 14px 0 8px; }
 .list-end:empty { display: none; }
 .tracks::after { content: attr(data-empty); display: block; padding: 4px 0; color: var(--ink-3); }
-.playlist-head .find-song { width: 190px; }
-.track { position: relative; display: grid; grid-template-columns: 26px 40px minmax(0, 1.15fr) minmax(0, 1fr) 44px 142px; align-items: center; gap: 14px; min-height: 54px; padding: 0 6px; margin: 0 -6px; border-radius: var(--radius-s); }
+.tools .find-song { width: 190px; }
+.track { position: relative; display: grid; grid-template-columns: 22px 44px minmax(0, 1.15fr) minmax(0, 1fr) 38px 122px; align-items: center; gap: 12px; min-height: 54px; padding: 0 6px; margin: 0 -6px; border-radius: var(--radius-s); }
 .track:hover, .track:focus-within, .track[aria-current] { background: var(--raised); }
 .track:focus-visible { outline-offset: -2px; }
 .track.dragging { opacity: .4; }
 .track.drop::before { content: ''; position: absolute; inset: -1px 0 auto; height: 2px; background: var(--accent); }
 .track-number { color: var(--ink-3); text-align: right; font-stretch: 88%; font-variant-numeric: tabular-nums; }
 .track.locked .track-number { color: var(--ink); }
-.art { position: relative; width: 40px; height: 40px; border-radius: 4px; overflow: hidden; background: var(--c, var(--c-rest)); display: grid; place-items: center; color: #fff; font-weight: 700; font-stretch: 80%; font-size: 17px; }
+.art { position: relative; width: 44px; height: 44px; border-radius: 4px; overflow: hidden; background: var(--c, var(--c-rest)); display: grid; place-items: center; color: #fff; font-weight: 700; font-stretch: 80%; font-size: 17px; }
 .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--raised); }
 .track-main { min-width: 0; }
 .track-main b, .track-main span, .track-why { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -229,12 +245,18 @@ p.result { display: block; cursor: default; }
 .track-main span { color: var(--ink-2); font-size: 13px; }
 .track-main a { color: inherit; text-decoration: none; }
 .track-main a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.track-why { color: var(--ink-3); font-size: 13px; }
+.track-why { color: var(--ink-3); font-size: 13px; font-stretch: 90%; }
 .track-new { color: var(--ink); font-weight: 560; }
 .track-length { color: var(--ink-3); text-align: right; font-size: 13px; }
-.track-actions { display: flex; justify-content: flex-end; gap: 2px; opacity: 0; }
-.track:hover .track-actions, .track:focus-within .track-actions, .track.locked .track-actions { opacity: 1; }
-.track.locked:not(:hover, :focus-within) .icon-button:not([aria-pressed=true]) { visibility: hidden; }
+/* What can be done to a song is always there to be found. The lock joins in on the song in use. */
+.track-actions { display: flex; justify-content: flex-end; }
+.track-actions .icon-button { width: 30px; height: 30px; }
+.track:not(:hover, :focus-within) .track-actions .icon-button:not([aria-pressed=true]) { color: var(--ink-3); }
+.track:not(:hover, :focus-within) .later:not([aria-pressed=true]) { opacity: 0; }
+.listen { position: relative; display: block; border-radius: 4px; color: #fff; text-decoration: none; }
+.listen > .icon { position: absolute; inset: 0; margin: auto; fill: currentColor; opacity: 0; }
+.listen:hover > .icon { opacity: 1; }
+.listen:hover .art { filter: brightness(.5); }
 .loading .tracks { opacity: .55; transition: opacity var(--move) 150ms; }
 .swap { width: 360px; padding: 6px; }
 .swap p { padding: 8px 10px; }
@@ -362,29 +384,36 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
   .account span { display: none; }
   .account { padding: 0 5px; }
 }
-@container main (max-width: 800px) {
-  .track { grid-template-columns: 22px 40px minmax(0, 1fr) 44px 138px; row-gap: 0; min-height: 62px; }
+@container main (max-width: 820px) {
+  .studio { --cover: 150px; grid-template: auto auto 1fr / minmax(0, 1fr); }
+  .pane { grid-area: auto; margin-top: 14px; }
+  .recipe, .songs, .studio:not(:has(.recipe)) .songs { grid-area: auto; }
+  .playlist-head { position: static; grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: 18px var(--gutter); }
+  .actions .button { flex: 0 1 auto; }
+  .actions .primary { flex-basis: auto; min-height: 34px; }
+  .actions .button .icon { display: none; }
+  .tools { border-top: 0; }
+}
+@container songs (max-width: 620px) {
+  .track { grid-template-columns: 22px 44px minmax(0, 1fr) 38px 122px; row-gap: 0; min-height: 62px; }
   .track-why { grid-column: 3; grid-row: 2; margin-top: -6px; padding-bottom: 8px; }
   .track > :not(.track-why) { grid-row: 1 / 2; }
-  .track > .art, .track > .track-number, .track > .track-length, .track > .track-actions { grid-row: 1 / 3; }
-  .controls .push { margin-left: 0; }
-  .playlist-head { --cover: 140px; grid-template-columns: auto minmax(0, 1fr); }
-  .playlist-head .find-song { grid-column: 1 / -1; width: 100%; }
-  .actions .button .icon { display: none; }
+  .track > .listen, .track > .track-number, .track > .track-length, .track > .track-actions { grid-row: 1 / 3; }
 }
-@container main (max-width: 560px) {
-  .track { grid-template-columns: 40px minmax(0, 1fr) 138px; }
+@container songs (max-width: 440px) {
+  .track { grid-template-columns: 44px minmax(0, 1fr) 122px; }
   .track > .track-number, .track > .track-length { display: none; }
   .track-why { grid-column: 2; }
-  .playlist-head { --cover: 84px; align-items: start; }
 }
 /* Short windows: give the height to the songs. */
 @media (max-height: 720px) {
-  .recipe { gap: 8px; padding: 6px 0 10px; }
+  .recipe { gap: 8px; padding-top: 10px; }
   .ideas { display: none; }
-  .playlist-head { --cover: 96px; padding: 12px 0 8px; gap: 16px; }
+  .studio { --cover: 150px; }
+  .playlist-head { gap: 14px; padding-block: 18px; }
   .name { font-size: 22px; }
-  .meta { margin-bottom: 6px; }
+  .meta { margin-bottom: 8px; }
 }
+@container main (max-width: 820px) { @media (max-height: 720px) { .studio { --cover: 104px; } .playlist-head { padding-block: 12px; } } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
 @media (forced-colors: active) { .segmented input:checked + span, .nav[aria-current] { outline: 2px solid Highlight; } .strata-band, .art, .stripes, .sleeve { forced-color-adjust: none; } }

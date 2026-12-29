@@ -45,7 +45,7 @@ let update = null; // a newer version, once one has been found
 function drawTitlebar() {
   const p = spotify.profile(), picture = p?.images?.at(-1)?.url, dark = document.documentElement.dataset.theme === 'dark';
   titlebar.replaceChildren(h('div', { class: 'wordmark' }, h('img', { src: '/assets/icon.svg', alt: '' }), h('span', {}, 'Playlist Studio')),
-    h('button', { type: 'button', class: 'find', onClick: () => openSearch(), 'aria-keyshortcuts': 'Control+K' }, icon('search', 16), h('span', {}, 'Search songs, artists and commands'), h('kbd', {}, 'Ctrl K')),
+    h('button', { type: 'button', class: 'find', title: 'Search songs, artists and commands', onClick: () => openSearch(), 'aria-keyshortcuts': 'Control+K' }, icon('search', 16), h('span', {}, 'Search'), h('kbd', {}, 'Ctrl K')),
     h('div', { class: 'titlebar-end' }, update && button(update.ready ? 'Restart to update' : 'Update available', () => desktop.checkForUpdates(), { kind: 'update', title: 'Version ' + update.version }),
       iconButton(dark ? 'Switch to light' : 'Switch to dark', dark ? 'sun' : 'moon', switchTheme), h('button', { type: 'button', class: 'account', title: p ? 'Spotify: ' + p.display_name : 'Accounts', onClick: () => go('settings') }, picture ? h('img', { class: 'avatar', src: picture, alt: '' }) : icon('artist'), h('span', {}, p ? p.display_name : spotify.connected() ? 'Spotify' : 'Not connected'))));
 }

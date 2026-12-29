@@ -266,7 +266,7 @@ export function explain(engine, s, recipe, window) {
   if (window && when) return { kind: 'moment', text: Math.round((100 * window.count[s]) / plays) + '% of its plays are ' + when };
   if (gap > DORMANT_DAYS) return { kind: 'forgotten', text: 'Played ' + times(plays) + ', last in ' + monthOf(profile.last[s], engine.clock ?? Date.now()) };
   if (recipe.flavor === 'lately' && profile.recent[s]) return { kind: 'lately', text: 'Played ' + times(profile.recent[s]) + ' in your latest ' + RECENT_DAYS + ' days' };
-  return { kind: 'favorite', text: 'Played ' + times(plays) + ' on ' + profile.days[s] + (profile.days[s] === 1 ? ' day' : ' different days') };
+  return { kind: 'favorite', text: 'Played ' + times(plays) + ' on ' + profile.days[s] + (profile.days[s] === 1 ? ' day' : ' days') };
 }
 
 /** Order songs so neighbours fit together, artists are spaced out, and unfamiliar songs sit between known ones. */

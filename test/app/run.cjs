@@ -119,7 +119,9 @@ app.whenReady().then(async () => {
   });
   await check('starting from an artist puts them first', async () => {
     await click('More'); await sleep(100); await click('Start over'); await sleep(200);
-    await run(() => { const i = document.querySelector('.start input'); i.focus(); i.value = 'artist 3'; i.dispatchEvent(new Event('input')); }); await until(() => document.querySelector('.result b')?.textContent === 'Artist 3', 'suggestion'); await key('Enter');
+    await run(() => { const i = document.querySelector('.start input'); i.focus(); i.value = 'artist 3'; i.dispatchEvent(new Event('input')); }); await until(() => document.querySelector('.result b')?.textContent === 'Artist 3', 'suggestion'); await key('Enter'); await sleep(400);
+    assert.ok(await run(() => document.querySelector('.results').hidden && document.activeElement === document.querySelector('.start input')), 'after a choice the playlist is on screen, not another list');
+    await key('Down'); await until(() => !document.querySelector('.results').hidden, 'the list opens again when asked'); await key('Escape');
     await until(() => document.querySelector('.name').value === 'Artist 3' && document.querySelector('.track-main span')?.textContent === 'Artist 3', 'artist playlist');
   });
   await check('kept playlists and the working one survive a restart', async () => {
@@ -213,15 +215,15 @@ app.whenReady().then(async () => {
   await check('keyboard focus survives recipe changes', async () => {
     await click('Make a playlist'); await until(() => document.querySelectorAll('.track').length > 5 && !document.querySelector('.loading'), 'draft'); await run(() => document.querySelector('.length [value="10"]').click()); await until(() => document.querySelectorAll('.track').length === 10, 'ten songs'); await run(() => document.querySelector('.length [value="10"]').focus());
     await key('Right'); await until(() => document.querySelectorAll('.track').length === 25, '25 songs'); await key('Right'); await until(() => document.querySelectorAll('.track').length > 40, 'as many of 50 as this history has');
-    assert.deepEqual(await run(() => [+document.querySelector('.length input[type=number]').value, document.activeElement.value]), [50, '50'], 'the arrow keys walk through the lengths');
+    assert.deepEqual(await run(() => [document.querySelector('.length input:checked').value, document.querySelector('.length input[type=number]').value, document.activeElement.value]), ['50', '', '50'], 'the arrow keys walk through the lengths');
     await run(() => document.querySelector('.length [value="25"]').click()); await until(() => document.querySelectorAll('.track').length === 25, 'back to 25');
-    await click('Share or export'); await sleep(100); assert.equal(await run(() => document.querySelectorAll('.menu button').length), 4, 'every export is offered under the last song'); await key('Escape');
+    await click('Share or export'); await sleep(100); assert.equal(await run(() => document.querySelectorAll('.menu button').length), 4, 'every export is offered'); await key('Escape');
     await run(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Different songs').focus()); await key('Space'); await sleep(300); assert.equal(await run(() => document.activeElement.textContent), 'Different songs');
   });
   await check('the playlist shows a real cover once allowed, from the first song that has one', async () => {
     const [first, second] = await titles(), pictures = () => run(() => document.querySelectorAll('.sleeve img').length); coverless = first; assert.equal(await pictures(), 0);
     const count = lookups.length; await click('Show covers'); await until(() => document.querySelector('dialog.sheet'), 'question'); assert.equal(lookups.length, count, 'nothing is sent before a yes'); await click('Turn on lookups');
-    await until(() => document.querySelectorAll('.sleeve img').length === 2, 'cover and disc'); assert.ok((await run(() => document.querySelector('.sleeve').title)).startsWith(second + ' by '));
+    await until(() => document.querySelectorAll('.sleeve img').length === 2, 'cover and disc'); assert.match(await run(() => document.querySelector('.studio').style.getPropertyValue('--tone')), /^rgb/, 'the page takes the colour of the cover'); assert.ok((await run(() => document.querySelector('.sleeve').title)).startsWith(second + ' by '));
     assert.ok(!(await run(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Show covers'))), 'the offer is gone');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await click('Different songs'); await until(() => document.querySelector('.sleeve-disc').getAnimations().length, 'the disc comes out'); await until(() => !document.querySelector('.sleeve img'), 'no covers when offline');
   });

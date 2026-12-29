@@ -91,7 +91,7 @@ The owner found that 2.0 missed things 1.0.21 had. Comparing every control of bo
 | Theme switch, import, remove and song links in plain sight | Title bar, sidebar and song rows |
 | Notice of a new version | A button in the title bar. 2.0 found updates at startup but never said so |
 
-What someone types is only sent outside after a pause in typing, never when they chose to stay offline, and is not saved by the free search. The page colours taken from a cover stay out: in 1.0.21 they only worked in the light theme, and they made some of its text hard to read.
+What someone types is only sent outside after a pause in typing, never when they chose to stay offline, and is not saved by the free search. Page colours taken from a cover only worked in the light theme of 1.0.21 and made some text hard to read; see *The cover leads the page* for how they came back.
 
 ### Said out loud
 
@@ -100,9 +100,21 @@ A second walk through both apps side by side, with the owner's own history, show
 - Every control has its name above it, and beside the name what is chosen: *Your songs: The ones you return to*, *New music: None*. The slider had no visible name.
 - Lengths of 10, 25 and 50 are one click. Any other number is typed. They replace the plus and minus buttons, which took five clicks from 25 to 50.
 - *Different songs* replaces *Shuffle again*, which sounded as if it only changed the order.
-- After the last song come *Add a song*, *Send to Spotify* and *Share or export*. 1.0.20 ended with these; in 2.0 they were at the top or behind the three dots.
+- *Add a song* comes after the last song. *Share or export* is a button instead of hidden behind the three dots.
 - *Your genres* offers *Look up genres* on the page. It used to point to Settings.
 - Genre lookups wait while a search for new music runs, because both use the same slow, free services.
+
+## The cover leads the page
+
+The owner cares about what the app does and how it looks, more than about how it explains itself. Both apps were then used from start to finish with the same starting song. 1.0.20 had the stronger page: one big picture on the left, choices on the right. 2.0 had the better playlist (18 artists where 1.0.20 gave 24 songs by one), but a small striped picture under a crowded toolbar. What changed:
+
+- The cover is large and sits on the left with *Send to Spotify*, *YouTube*, *Keep* and *Share or export*. It stays in view while the songs scroll.
+- That side takes its colour from the cover. Only the hue is used; lightness is fixed per theme, so text stays readable. This is what went wrong with cover colours in 1.0.21. Covers from Spotify may not be read by the page, so they use the colour of the first artist.
+- Without a cover, five broad bands replace one thin stripe per song, which looked like a barcode.
+- After choosing a starting song, the list of suggestions stays closed. It used to open again on top of the new playlist.
+- Swap, remove and more are always visible on a song. They only appeared under the pointer.
+- One length control instead of two that both said 25, and one search field on the page instead of two.
+- The picture of a song opens it in Spotify, to listen.
 
 ## Considered and rejected
 

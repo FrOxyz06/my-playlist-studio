@@ -144,10 +144,10 @@ function curve(points) {
   return d;
 }
 
-/** A playlist's cover is its own track list: one stripe per song, coloured by artist, in playing order. */
+/** The picture of a playlist without a cover: one broad band for each of its first artists, like the app's own mark. */
 export function stripes(tracks, colorOf, label) {
   const svg = s('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', class: 'stripes', ...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' }) });
-  const list = tracks.slice(0, 40), width = 100 / Math.max(1, list.length);
+  const list = [...new Map(tracks.map((t) => [colorOf(t), t])).values()].slice(0, 5), width = 100 / Math.max(1, list.length);
   svg.append(s('rect', { width: 100, height: 100, class: 'stripes-back' }));
   list.forEach((t, i) => svg.append(s('rect', { x: (i * width).toFixed(2), width: (width + 0.15).toFixed(2), y: 0, height: 100, fill: colorOf(t) })));
   return svg;

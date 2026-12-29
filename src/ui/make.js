@@ -20,8 +20,8 @@ const isDraft = () => current()?.id === 'draft';
 export function renderMake(main, playlist = null) {
   history.length = 0;
   const own = playlist || (state.draft ??= { id: 'draft', name: '', recipe: newRecipe(), tracks: [], sent: {} });
-  page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), sleeve: sleeve(colorOf, coverOf), name: nameField(own), find: findField(), notes: h('div', {}), foot: h('div', { class: 'list-end' }), root: null, run: 0 };
-  page.root = h('div', { class: 'page' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), playlist ? null : recipeBar(), page.head, page.notes, page.list, page.foot);
+  page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), sleeve: sleeve(colorOf, coverOf, (tone) => page.root?.style.setProperty('--tone', tone)), name: nameField(own), find: findField(), tools: h('div', { class: 'tools' }), notes: h('div', {}), foot: h('div', { class: 'list-end' }), root: null, run: 0 };
+  page.root = h('div', { class: 'studio' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), playlist ? null : recipeBar(), h('section', { class: 'pane', 'aria-label': 'The playlist' }, page.head), h('div', { class: 'songs' }, page.tools, page.notes, page.list, page.foot));
   wireList(page.list);
   main.replaceChildren(page.root);
   if (playlist || own.tracks.length) drawPlaylist();
@@ -124,14 +124,16 @@ function recipeBar() {
   const range = h('input', { type: 'range', min: 0, max: 4, step: 1, value: at, 'aria-label': 'New music', 'aria-valuetext': NEW[at], vars: { '--fill': at * 25 + '%' },
     onInput: () => { out.textContent = NEW[range.value]; range.style.setProperty('--fill', range.value * 25 + '%'); range.setAttribute('aria-valuetext', NEW[range.value]); }, onChange: () => update({ newness: range.value / 4 }) });
   const resize = (length) => update({ length: Math.max(1, Math.min(200, Math.round(length) || recipe.length)) }), known = state.summary.ready;
-  const size = h('input', { type: 'number', min: 1, max: 200, value: recipe.length, 'aria-label': 'Number of songs', title: 'Type any number up to 200', onChange: () => (+size.value === recipe.length ? null : resize(+size.value)), onFocus: () => size.select(), onKeydown: (e) => { if (e.key === 'Enter') size.blur(); } });
+  const other = !LENGTHS.includes(recipe.length), size = h('input', { type: 'number', min: 1, max: 200, value: other ? recipe.length : '', placeholder: 'Other', class: other ? 'chosen' : '', 'aria-label': 'Another number of songs', title: 'Type any number up to 200', onChange: () => { if (size.value && +size.value !== recipe.length) resize(+size.value); else drawRecipe(); }, onFocus: () => size.select(), onKeydown: (e) => { if (e.key === 'Enter') size.blur(); } });
+  const lengths = segmented('length', 'Length', LENGTHS.map((n) => [n, String(n)]), recipe.length, resize);
+  lengths.classList.add('length'); lengths.append(size);
   const extra = [recipe.moment, recipe.perArtist !== 3, recipe.order !== 'flow', recipe.adventure !== 0.5, recipe.onlySeeds].filter(Boolean).length;
   page.recipe = h('section', { class: 'recipe', 'aria-label': 'What goes in' },
     startField(),
     h('div', { class: 'controls' },
       known && !recipe.friend && control('Your songs', FLAVORS.find(([key]) => key === recipe.flavor)?.[2], segmented('flavor', 'Your songs', FLAVORS, recipe.flavor, (flavor) => update({ flavor }))),
       known && !recipe.friend && control('New music', out, h('div', { class: 'newness' }, range)),
-      control('Length', null, h('div', { class: 'length' }, segmented('length', 'Length', LENGTHS.map((n) => [n, String(n)]), recipe.length, resize), h('label', {}, size, recipe.length === 1 ? 'song' : 'songs'))),
+      control('Length', plural(recipe.length, 'song'), lengths),
       button(extra ? 'Options, ' + extra + ' set' : 'Options', (e) => options(e.currentTarget), { kind: 'quiet', glyph: 'make', 'aria-haspopup': 'dialog', dataset: { name: 'options' } })),
     !seeded && !recipe.period && !recipe.moment && state.summary.ideas?.length ? h('div', { class: 'ideas' }, h('span', {}, 'Or try'), state.summary.ideas.map((idea) => h('button', { type: 'button', title: idea.detail, onClick: () => update(idea.recipe) }, idea.title))) : null);
   return page.recipe;
@@ -164,6 +166,7 @@ export function everywhere(query, known, late, retry) {
 }
 
 /** Type a song, artist or genre to build around it. The first-run screen passes its own `pick`, as it has no recipe yet. */
+let quiet = false; // true while focus returns to the field after a choice: the answer is on screen, so no list covers it
 export function startField(recipe = current().recipe, pick = null) {
   const id = 'start-list', known = state.summary.ready;
   const input = h('input', { type: 'text', role: 'combobox', autocomplete: 'off', 'aria-expanded': 'false', 'aria-controls': id, 'aria-autocomplete': 'list', 'aria-label': known ? 'Start from a song, artist or genre' : 'Start from a song', placeholder: recipe.seeds.length ? 'Add another' : known ? 'Start from a song, artist or genre' : 'Any song you like' });
@@ -177,8 +180,7 @@ export function startField(recipe = current().recipe, pick = null) {
     if (pick) { recentStarts.add(item.seed); return pick(item.seed); }
     if (recipe.seeds.some((s) => s.type === item.seed.type && (s.key || s.name) === (item.seed.key || item.seed.name))) return;
     recentStarts.add(item.seed);
-    update({ seeds: [...recipe.seeds, item.seed].slice(-6), friend: undefined });
-    page.recipe.querySelector('.start input').focus();
+    quietly(() => update({ seeds: [...recipe.seeds, item.seed].slice(-6), friend: undefined }));
   };
   const mark = (next) => { active = next; input.removeAttribute('aria-activedescendant'); [...results.querySelectorAll('[role=option]')].forEach((node, i) => { node.setAttribute('aria-selected', String(i === active)); if (i === active) { node.scrollIntoView({ block: 'nearest' }); input.setAttribute('aria-activedescendant', node.id); } }); };
   const option = (item, i) => h('div', { class: 'result', role: 'option', id: 'start-' + i, 'aria-selected': 'false', onMousedown: (e) => { e.preventDefault(); choose(item); } }, item.seed?.type === 'song' ? art(item.seed, { ready: !!input.value.trim() }) : icon(item.glyph), h('span', {}, h('b', {}, item.title), h('small', {}, item.detail)), item.plays ? h('em', { class: 'figures' }, plural(item.plays, 'play')) : h('span', {}));
@@ -208,19 +210,24 @@ export function startField(recipe = current().recipe, pick = null) {
     draw([mine, [more.title, found.map(songItem)]], problem || (mine[1].length || found.length ? '' : 'Nothing matches “' + query + '”.'));
     mark(items.length ? Math.max(0, Math.min(active, items.length - 1)) : -1);
   }
-  input.addEventListener('input', show); input.addEventListener('focus', show); input.addEventListener('blur', close);
+  input.addEventListener('input', show); input.addEventListener('focus', () => { if (!quiet) show(); }); input.addEventListener('blur', close);
+  input.addEventListener('click', () => { if (results.hidden) show(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (results.hidden) show(); else if (items.length) mark((active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); }
     else if (e.key === 'Enter' && !results.hidden && items[active]) { e.preventDefault(); choose(items[active]); }
     else if (e.key === 'Escape') { if (!results.hidden) { e.stopPropagation(); close(); } }
     else if (e.key === 'Backspace' && !input.value && recipe.seeds.length) drop(recipe.seeds.at(-1));
   });
-  const drop = (seed) => { update({ seeds: recipe.seeds.filter((s) => s !== seed) }); page.recipe.querySelector('.start input').focus(); };
+  const drop = (seed) => quietly(() => update({ seeds: recipe.seeds.filter((s) => s !== seed) }));
   const chip = (text, remove) => h('span', { class: 'chip' }, h('span', {}, text), iconButton('Remove ' + text, 'close', remove));
   return h('div', { class: 'start' }, icon('search'),
     recipe.friend && chip('With ' + recipe.friend.name, () => update({ friend: undefined })),
     recipe.period && chip(periodName(recipe.period), () => update({ period: null })),
     recipe.seeds.map((s) => chip(s.type === 'song' ? s.title + ' by ' + s.artist : s.name, () => drop(s))), input, results);
+}
+function quietly(change) {
+  quiet = true;
+  try { change(); page.recipe?.querySelector('.start input')?.focus(); } finally { quiet = false; }
 }
 export const songItem = (t) => ({ glyph: 'song', title: t.title, detail: t.artist, plays: t.plays, seed: { type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.uri, ...(t.durationMs ? { durationMs: t.durationMs } : {}) } });
 const artistItem = (a) => ({ glyph: 'artist', title: a.name, detail: 'Artist', plays: a.plays, seed: { type: 'artist', key: a.key, name: a.name } });
@@ -228,7 +235,7 @@ const artistItem = (a) => ({ glyph: 'artist', title: a.name, detail: 'Artist', p
 /* Playlist */
 /** Lives as long as the page, so a playlist arriving mid-word never takes the name away from whoever is typing it. */
 function nameField(playlist) {
-  const name = h('input', { type: 'text', class: 'name', 'aria-label': 'Playlist name', maxLength: 100, spellcheck: false, onChange: () => { remember(); playlist.named = !!name.value.trim(); playlist.name = name.value.trim() || nameFor(playlist.recipe); name.value = playlist.name; save(playlist); }, onKeydown: (e) => { if (e.key === 'Enter') name.blur(); } });
+  const name = h('textarea', { class: 'name', rows: 1, 'aria-label': 'Playlist name', maxLength: 100, spellcheck: false, onChange: () => { remember(); const typed = name.value.replace(/\s+/g, ' ').trim(); playlist.named = !!typed; playlist.name = typed || nameFor(playlist.recipe); name.value = playlist.name; save(playlist); }, onKeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); name.blur(); } } });
   return name;
 }
 /** Narrows the list on screen. The playlist itself does not change. */
@@ -248,18 +255,21 @@ function drawPlaylist() {
   const playlist = current(), { tracks } = playlist, focus = page.list.contains(document.activeElement) ? document.activeElement.closest('.track')?.dataset.key : null;
   const total = tracks.reduce((sum, t) => sum + (t.durationMs || 210000), 0), artists = new Set(tracks.map((t) => artistKey(t.artist))).size, fresh = tracks.filter((t) => t.isNew).length;
   if (document.activeElement !== page.name) page.name.value = playlist.name;
-  if (!page.head.firstChild) page.head.append(page.sleeve.root, h('div', {}, page.name, h('p', { class: 'meta figures' }), h('div', { class: 'actions' })), page.find);
+  if (!page.head.firstChild) { page.head.append(page.sleeve.root, h('div', { class: 'about' }, page.name, h('p', { class: 'meta figures' }), page.sleeve.offer, h('div', { class: 'actions' }))); page.tools.append(h('div', { class: 'change' }), page.find); }
   page.sleeve.show(tracks, online.on(), online.on() || state.summary.sample || !tracks.length ? null : button('Show covers', () => askOnline(drawPlaylist)));
   page.head.querySelector('.meta').textContent = tracks.length ? [plural(tracks.length, 'song'), duration(total), plural(artists, 'artist'), fresh && fresh + ' new to you'].filter(Boolean).join(', ') : 'No songs yet';
   const actions = () => page.head.querySelector('.actions');
   keepFocus(actions, () => actions().replaceWith(h('div', { class: 'actions' },
       button('Send to Spotify', () => sendToSpotify(playlist, () => save(playlist)), { kind: 'primary', disabled: !tracks.length }),
       button('YouTube', () => sendToYouTube(playlist, () => save(playlist)), { disabled: !tracks.length }),
-      isDraft() ? [button('Different songs', again, { glyph: 'again', disabled: !tracks.length }), button('Keep', keepIt, { glyph: 'keep', disabled: !tracks.length })] : button('Make another like this', () => replaceDraft({ id: 'draft', name: '', recipe: { ...newRecipe(), ...playlist.recipe, salt: Date.now() % 1e6, exclude: [] }, tracks: [], sent: {} }, page.go), { glyph: 'again' }),
+      isDraft() && button('Keep', keepIt, { glyph: 'keep', disabled: !tracks.length }),
+      button('Share or export', (e) => menu(e.currentTarget, exports(playlist), { label: 'Share or export' }), { 'aria-haspopup': 'menu', disabled: !tracks.length }),
       iconButton('More', 'more', (e) => more(e.currentTarget), { 'aria-haspopup': 'menu' }))));
+  const change = () => page.tools.firstChild;
+  keepFocus(change, () => change().replaceWith(h('div', { class: 'change' }, isDraft() ? button('Different songs', again, { glyph: 'again', disabled: !tracks.length }) : button('Make another like this', () => replaceDraft({ id: 'draft', name: '', recipe: { ...newRecipe(), ...playlist.recipe, salt: Date.now() % 1e6, exclude: [] }, tracks: [], sent: {} }, page.go), { glyph: 'again' }))));
   page.notes.replaceChildren(...(isDraft() ? (page.result || []).map(describeNote).filter(Boolean) : []));
   page.list.replaceChildren(...tracks.map(row));
-  page.foot.replaceChildren(...(tracks.length ? [button('Add a song', pickSong, { glyph: 'plus' }), button('Send to Spotify', () => sendToSpotify(playlist, () => save(playlist))), button('Share or export', (e) => menu(e.currentTarget, exports(playlist), { label: 'Share or export' }), { glyph: 'file', 'aria-haspopup': 'menu' })] : []));
+  page.foot.replaceChildren(...(tracks.length ? [button('Add a song', pickSong, { glyph: 'plus' })] : []));
   if (tracks.length < 8) page.find.value = '';
   filterSongs();
   if (focus) page.list.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
@@ -293,15 +303,21 @@ function titleLink(track) {
   a.draggable = false; // dragging a title moves the song, not the link
   return a;
 }
+/** The picture of a song opens it where it can be heard. The title does the same for keyboards and screen readers. */
+function listen(track) {
+  const a = h('a', { class: 'listen', href: spotifyUrl(track), target: '_blank', rel: 'noopener noreferrer', tabIndex: -1, 'aria-hidden': 'true', title: 'Listen on Spotify' }, art(track), icon('play'));
+  a.draggable = false;
+  return a;
+}
 function row(track, index) {
   const locked = !!track.locked;
   return h('li', { class: 'track' + (locked ? ' locked' : ''), dataset: { key: track.key }, tabIndex: index ? -1 : 0, draggable: true, 'aria-label': `${index + 1}. ${track.title} by ${track.artist}. ${track.reason?.text || ''}${locked ? '. Locked' : ''}` },
-    h('span', { class: 'track-number' }, index + 1), art(track),
+    h('span', { class: 'track-number' }, index + 1), listen(track),
     h('div', { class: 'track-main' }, h('b', {}, titleLink(track)), h('span', {}, track.artist)),
     h('span', { class: 'track-why', title: track.reason?.text }, track.isNew && h('b', { class: 'track-new' }, 'New. '), track.reason?.text || ''),
     h('span', { class: 'track-length figures' }, track.durationMs ? clock(track.durationMs) : ''),
     h('div', { class: 'track-actions' },
-      isDraft() && iconButton(locked ? 'Unlock' : 'Lock in place (L)', locked ? 'lock' : 'unlock', () => toggleLock(index), { 'aria-pressed': String(locked), tabIndex: -1 }),
+      isDraft() && iconButton(locked ? 'Unlock' : 'Lock in place (L)', locked ? 'lock' : 'unlock', () => toggleLock(index), { class: 'icon-button later', 'aria-pressed': String(locked), tabIndex: -1 }),
       iconButton('Swap for another song (S)', 'swap', (e) => swap(index, e.currentTarget), { tabIndex: -1 }),
       iconButton('Remove (Del)', 'close', () => removeTrack(index), { tabIndex: -1 }),
       iconButton('More for ' + track.title, 'more', (e) => rowMenu(index, e.currentTarget), { tabIndex: -1, 'aria-haspopup': 'menu' })));
@@ -359,7 +375,7 @@ async function swap(at, anchor) {
   const panel = popover(anchor, box, { align: 'end', label: 'Swap ' + track.title });
   try {
     const list = await ask('alternatives', { recipe: playlist.recipe, tracks: playlist.tracks, index: at });
-    box.replaceChildren(...(list.length ? list.map((t) => h('button', { type: 'button', class: 'result', onClick: () => { panel.hidePopover(); const i = playlist.tracks.findIndex((x) => x.key === track.key); if (i < 0 || current() !== playlist) return; remember(); playlist.tracks[i] = { ...t, locked: isDraft() }; edited(); focusRow(i); } }, icon('song'), h('span', {}, h('b', {}, t.title), h('small', {}, t.artist)), h('span', {}))) : [h('p', { class: 'hint' }, state.summary.ready ? 'Nothing else in your history fits this spot.' : 'Nothing else was found for this spot.')]));
+    box.replaceChildren(...(list.length ? list.map((t) => h('button', { type: 'button', class: 'result', onClick: () => { panel.hidePopover(); const i = playlist.tracks.findIndex((x) => x.key === track.key); if (i < 0 || current() !== playlist) return; remember(); playlist.tracks[i] = { ...t, locked: isDraft() }; edited(); focusRow(i); } }, art(t), h('span', {}, h('b', {}, t.title), h('small', {}, t.artist)), h('span', {}))) : [h('p', { class: 'hint' }, state.summary.ready ? 'Nothing else in your history fits this spot.' : 'Nothing else was found for this spot.')]));
     if (panel.isConnected) { const r = panel.getBoundingClientRect(); if (r.bottom > innerHeight - 8) panel.style.top = Math.max(8, innerHeight - r.height - 8) + 'px'; }
     box.querySelector('button')?.focus();
   } catch (error) { box.replaceChildren(h('p', { class: 'hint' }, error.message)); }
@@ -401,8 +417,6 @@ function more(anchor) {
   menu(anchor, [
     { label: 'Add a song', glyph: 'plus', run: pickSong },
     { label: 'Undo', glyph: 'swap', hint: 'Ctrl Z', disabled: !history.length, run: undo },
-    '-',
-    ...exports(playlist),
     '-',
     isDraft() ? { label: 'Start over', glyph: 'again', run: () => update({}, { fresh: true }) }
       : { label: 'Delete playlist', glyph: 'close', danger: true, run: attempt(async () => { await removePlaylist(playlist.id); page.go(); toast('Deleted “' + playlist.name + '”.', { label: 'Undo', run: () => addPlaylist(playlist) }); }) },
