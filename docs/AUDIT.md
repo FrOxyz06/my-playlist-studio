@@ -11,7 +11,7 @@ Both versions were judged on the same 15 criteria. The scores are the judgement 
 | Playlist quality | 5 | 8 | Same artist twice in a row 0.72 times per list | None. Neighbouring songs belong together twice as often | Order is not judged by listeners yet |
 | Music discovery | 3 | 6 | Needed a Last.fm key and a Spotify sign-in | Works with neither, and names the songs behind each pick | Quality not measured. Leans to well-known songs |
 | Feature usefulness | 6 | 8 | Good parts, hard to find | Fewer controls, period selection, taste cards, listening review | |
-| Reliability | 5 | 7 | YouTube matches and progress lost on closing. One unmatched song blocked a Spotify save | Saves resume after a restart and check what is already there. 112 unit tests and 23 checks of the running app, with every outside service simulated | Live saves not repeated |
+| Reliability | 5 | 7 | YouTube matches and progress lost on closing. One unmatched song blocked a Spotify save | Saves resume after a restart and check what is already there. 117 unit tests and 28 checks of the running app, with every outside service simulated | Live saves not repeated |
 | Performance | 7 | 9 | 150,000 plays handled on the page itself, stored as about 20 MB | 200,000 plays import in 1.7 s with no pause over 27 ms, stored as 3.4 MB | |
 | Security and privacy | 6 | 9 | Encrypted sign-ins, but the saved Last.fm key was sent back to the page. 10 known package warnings | Sign-ins never reach the page. Local service closed to other programs. Changed code is refused. No known package warnings. Lookups off by default | Installer and updates unsigned |
 | Accessibility | 4 | 8 | Automatic scan: 46 contrast failures in one theme, 3 other rules broken | Same scan: none on 8 screens in both themes. All editing works by keyboard | Not tried with a screen reader |
@@ -26,11 +26,13 @@ Both versions were judged on the same 15 criteria. The scores are the judgement 
 | --- | --- | --- |
 | Basic and extended import, ZIP | Worked | Works, and overlapping exports are merged |
 | Familiar, recent, rediscovery | Worked. Rediscovery performed below chance | Works, measured |
-| Start from a song | Worked, one song | Songs, artists and genres, several at once |
+| Start from a song | Worked, one song, from all of Spotify when signed in | Any song, without an account. Also artists and genres, several at once |
+| Use without a history | Worked, with two outside accounts | Works without accounts |
 | Songs outside your history | Partly: needed two outside accounts | Works without accounts |
 | Similarity | Partly: from genres and listening times | From songs played together. Nothing analyses sound |
-| Genres | By hand only | Looked up, editable |
-| Length, artist limit, keep the starting song | Worked | Works |
+| Genres | By hand only, on their own screen, with export and import | Looked up, and the same screen, export and import |
+| Length, finding a song in the list, song links file | Worked | Works |
+| Artist limit, keep the starting song | Worked | Works |
 | Spotify playlists | Worked. An unmatched song blocked the save | Saves the rest and lists what is missing |
 | YouTube matching and review | Partly: lost on closing | Kept, with a confidence for each song |
 | YouTube partial saves | Partly: compared with the real playlist after an error, but forgot everything when the window closed | Same comparison, and it survives a restart |
@@ -53,8 +55,10 @@ A separate review of the finished code found 15 defects that the tests had misse
 
 A second review, for security and correctness, found 12 security weaknesses and 18 bugs. All were fixed except unsigned updates, which need a decision from the owner. The serious ones: an artist called "Constructor" could stop the app from opening, a file opened as a shared playlist could add plays to the history, different songs in Hindi, Thai or Japanese counted as one, locked songs vanished from a shortened playlist, and a stopped YouTube save could repeat its first song. The recommendation benchmark gives the same results after the fixes.
 
+A third review compared every control of both versions and found features that 2.0 had lost. They are listed under *Brought back* in [DECISIONS.md](DECISIONS.md).
+
 ## Not verified
 
-- Signing in to Spotify and YouTube and saving a real playlist. Both are tested against simulated services only, because they need the owner's accounts.
+- Signing in to YouTube and saving a real playlist. It is tested against simulated services only. Spotify was tried with the owner's account and worked, before search and covers from Spotify were added; those two are tested against simulated services only.
 - Updating an installed 1.0.21 through GitHub Releases. The move of old data was tested on a copy of its storage format.
 - Screen readers, and computers other than the development PC.

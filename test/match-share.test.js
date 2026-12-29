@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { confidence, matchSpotify, rankVideos, scoreVideo, secondsOf } from '../src/core/match.js';
-import { decodePlaylist, decodeTaste, encodePlaylist, encodeTaste, spotifyUrl, toCsv } from '../src/core/share.js';
+import { decodePlaylist, decodeTaste, encodePlaylist, encodeTaste, spotifyUrl, toCsv, decodeGenres, encodeGenres, toLinks } from '../src/core/share.js';
 import { fileName } from '../src/ui/kit.js';
 
 const uri = (c) => 'spotify:track:' + c.repeat(22), song = { title: 'Song', artist: 'Artist', durationMs: 180000 };
@@ -68,4 +68,12 @@ test('links from other people are marked for checking, and odd names do not stop
 test('a playlist name cannot choose the type of a downloaded file', () => {
   assert.equal(fileName('x'.repeat(100) + '.hta', '.csv'), 'x'.repeat(80) + '.csv');
   assert.equal(fileName('a/b:c\u202e..', '.csv'), 'a_b_c_.csv'); assert.equal(fileName('...', '.playlist.json'), 'Playlist.playlist.json');
+});
+test('genre files round-trip, open version 1 files, and refuse anything else', () => {
+  assert.deepEqual(decodeGenres(encodeGenres({ 'artist a': ['Jazz', 'jazz ', 'soul'] })), [['artist a', ['jazz', 'soul']]]);
+  assert.deepEqual(decodeGenres('{"version":1,"labels":{"Beyoncé":["R&B"],"empty":[]}}'), [['Beyoncé', ['r&b']]]);
+  for (const bad of ['{}', '[]', 'x', '{"version":2,"labels":{}}', '{"version":1,"labels":[]}', '{"version":1,"labels":{"a":"jazz"}}', '{"version":1,"labels":{"a":[1]}}', JSON.stringify({ version: 1, labels: { ['a'.repeat(301)]: ['x'] } })]) assert.throws(() => decodeGenres(bad), undefined, bad);
+});
+test('song links name every song and never carry anything but Spotify addresses', () => {
+  assert.equal(toLinks([{ title: 'A', artist: 'B', uri: 'spotify:track:' + '1'.repeat(22) }, { title: 'C&D', artist: 'E', uri: 'https://evil.example' }]), 'A by B\nhttps://open.spotify.com/track/' + '1'.repeat(22) + '\n\nC&D by E\nhttps://open.spotify.com/search/E%20C%26D');
 });

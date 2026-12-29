@@ -1,5 +1,5 @@
 import { DEFAULT_RECIPE, MOMENTS } from '../core/compose.js';
-import { artistKey } from '../core/text.js';
+import { artistKey, songKey } from '../core/text.js';
 import { createSpotify } from './spotify.js';
 import { day } from './kit.js';
 
@@ -41,6 +41,50 @@ async apply() {
 const ready = online.apply();
 export const lookupsReady = () => ready;
 
+/**
+ * Music from outside the history. A search someone types goes to Spotify when it is connected, and otherwise to the free
+ * databases. Whoever chose to stay offline stays offline, and the fictional sample has nothing real to look up.
+ */
+const covers = new Map();
+let coverLine = Promise.resolve(), coversPaused = 0;
+export const catalog = {
+  source: () => (state.summary.sample || localStorage.getItem('studio-online') === 'off' ? null : spotify.connected() ? 'spotify' : online.on() ? 'free' : null),
+  /** Songs that are not in `known`, each ready to start from or to add. */
+  async search(query, known = []) {
+    const source = catalog.source(), seen = new Set(known.map((t) => t.key));
+    if (!source) return [];
+    let found;
+    if (source === 'spotify') found = await spotify.search(query);
+    else { const r = await fetch('/api/search?' + new URLSearchParams({ q: query })), data = await r.json().catch(() => ({})); if (!r.ok) throw new Error(data.error || 'The music service could not be reached.'); found = data.songs; }
+    return found.map(({ cover, ...t }) => { const key = songKey(t.artist, t.title); if (cover) covers.set(key, Promise.resolve(cover)); return { ...t, key }; }).filter((t) => !seen.has(t.key) && seen.add(t.key)).slice(0, 8);
+  },
+  /** Is a cover already here from a search? Showing it costs no request. */
+  hasCover: (track) => covers.has(track.key),
+  /**
+   * A cover address from Spotify, or null. Asking sends a song name nobody typed, so it needs lookups to be on.
+   * One request at a time, and none for a while after Spotify objects.
+   */
+  cover(track) {
+    const allowed = () => online.on() && spotify.connected();
+    if (!covers.has(track.key)) {
+      if (!allowed()) return Promise.resolve(null);
+      const answer = coverLine.then(() => (Date.now() < coversPaused || !allowed() ? Promise.reject(new Error('paused')) : spotify.cover(track)));
+      coverLine = answer.catch(() => {});
+      covers.set(track.key, answer.catch(() => { coversPaused = Math.max(coversPaused, Date.now() + 60000); covers.delete(track.key); return null; }));
+      if (covers.size > 1000) covers.delete(covers.keys().next().value);
+    }
+    return covers.get(track.key);
+  },
+};
+
+/** The last few songs, artists and genres someone started from, offered again. */
+const STARTS = 'studio-recent-starts';
+export const recentStarts = {
+  list() { try { const list = JSON.parse(localStorage.getItem(STARTS)); return Array.isArray(list) ? list.filter((s) => s?.type && (s.title || s.name)) : []; } catch { return []; } },
+  add(seed) { if (state.summary.sample) return; const id = (s) => s.type + (s.key || s.name); localStorage.setItem(STARTS, JSON.stringify([seed, ...recentStarts.list().filter((s) => id(s) !== id(seed))].slice(0, 4))); },
+  clear: () => localStorage.removeItem(STARTS),
+};
+
 /** Leading artists keep one colour everywhere. Others get a quieter tint, so a colour never claims to be someone else. */
 let lead = new Map();
 export function setSummary(summary) {
@@ -56,7 +100,7 @@ export function colorOf(value) {
   return `color-mix(in oklab, var(--c${(hash % 7) + 1}) ${38 + (hash % 4) * 8}%, var(--c-rest))`;
 }
 
-export const newRecipe = (changes = {}) => ({ ...structuredClone(DEFAULT_RECIPE), adventure: 0.5, salt: 1 + Math.floor(Math.random() * 1e6), ...changes });
+export const newRecipe = (changes = {}) => ({ ...structuredClone(DEFAULT_RECIPE), newness: state.summary.ready ? 0 : 1, adventure: 0.5, salt: 1 + Math.floor(Math.random() * 1e6), ...changes });
 export function nameFor(recipe) {
   if (recipe.friend) return 'With ' + recipe.friend.name;
   if (recipe.seeds.length) { const names = recipe.seeds.map((s) => s.title || s.name); return names.length > 2 ? names[0] + ' and more' : names.join(' and '); }

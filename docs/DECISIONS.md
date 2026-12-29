@@ -68,9 +68,28 @@ The full review before release followed [Electron's checklist](https://www.elect
 | --- | --- |
 | Turntable, vinyl animation, status eyebrows | The timeline, which shows real data and can be used |
 | Separate Familiar, Discover and Blend modes | One slider from all yours to all new |
-| Typing genres by hand for every artist | Looked up when online lookups are on, still editable, and version 1 labels are kept |
+| Typing genres by hand for every artist | Looked up when online lookups are on. Every artist can still be edited under *Your genres*, and version 1 labels and label files are kept |
 | Needing a Last.fm key | Optional |
 | Confirmation prompts for things that can be undone | Undo |
+
+## Brought back
+
+The owner found that 2.0 missed things 1.0.21 had. Comparing every control of both versions, instead of only the main features, showed these losses. All are back.
+
+| Lost in 2.0 | Now |
+| --- | --- |
+| Searching all music for a starting song | Works wherever a song can be typed. Uses Spotify when connected, otherwise ListenBrainz's free search |
+| Making a playlist with no history | The first screen starts from any song |
+| Recent picks, and suggestions with covers and a refresh | In the list under the starting-song field |
+| Typing an exact length | The number can be typed, 1 to 200 |
+| Finding a song inside a playlist | *Find in this playlist*, `Ctrl F` |
+| The genre screen, with export and import | *Your genres*. Opens version 1 files |
+| A file with a link per song | *Export song links* |
+| Covers from Spotify | Fill gaps in the free covers, when connected and lookups are on |
+| Theme switch, import, remove and song links in plain sight | Title bar, sidebar and song rows |
+| Notice of a new version | A button in the title bar. 2.0 found updates at startup but never said so |
+
+What someone types is only sent outside after a pause in typing, never when they chose to stay offline, and is not saved by the free search. The turntable and the colours taken from its cover stay out unless the owner wants them.
 
 ## Considered and rejected
 

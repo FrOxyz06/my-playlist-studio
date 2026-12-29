@@ -5,7 +5,7 @@ A new Playlist Studio, built around your own listening. Your history, genre labe
 **New**
 - A timeline of your listening. Drag across it to make a playlist from that time.
 - The playlist is there when you open the app and follows every change you make.
-- Start from songs, artists or genres, and mix several.
+- Start from songs, artists or genres, and mix several. Any song works, even one you have never played, and you can start with no history at all.
 - One slider from all your own songs to all new ones. It works without a Last.fm key or Spotify sign-in.
 - Lock, swap, move, remove and undo, all by keyboard too.
 - Your listening: artists over time, hours of the day, and a test of how well the app knows you.

@@ -198,3 +198,8 @@ test('“This time last year” appears only with plays from then', () => {
   assert.equal(has([['X', 'Now', 0], ['X', 'Long ago', 700], ...recent.map(([a, t]) => [a, t, 500])]), undefined);
   assert.match(has([['X', 'Now', 0], ...recent.map(([a, t]) => [a, t, 366])]).detail, /June 2025/);
 });
+test('with no history, one chosen song still makes a playlist', () => {
+  const e = createEngine(emptyLibrary(), {}), pool = Array.from({ length: 40 }, (_, i) => ({ key: 'a' + i + '|t', title: 'T', artist: 'A' + i, score: 1 - i / 50, because: ['Yellow'] }));
+  const { tracks, notes } = compose(e, { seeds: [{ type: 'song', title: 'Yellow', artist: 'Coldplay' }], newness: 1, length: 12 }, pool);
+  assert.equal(tracks.length, 12); assert.equal(tracks[0].title, 'Yellow'); assert.equal(notes.length, 0); assert.ok(tracks.slice(1).every((t) => t.isNew));
+});

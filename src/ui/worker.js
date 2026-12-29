@@ -1,14 +1,14 @@
 // The library lives here. The page sends questions and gets small answers, so importing years of history
 // or ranking thousands of songs never blocks a click.
 import { blend } from '../core/blend.js';
-import { alternatives, compose, preference } from '../core/compose.js';
+import { alternatives, compose, preference, resolveSong } from '../core/compose.js';
 import { anchors, mergeCandidates } from '../core/discover.js';
 import { createEngine } from '../core/engine.js';
 import { backtest } from '../core/evaluate.js';
 import { addPlays, emptyLibrary, fromLegacy, parseRows, refresh } from '../core/history.js';
 import { ideas, overview, searchLibrary, suspects, timeline } from '../core/insights.js';
 import { sampleLibrary } from '../core/sample.js';
-import { decodeTaste, encodeTaste } from '../core/share.js';
+import { decodeGenres, decodeTaste, encodeGenres, encodeTaste } from '../core/share.js';
 import { artistKey, fold, songKey, table } from '../core/text.js';
 import { readHistoryZip } from '../core/zip.js';
 import * as store from './store.js';
@@ -32,6 +32,8 @@ const allGenres = () => table(autoGenres, genres); // what the owner typed alway
 function learn() {
   engine = library.song.length ? { ...createEngine(library, { genres: allGenres(), feedback: taste, never: sets(taste.never), muted: sets(taste.muted) }) } : null;
 }
+/** Without a history there is still a playlist to make: all of it new, around the songs that were chosen. */
+const bare = () => createEngine(emptyLibrary(), { feedback: taste, never: sets(taste.never) });
 const saveTaste = () => (sample ? null : store.put('kv', 'taste', taste));
 const saveLibrary = () => (sample ? null : store.put('kv', 'library', library));
 
@@ -65,7 +67,7 @@ async function api(route, song, mine) {
 }
 
 /** Unheard songs for a recipe. Lists are fetched once per starting song and kept for the session. */
-async function discover(recipe, report) {
+async function discover(engine, recipe, report) {
   const starts = anchors(engine, recipe).filter((a) => a.title), id = starts.map((a) => a.key).join() + '|' + recipe.adventure;
   if (pools.has(id)) return pools.get(id);
   let done = 0, reached = false;
@@ -86,6 +88,43 @@ async function discover(recipe, report) {
   if (reached) { if (pools.size > 20) pools.delete(pools.keys().next().value); pools.set(id, result); }
   return result;
 }
+
+/** What other listeners play beside chosen songs that are not in this history: strengths by song and by artist. */
+async function nearby(strangers) {
+  const near = new Map(), mine = epoch;
+  if (!lookups || sample) return near;
+  await Promise.all(strangers.map(async (seed) => {
+    const answer = await api('similar', seed, mine).catch(() => null), songs = new Map(), artists = new Map();
+    for (const list of answer?.lists || []) list.forEach((t, rank) => {
+      const strength = 1 / (1 + rank / 10), raise = (map, key) => map.set(key, Math.max(map.get(key) || 0, strength));
+      raise(songs, songKey(t.artist, t.title)); raise(artists, artistKey(t.artist));
+    });
+    if (songs.size) near.set(seed.key ?? songKey(seed.artist, seed.title), { songs, artists });
+  }));
+  return near;
+}
+
+/** Somewhere to begin for someone with no history yet: the same well-known songs version 1 offered. */
+const WELL_KNOWN = [
+  ['Blinding Lights', 'The Weeknd', '0VjIjW4GlUZAMYd2vXMi3b'],
+  ['BIRDS OF A FEATHER', 'Billie Eilish', '6dOtVTDdiauQNBQEDOtlAB'],
+  ['Pink + White', 'Frank Ocean', '3xKsf9qdS1CyvXSMEid6g8'],
+  ['Good Days', 'SZA', '4PMqSO5qyjpvzhlLI5GnID'],
+  ['Get Lucky', 'Daft Punk', '5R3mdf4GdDgLNVqMEeNJzB'],
+  ['Dreams', 'Fleetwood Mac', '1lbXEepatjRVjoG8pZMtdp'],
+  ['Shape of You', 'Ed Sheeran', '7qiZfU4dY1lWllzX7mPBI3'],
+  ['Mr. Brightside', 'The Killers', '3n3Ppam7vgaVa1iaRUc9Lp'],
+  ['Time is Running Out', 'Muse', '2takcwOaAZWiXQijPHIx7B'],
+  ['One More Time', 'Daft Punk', '0DiWol3AO6WpXZgp0goxAV'],
+  ['Billie Jean', 'Michael Jackson', '5ChkMS8OtdzJeqyybCc9R5'],
+  ['Enemy', 'Imagine Dragons', '1r9xUipOqoNwggBpENDsvJ'],
+  ['Never Gonna Give You Up', 'Rick Astley', '4uLU6hMCjMI75M1A2tKUQC'],
+  ['Yellow', 'Coldplay', '3AJwUDP919kvQ9QcozQPxg'],
+  ['Despacito', 'Luis Fonsi', '6habFhsOp2NvshLv26DqMb'],
+  ['Mask Off', 'Future', '0VgkVdmE4gld66l8iyGjgx'],
+  ['Pumped Up Kicks', 'Foster The People', '7w87IxuO7BDcJ3YUqCyMTT'],
+  ["Ain't No Sunshine", 'Bill Withers', '1k1Bqnv2R0uJXQN4u6LKYt'],
+].map(([title, artist, id]) => ({ title, artist, key: songKey(artist, title), uri: 'spotify:track:' + id }));
 
 const actions = {
   lookups({ on }) { lookups = on; },
@@ -142,18 +181,24 @@ const actions = {
   },
 
   async compose({ recipe }, report) {
-    if (!engine) return { tracks: [], notes: [] };
-    if (recipe.friend) return { tracks: blend(engine, recipe.friend, recipe, sets(taste.never)), notes: [] };
+    if (!engine && !recipe.seeds.length) return { tracks: [], notes: [] };
+    const known = engine || bare();
+    if (recipe.friend) return { tracks: blend(known, recipe.friend, recipe, sets(taste.never)), notes: [] };
     let pool = [], reached = true;
-    if (recipe.newness > 0 && !sample && lookups) ({ pool, reached } = await discover(recipe, report));
-    const result = compose({ ...engine, clock: Date.now() }, recipe, pool);
+    if (recipe.newness > 0 && !sample && lookups) ({ pool, reached } = await discover(known, recipe, report));
+    const strangers = engine ? recipe.seeds.filter((s) => s.type === 'song' && resolveSong(engine, s) === undefined && !engine.profile.artistIndex.has(artistKey(s.artist))) : [];
+    const near = strangers.length ? await nearby(strangers) : null;
+    const result = compose({ ...known, near, clock: Date.now() }, recipe, pool);
+    // Say so when a chosen song has nothing to do with the rest, instead of letting it look like a match.
+    const lost = strangers.find((s) => !library.tracks.some((t) => { const n = near.get(s.key); return n && (n.songs.has(t.key) || n.artists.has(artistKey(t.artist))); }));
+    if (lost && !recipe.newness) result.notes.unshift({ kind: 'stranger', name: lost.title });
     if (recipe.newness > 0 && !reached) result.notes.unshift({ kind: 'offline' });
     if (recipe.newness > 0 && sample) result.notes.unshift({ kind: 'sample' });
     return result;
   },
   async alternatives({ recipe, tracks, index }, report) {
-    const pool = tracks[index]?.isNew && !sample && lookups ? (await discover(recipe, report)).pool : [];
-    return alternatives({ ...engine, clock: Date.now() }, recipe, tracks, index, pool);
+    const known = engine || bare(), pool = tracks[index]?.isNew && !sample && lookups ? (await discover(known, recipe, report)).pool : [];
+    return alternatives({ ...known, clock: Date.now() }, recipe, tracks, index, pool);
   },
   /** Showing the same songs over and over is how recommenders go stale. Remember what was offered. */
   async shown({ keys }) {
@@ -183,9 +228,11 @@ const actions = {
   overview: ({ period }) => (engine ? overview(engine, period) : null),
   suspects: () => (engine ? suspects(engine) : []),
   backtest: () => ({ favorites: backtest(library, { genres: engine.genres }), forgotten: backtest(library, { flavor: 'forgotten', genres: engine.genres }) }),
-  starters: () => { if (!engine) return []; const score = preference(engine.profile, 'favorites'), seen = new Set(), out = [];
-    for (const s of [...score.keys()].sort((a, b) => score[b] - score[a])) { const a = engine.profile.artistOf[s]; if (seen.has(a) || !score[s]) continue; seen.add(a); out.push({ ...library.tracks[s], plays: engine.profile.counted[s] }); if (out.length === 6) break; }
-    return out; },
+  /** Favorites to start from, one per artist. `skip` moves on to the next ones, and starts again after the last. */
+  starters: ({ skip = 0 } = {}) => { if (!engine) { const at = skip % WELL_KNOWN.length; return WELL_KNOWN.slice(at, at + 6); } const score = preference(engine.profile, 'favorites'), seen = new Set(), out = [];
+    for (const s of [...score.keys()].sort((a, b) => score[b] - score[a])) { const a = engine.profile.artistOf[s]; if (seen.has(a) || !score[s]) continue; seen.add(a); out.push({ ...library.tracks[s], plays: engine.profile.counted[s] }); if (out.length === 60) break; }
+    const at = out.length ? skip % out.length : 0;
+    return out.slice(at, at + 6); },
 
   /** Look up genres for the most-played artists that have none. Runs quietly in the background. */
   async findGenres({ amount = 60 }, report) {
@@ -204,7 +251,22 @@ const actions = {
     return summary();
   },
   async setGenres({ artist, list }) { const key = artistKey(artist); if (list.length) genres[key] = list; else delete genres[key]; if (!sample) await store.put('kv', 'genres', genres); engine.genres = allGenres(); return summary(); },
-  artistGenres: ({ artist }) => engine?.genres[artistKey(artist)] || [],
+  /** Every artist that counts, most played first, with the genres in use. */
+  artists() {
+    if (!engine) return [];
+    const { profile } = engine, plays = new Float64Array(profile.artists.length);
+    for (let s = 0; s < profile.count; s++) if (profile.loved[s]) plays[profile.artistOf[s]] += profile.counted[s];
+    return profile.artists.map((a, i) => ({ key: a.key, name: a.name, plays: plays[i], genres: engine.genres[a.key] || [] })).filter((a) => a.plays).sort((a, b) => b.plays - a.plays);
+  },
+  /** The same file format as version 1, so older label files open too. Holds only what the owner typed. */
+  exportGenres() { if (!Object.keys(genres).length) throw new Error('You have not typed any genres yet.'); return encodeGenres(genres); },
+  async importGenres({ text }) {
+    const found = decodeGenres(text);
+    for (const [name, list] of found) genres[artistKey(name)] = list;
+    if (!sample) await store.put('kv', 'genres', genres);
+    if (engine) engine.genres = allGenres();
+    return { ...summary(), read: found.length };
+  },
 
   tasteCard({ name }) {
     const score = preference(engine.profile, 'favorites');

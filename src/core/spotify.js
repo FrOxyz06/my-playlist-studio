@@ -9,11 +9,12 @@ const SCOPES = 'playlist-modify-private playlist-modify-public';
 const IMAGE_HOSTS = ['i.scdn.co', 'profile-images.scdn.co'];
 const CLIENT = /^[a-f0-9]{32}$/i, ID = /^[A-Za-z0-9]{1,64}$/;
 export const DEFAULT_CLIENT = '174eb68079f34f59b1b4ab135823aa20';
-export const SPOTIFY_ACTIONS = ['status', 'resume', 'begin', 'disconnect', 'loadProfile', 'accounts', 'switchTo', 'removeAccount', 'find', 'create', 'fill'];
+export const SPOTIFY_ACTIONS = ['status', 'resume', 'begin', 'disconnect', 'loadProfile', 'accounts', 'switchTo', 'removeAccount', 'search', 'cover', 'find', 'create', 'fill'];
 
 const base64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const nonce = () => base64(crypto.getRandomValues(new Uint8Array(32)));
 const usable = (s) => !!s && typeof s.access_token === 'string' && typeof s.refresh_token === 'string' && Number.isFinite(s.authorizedAt) && s.authorizedAt <= Date.now() && Date.now() - s.authorizedAt < MONTH;
+const trustedImage = (url) => { try { const u = new URL(url); return u.protocol === 'https:' && IMAGE_HOSTS.includes(u.hostname); } catch { return false; } };
 const text = (value, max = 500) => typeof value === 'string' && !!value.trim() && value.length <= max;
 
 /**
@@ -109,7 +110,7 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
   async function end() { tokens = null; profile = null; await store.clear(); }
   async function disconnect() { store.savePending(null); await end(); }
 
-  const tidy = (p) => ({ id: p.id, display_name: p.display_name || p.id, images: (p.images || []).filter((i) => { try { const u = new URL(i.url); return u.protocol === 'https:' && IMAGE_HOSTS.includes(u.hostname); } catch { return false; } }).slice(0, 3) });
+  const tidy = (p) => ({ id: p.id, display_name: p.display_name || p.id, images: (p.images || []).filter((i) => trustedImage(i.url)).slice(0, 3) });
   async function loadProfile() {
     if (!tokens) return (profile = null);
     const found = await api('/me');
@@ -146,19 +147,33 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
    * Find a track link. A link that came with the listening history is used as it is. A link from a file someone
    * else made is `unchecked`: it only counts if Spotify says it is the song that was shown.
    */
-  async function find(song) {
+  async function find(song) { return isTrackUri(song?.uri) && !song.unchecked ? song.uri : (await locate(song))?.uri || null; }
+  /** The same careful search, for the whole track instead of only its link. */
+  async function locate(song) {
     if (!text(song?.title) || !text(song.artist)) throw new Error('Invalid song.');
     if (isTrackUri(song.uri)) {
-      if (!song.unchecked) return song.uri;
       const track = await api('/tracks/' + song.uri.split(':')[2]).catch((error) => { if ([400, 403, 404].includes(error.status)) return null; throw error; });
-      if (track && matchSpotify(song, [track])) return song.uri;
+      if (track && (!song.unchecked || matchSpotify(song, [track]))) return { ...track, uri: song.uri };
     }
     const { base } = splitTitle(song.title);
     for (const q of ['track:' + base + ' artist:' + song.artist, song.artist + ' ' + song.title]) {
       const data = await api('/search?' + new URLSearchParams({ q, type: 'track', limit: '10' })), found = matchSpotify(song, data?.tracks?.items);
-      if (found) return found.uri;
+      if (found) return found;
     }
     return null;
+  }
+  /** The smallest cover that still looks sharp at list size. Only Spotify's own image addresses are passed on. */
+  function coverOf(track) {
+    const images = (track?.album?.images || []).filter((i) => trustedImage(i?.url)).sort((a, b) => (a.width || 0) - (b.width || 0));
+    return (images.find((i) => i.width >= 100) || images.at(-1))?.url || null;
+  }
+  const cover = async (song) => coverOf(await locate(song));
+  /** Songs from all of Spotify, for starting from or adding something the listening history does not have. */
+  async function search({ query } = {}) {
+    if (!text(query, 150)) return [];
+    const data = await api('/search?' + new URLSearchParams({ q: query.trim(), type: 'track', limit: '8' }));
+    return (data?.tracks?.items || []).filter((t) => isTrackUri(t?.uri) && text(t.name) && text(t.artists?.[0]?.name))
+      .map((t) => ({ title: t.name, artist: t.artists[0].name, album: text(t.album?.name) ? t.album.name : undefined, uri: t.uri, durationMs: t.duration_ms > 0 ? t.duration_ms : undefined, cover: coverOf(t) }));
   }
   async function create({ name, isPublic = false } = {}) {
     if (!text(name, 200)) throw new Error('Give the playlist a name.');
@@ -171,5 +186,5 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
     if (!ID.test(id || '') || !Array.isArray(uris) || !uris.length || uris.length > 100 || !uris.every(isTrackUri)) throw new Error('Invalid playlist.');
     await api('/playlists/' + id + '/items', { method: first ? 'PUT' : 'POST', body: JSON.stringify({ uris }) });
   }
-  return { status, resume, begin, expects, finish, disconnect, loadProfile, accounts, switchTo, removeAccount, find, create, fill };
+  return { status, resume, begin, expects, finish, disconnect, loadProfile, accounts, switchTo, removeAccount, search, cover, find, create, fill };
 }

@@ -27,6 +27,7 @@ const PATHS = {
   swap: 'M4 8h14l-3.5-3.5M20 16H6l3.5 3.5', again: 'M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6', send: 'M12 15V4M8 8l4-4 4 4M5 13v6h14v-6',
   upload: 'M12 15V4M8 8l4-4 4 4M5 13v6h14v-6', down: 'M7 10l5 5 5-5', song: 'M9 18V5l10-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   artist: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5', tag: 'M4 4h7l9 9-7 7-9-9zM8 8h.01', open: 'M14 5h5v5M19 5l-8 8M10 5H5v14h14v-5',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400', moon: 'M20 13.500A8.500 8.500 0 0 1 10.500 4a8.500 8.500 0 1 0 9.500 9.500Z',
   file: 'M7 3h7l4 4v14H7zM14 3v4h4', keep: 'M7 4h10v16l-5-4-5 4z', alert: 'M12 8v5M12 16.5h.01M12 3 2.5 20h19z', friend: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM3 19c.6-3 3-4.5 6-4.5s5.4 1.5 6 4.5M16 4.5a3.5 3.5 0 0 1 0 6.500M18 14.8c1.7.7 2.7 2.2 3 4.2',
 };
 export function icon(name, size = 18) {
@@ -44,8 +45,8 @@ export const iconButton = (label, glyph, onClick, rest = {}) => h('button', { ty
 /** Exclusive choice. Real radio inputs, so arrow keys and screen readers work without extra code. */
 export function segmented(name, label, options, value, onChange) {
   const id = name + '-' + Math.random().toString(36).slice(2, 7);
-  return h('fieldset', { class: 'segmented' }, h('legend', { class: 'hidden' }, label), options.map(([key, text]) =>
-    h('label', {}, h('input', { type: 'radio', name: id, value: key, checked: key === value, onChange: () => onChange(key) }), h('span', {}, text))));
+  return h('fieldset', { class: 'segmented' }, h('legend', { class: 'hidden' }, label), options.map(([key, text, hint]) =>
+    h('label', { title: hint }, h('input', { type: 'radio', name: id, value: key, checked: key === value, onChange: () => onChange(key) }), h('span', {}, text))));
 }
 export const field = (label, control, hint) => { control.id ||= 'f-' + Math.random().toString(36).slice(2, 8); return h('div', { class: 'field' }, h('label', { htmlFor: control.id }, label), control, hint && h('p', { class: 'hint' }, hint)); };
 export const select = (options, value, onChange) => { const s = h('select', { onChange: () => onChange(s.value) }, options.map(([key, text]) => h('option', { value: key, selected: String(key) === String(value) }, text))); return s; };

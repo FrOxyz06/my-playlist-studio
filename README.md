@@ -30,10 +30,11 @@ You can import again whenever you like. Plays you already have are ignored, and 
 ## What it does
 
 - **Favorites, Lately, Forgotten, Surprise me.** Four ways into your history. *Forgotten* finds songs you used to play a lot and then stopped.
-- **Start from anything.** A song, an artist, a genre, or several at once.
+- **Start from anything.** A song, an artist, a genre, or several at once. The song can be one you have never played, and no history is needed for that.
 - **A slider from all yours to all new.** New songs come with the reason they were picked. This needs online lookups, which are off until you allow them.
 - **A timeline you can select.** Drag across the bands at the top to make a playlist from one summer.
 - **Editing that keeps up.** Lock songs, swap one for another, move, remove and undo. Locked songs stay when you shuffle.
+- **Your genres.** Make a playlist from a genre, correct any artist, and export or import your labels.
 - **Your listening.** Artists over time, hours of the day, music that looks like it was not you (sleep sounds, someone else's playlist), and a test of how well the app predicts what you go back to.
 - **Taste cards.** Trade a small file with a friend and blend your tastes. It lists favorite songs with a strength from 1 to 10, and no dates or play counts.
 
@@ -42,7 +43,8 @@ You can import again whenever you like. Plays you already have are ignored, and 
 | Keys | Action |
 | --- | --- |
 | `Ctrl K` | Search songs, artists and commands |
-| `Ctrl 1`, `Ctrl 2`, `Ctrl ,` | Make a playlist, Your listening, Settings |
+| `Ctrl 1`, `Ctrl 2`, `Ctrl 3`, `Ctrl ,` | Make a playlist, Your listening, Your genres, Settings |
+| `Ctrl F` | Find in this playlist |
 | `Ctrl Z` | Undo |
 | Up, Down | Move between songs |
 | `L`, `Delete`, `Alt Up`, `Alt Down` | Lock, remove or move the selected song |
@@ -60,8 +62,8 @@ YouTube needs your own free Google project. The app walks you through it once. G
 ## Privacy
 
 - Your history never leaves your computer. There is no server, account or analytics.
-- Online lookups are off until you say yes. When on, the app sends the titles and artists it needs to [ListenBrainz](https://listenbrainz.org) and the [Cover Art Archive](https://coverartarchive.org), and to Last.fm if you add a key. It never sends dates, play counts or who you are.
-- Spotify and YouTube see only the songs you send them.
+- Online lookups are off until you say yes. When on, the app sends the titles and artists it needs, and what you type to find a song, to [ListenBrainz](https://listenbrainz.org) and the [Cover Art Archive](https://coverartarchive.org), and to Last.fm if you add a key. It never sends dates, play counts or who you are.
+- YouTube sees only the songs you send it. Spotify also gets what you type when you search for a song while connected, and song names for missing covers if lookups are on.
 - Sign-ins are encrypted with Windows, kept away from the page that draws the app, and expire after 30 days. **Settings, Delete everything** removes the history, playlists and saved lookups.
 
 [How the app is protected, and how to report a problem](SECURITY.md).

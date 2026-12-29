@@ -57,7 +57,7 @@ export function createSpotify({ desktop = globalThis.desktop, wait } = {}) {
     return { url: 'https://open.spotify.com/playlist/' + encodeURIComponent(job.id), count: uris.length, already };
   }
   return {
-    start, onReturn, match, save, defaultClient: DEFAULT_CLIENT,
+    start, onReturn, match, save, search: (query) => call('search', { query }), cover: ({ title, artist, uri, unchecked }) => call('cover', { title, artist, uri, unchecked }), defaultClient: DEFAULT_CLIENT,
     connect: (options = {}) => call('begin', { clientId: localStorage.getItem(KEY + '-client') || undefined, ...options }),
     disconnect: () => call('disconnect'), loadProfile: () => call('loadProfile'), accounts: () => call('accounts'), switchTo: (id) => call('switchTo', id), removeAccount: (id) => call('removeAccount', id),
     client: () => localStorage.getItem(KEY + '-client') || DEFAULT_CLIENT,

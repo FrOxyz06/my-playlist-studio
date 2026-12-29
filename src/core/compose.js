@@ -104,6 +104,9 @@ function seedRelevance(engine, seeds) {
           for (let s = 0; s < profile.count; s++) if (profile.artistOf[s] === a && profile.loved[s]) anchors.push(s);
         anchors.sort((x, y) => profile.loved[y] - profile.loved[x]).splice(12);
       }
+      // A song nobody here has played gets its place from what other listeners play beside it.
+      const near = seed.type === 'song' && !anchors.length && engine.near?.get(seed.key ?? songKey(seed.artist, seed.title));
+      if (near) for (let s = 0; s < profile.count; s++) part[s] = Math.max(near.songs.get(engine.library.tracks[s].key) || 0, 0.5 * (near.artists.get(profile.artists[profile.artistOf[s]].key) || 0));
       for (const anchor of anchors) {
         for (const [s, value] of related(neighbors, anchor)) part[s] = Math.max(part[s], Math.sqrt(value));
         if (seed.type === 'artist') part[anchor] = 1.4;

@@ -70,6 +70,11 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
 
       if (route.startsWith('/api/')) {
         if (!allowed) return send(403, 'Lookups are off.');
+        if (route === '/api/search') {
+          const query = url.searchParams.get('q')?.trim();
+          if (!query || query.length > 150) return reply(400, { error: 'Invalid search.' });
+          try { return reply(200, { songs: await sources.search(query) }); } catch { return reply(502, { error: 'The music service could not be reached.' }); }
+        }
         const artist = url.searchParams.get('artist')?.trim(), title = url.searchParams.get('title')?.trim();
         if (!artist || !title || artist.length > 300 || title.length > 300) return reply(400, { error: 'Invalid song.' });
         try {

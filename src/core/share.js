@@ -52,6 +52,18 @@ export function decodeTaste(text) {
   return { name: clean(file.name, 'name', 60), songs: list(file.songs).map((s) => ({ ...received(cleanTrack(s)), strength: Math.min(10, Math.max(1, Number(s.strength) || 1)) })) };
 }
 
+export const encodeGenres = (labels) => JSON.stringify({ version: 1, labels }, null, 2);
+/** Genre labels as [artist, genres] pairs. */
+export function decodeGenres(text) {
+  const file = read(text), names = (list) => Array.isArray(list) && list.length <= 30 && list.every((g) => typeof g === 'string' && g.length <= 100);
+  if (file?.version !== 1 || !file.labels || typeof file.labels !== 'object' || Array.isArray(file.labels)) throw new Error('Choose a genre file exported by Playlist Studio.');
+  const pairs = Object.entries(file.labels);
+  if (!pairs.every(([artist, list]) => artist.trim() && artist.length <= 300 && names(list))) throw new Error('This file has invalid genres.');
+  return pairs.map(([artist, list]) => [artist, [...new Set(list.map((g) => g.trim().toLowerCase()).filter(Boolean))]]).filter(([, list]) => list.length);
+}
+/** Names and links, ready to paste into a message. */
+export const toLinks = (tracks) => tracks.map((t) => t.title + ' by ' + t.artist + '\n' + spotifyUrl(t)).join('\n\n');
+
 export function toCsv(tracks) {
   // A leading = + - or @ would run as a formula in a spreadsheet, so those cells are escaped.
   const cell = (v) => '"' + String(/^[=+@\-\t\r]/.test(String(v ?? '')) ? "'" + v : v ?? '').replaceAll('"', '""') + '"';

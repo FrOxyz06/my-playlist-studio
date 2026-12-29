@@ -159,3 +159,13 @@ test('in the browser version the tab signs in by itself and remembers what was b
   const back = createSpotify({ desktop: null }); assert.equal(await back.start(), true);
   assert.equal(back.connected(), true); assert.equal(back.returnTo(), 'p1'); assert.ok(!localStorage.dump().includes('access'));
 });
+test('searching returns only real tracks and Spotify’s own cover addresses, never tokens', async () => {
+  const s = await make(makeStore(saved())), track = (more) => ({ name: 'Song', uri: uri(1), artists: [{ name: 'Act' }], duration_ms: 1000, album: { name: 'LP', images: [{ url: 'https://i.scdn.co/image/big', width: 640 }, { url: 'https://i.scdn.co/image/mid', width: 300 }, { url: 'https://i.scdn.co/image/tiny', width: 64 }] }, ...more });
+  route = () => ok({ tracks: { items: [track(), track({ uri: 'spotify:episode:1' }), track({ uri: uri(2), album: { images: [{ url: 'https://evil.example/x', width: 300 }, { url: 'http://i.scdn.co/y', width: 300 }] } }), null, track({ name: '' })] } });
+  const found = await s.search({ query: ' song ' });
+  assert.deepEqual(found.map((t) => [t.uri, t.cover]), [[uri(1), 'https://i.scdn.co/image/mid'], [uri(2), null]]);
+  assert.equal(new URL(requests[0].url).searchParams.get('q'), 'song'); assert.doesNotMatch(JSON.stringify(found), /access|refresh/);
+  const asked = requests.length; assert.deepEqual(await s.search({ query: 'x'.repeat(151) }), []); assert.deepEqual(await s.search(), []); assert.equal(requests.length, asked);
+  route = () => ok(track()); assert.equal(await s.cover({ title: 'Song', artist: 'Act', uri: uri(1) }), 'https://i.scdn.co/image/mid');
+  route = () => ok(track({ name: 'Other' })); assert.equal(await s.find({ title: 'Song', artist: 'Act', uri: uri(1), unchecked: true }), null, 'a link to a different song is still refused');
+});

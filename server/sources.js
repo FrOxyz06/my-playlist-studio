@@ -97,7 +97,15 @@ export function createSources({ cacheDir, loadLastfmKey = async () => null, fetc
     return (data?.similartracks?.track || []).map((t) => ({ title: t.name, artist: t.artist?.name, durationMs: t.duration ? t.duration * 1000 : undefined })).filter(named);
   });
 
+  const plain = (value) => value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   return {
+    /** Songs by name, from all music. What was typed is never written to disk. */
+    search: begin(async (query) => {
+      const wanted = new Set(plain(query)), rows = (await json(LABS + 'recording-search/json?' + new URLSearchParams({ query }))) || [];
+      // Covers and medleys carry extra words, so the plainest answer goes first.
+      const extra = (t) => plain(t.title + ' ' + t.artist).filter((w) => !wanted.has(w)).length;
+      return rows.map((r) => ({ title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined })).filter(named).sort((a, b) => extra(a) - extra(b));
+    }),
     /** One list per source, best first. `reached` is false when no source could be contacted at all. */
     similar: begin(async (artist, title) => {
       const results = await Promise.allSettled([listenBrainz(artist, title), lastfm(artist, title)]);
