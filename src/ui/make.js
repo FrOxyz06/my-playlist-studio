@@ -3,7 +3,8 @@ import { encodePlaylist, spotifyUrl, toCsv, toLinks } from '../core/share.js';
 import { artistKey, fold, songKey } from '../core/text.js';
 import { button, clock, download, duration, h, icon, iconButton, keepFocus, menu, plural, popover, segmented, select, field, toast } from './kit.js';
 import { addPlaylist, ask, catalog, colorOf, keep, nameFor, newRecipe, online, recentStarts, removePlaylist, saveSoon, state } from './state.js';
-import { strata, stripes } from './strata.js';
+import { strata } from './strata.js';
+import { sleeve } from './sleeve.js';
 import { askOnline, openShared, openSearch } from './app.js';
 import { sendToSpotify, sendToYouTube } from './send.js';
 
@@ -19,7 +20,7 @@ const isDraft = () => current()?.id === 'draft';
 export function renderMake(main, playlist = null, { animate = false } = {}) {
   history.length = 0;
   const own = playlist || (state.draft ??= { id: 'draft', name: '', recipe: newRecipe(), tracks: [], sent: {} });
-  page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), name: nameField(own), find: findField(), notes: h('div', {}), root: null, run: 0 };
+  page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), sleeve: sleeve(colorOf, coverOf), name: nameField(own), find: findField(), notes: h('div', {}), root: null, run: 0 };
   page.root = h('div', { class: 'page' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), playlist ? null : [state.summary.ready && timeline(animate), recipeBar()].filter(Boolean), page.head, page.notes, page.list);
   wireList(page.list);
   main.replaceChildren(page.root);
@@ -97,7 +98,7 @@ async function compose() {
     if (!playlist.named) playlist.name = nameFor(recipe);
     if (recipe.newness > 0 && !online.on() && !state.summary.sample) notes.unshift({ kind: 'online' });
     here.result = notes;
-    drawPlaylist(); save();
+    drawPlaylist(); if (tracks.length) here.sleeve.reveal(); save();
   } catch (error) { if (run === here.run) here.notes.replaceChildren(note('alert', error.message, button('Try again', recompose))); } finally { if (run === here.run) settled(here); }
 }
 function again() {
@@ -250,8 +251,8 @@ function drawPlaylist() {
   const playlist = current(), { tracks } = playlist, focus = page.list.contains(document.activeElement) ? document.activeElement.closest('.track')?.dataset.key : null;
   const total = tracks.reduce((sum, t) => sum + (t.durationMs || 210000), 0), artists = new Set(tracks.map((t) => artistKey(t.artist))).size, fresh = tracks.filter((t) => t.isNew).length;
   if (document.activeElement !== page.name) page.name.value = playlist.name;
-  if (!page.head.firstChild) page.head.append(stripes([], colorOf), h('div', {}, page.name, h('p', { class: 'meta figures' }), h('div', { class: 'actions' })), page.find);
-  page.head.firstChild.replaceWith(stripes(tracks, colorOf));
+  if (!page.head.firstChild) page.head.append(page.sleeve.root, h('div', {}, page.name, h('p', { class: 'meta figures' }), h('div', { class: 'actions' })), page.find);
+  page.sleeve.show(tracks, online.on(), online.on() || state.summary.sample || !tracks.length ? null : button('Show covers', () => askOnline(drawPlaylist)));
   page.head.querySelector('.meta').textContent = tracks.length ? [plural(tracks.length, 'song'), duration(total), plural(artists, 'artist'), fresh && fresh + ' new to you'].filter(Boolean).join(', ') : 'No songs yet';
   const actions = () => page.head.querySelector('.actions');
   keepFocus(actions, () => actions().replaceWith(h('div', { class: 'actions' },
@@ -267,17 +268,23 @@ function drawPlaylist() {
 }
 export const onNavigate = (go) => { if (page) page.go = go; };
 
+/** A loaded picture for a song, or null. The free archive first, then Spotify for what it lacks; nothing is asked once it is no longer `wanted`. */
+async function coverOf(track, wanted = () => true) {
+  const get = (src) => new Promise((done) => { const image = new Image(); image.decoding = 'async'; image.alt = ''; image.onload = () => done(image); image.onerror = () => done(null); image.src = src; });
+  if (!catalog.hasCover(track)) {
+    if (!online.on()) return null;
+    const free = await get('/api/artwork?' + new URLSearchParams({ artist: track.artist, title: track.title }));
+    if (free || !wanted()) return free;
+  }
+  const url = await catalog.cover(track);
+  return url && wanted() ? get(url) : null;
+}
 /** `ready` shows only a cover that is already here, for lists that change with every letter typed. */
 function art(track, { ready = false } = {}) {
   const box = h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(track) } }, [...track.artist.replace(/^the /i, '')][0]?.toUpperCase());
   if (catalog.hasCover(track) || (online.on() && !ready)) {
-    const image = new Image(40, 40), free = '/api/artwork?' + new URLSearchParams({ artist: track.artist, title: track.title });
-    const fromSpotify = async () => { const url = await catalog.cover(track); if (url && box.isConnected) image.src = url; };
-    image.decoding = 'async'; image.alt = ''; // the observer below decides when to load, so no lazy flag: it would never fire off-page
-    image.onload = () => box.append(image);
-    image.addEventListener('error', () => { if (image.src.includes('/api/')) fromSpotify(); });
     observer.observe(box);
-    box.load = () => { if (catalog.hasCover(track)) fromSpotify(); else image.src = free; };
+    box.load = async () => { const image = await coverOf(track, () => box.isConnected); if (image) box.append(image); };
   }
   return box;
 }

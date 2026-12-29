@@ -66,7 +66,7 @@ The full review before release followed [Electron's checklist](https://www.elect
 
 | Removed | Instead |
 | --- | --- |
-| Turntable, vinyl animation, status eyebrows | The timeline, which shows real data and can be used |
+| The turntable as the main thing on the page, status eyebrows | The timeline, which shows real data and can be used. The idea of a record on show came back as the playlist's cover, see *Brought back* |
 | Separate Familiar, Discover and Blend modes | One slider from all yours to all new |
 | Typing genres by hand for every artist | Looked up when online lookups are on. Every artist can still be edited under *Your genres*, and version 1 labels and label files are kept |
 | Needing a Last.fm key | Optional |
@@ -82,6 +82,7 @@ The owner found that 2.0 missed things 1.0.21 had. Comparing every control of bo
 | Staying close to the starting song | A quarter of the playlist is by the same artist when the history allows, and overall favorites count for less. A limit per artist set in *Options* still wins |
 | Making a playlist with no history | The first screen starts from any song |
 | Recent picks, and suggestions with covers and a refresh | In the list under the starting-song field |
+| A cover on show | The cover of the first song that has one is the picture of the playlist, with a disc made from the same cover looking out behind it. The owner wanted the cover to lead and the turntable as inspiration only. Without covers, the playlist's stripes stand in |
 | Typing an exact length | The number can be typed, 1 to 200 |
 | Finding a song inside a playlist | *Find in this playlist*, `Ctrl F` |
 | The genre screen, with export and import | *Your genres*. Opens version 1 files |
@@ -90,7 +91,7 @@ The owner found that 2.0 missed things 1.0.21 had. Comparing every control of bo
 | Theme switch, import, remove and song links in plain sight | Title bar, sidebar and song rows |
 | Notice of a new version | A button in the title bar. 2.0 found updates at startup but never said so |
 
-What someone types is only sent outside after a pause in typing, never when they chose to stay offline, and is not saved by the free search. The turntable and the colours taken from its cover stay out unless the owner wants them.
+What someone types is only sent outside after a pause in typing, never when they chose to stay offline, and is not saved by the free search. The page colours taken from a cover stay out: in 1.0.21 they only worked in the light theme, and they made some of its text hard to read.
 
 ## Considered and rejected
 

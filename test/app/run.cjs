@@ -10,10 +10,12 @@ require('electron').shell.openExternal = async (url) => { external.push(url); };
 app.on('browser-window-created', (_e, w) => w.webContents.on('console-message', (e) => { if (e.level === 'error') problems.push(e.message); }));
 
 // Stand-ins for every outside service, so this test never touches the network.
+let coverless = null; // a song the free archive has no cover for
 const lookups = [], spotify = { playlists: [], items: {} }, id = (text) => [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0') + '-0000-0000-0000-000000000000';
 globalThis.fetch = async (url) => {
   const u = new URL(url); lookups.push(u.href); await sleep(120);
-  if (u.pathname.includes('acr-lookup')) return Response.json([{ recording_mbid: id(u.search), artist_mbids: [id('a')] }]);
+  if (u.pathname.includes('acr-lookup')) return Response.json([{ recording_mbid: id(u.search), artist_mbids: [id('a')], release_mbid: u.searchParams.get('recording_name') === coverless ? null : id('cover') }]);
+  if (u.hostname === 'coverartarchive.org') return new Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), { headers: { 'Content-Type': 'image/png' } });
   if (u.pathname.includes('recording-search')) return Response.json([{ recording_name: 'Outside (Someone cover)', artist_credit_name: 'Someone' }, { recording_name: 'Outside', artist_credit_name: 'Elsewhere' }]);
   if (u.pathname.includes('similar-recordings')) return Response.json(Array.from({ length: 30 }, (_, i) => ({ recording_name: 'Fresh ' + i, artist_credit_name: 'Newcomer ' + i, score: 100 - i, recording_mbid: id('r' + i) })));
   return Response.json([]);
@@ -202,6 +204,13 @@ app.whenReady().then(async () => {
     const length = await run(() => +document.querySelector('.length input').value); await key('Space'); await sleep(250); await key('Space'); await sleep(250);
     assert.equal(await run(() => +document.querySelector('.length input').value), length + 10); assert.equal(await run(() => document.activeElement.getAttribute('aria-label')), 'Five more songs');
     await run(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Shuffle again').focus()); await key('Space'); await sleep(300); assert.equal(await run(() => document.activeElement.textContent), 'Shuffle again');
+  });
+  await check('the playlist shows a real cover once allowed, from the first song that has one', async () => {
+    const [first, second] = await titles(), pictures = () => run(() => document.querySelectorAll('.sleeve img').length); coverless = first; assert.equal(await pictures(), 0);
+    const count = lookups.length; await click('Show covers'); await until(() => document.querySelector('dialog.sheet'), 'question'); assert.equal(lookups.length, count, 'nothing is sent before a yes'); await click('Turn on lookups');
+    await until(() => document.querySelectorAll('.sleeve img').length === 2, 'cover and disc'); assert.ok((await run(() => document.querySelector('.sleeve').title)).startsWith(second + ' by '));
+    assert.ok(!(await run(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Show covers'))), 'the offer is gone');
+    await run(async () => (await import('/src/ui/state.js')).online.set(false)); await click('Shuffle again'); await until(() => document.querySelector('.sleeve-disc').getAnimations().length, 'the disc comes out'); await until(() => !document.querySelector('.sleeve img'), 'no covers when offline');
   });
   await check('edits and navigation during a search for new music are kept', async () => {
     await run(async () => (await import('/src/ui/state.js')).online.set(true)); await sleep(100);

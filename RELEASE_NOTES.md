@@ -28,5 +28,6 @@ A new Playlist Studio, built around your own listening. Your history, genre labe
 - The app refuses to start if its files were changed.
 
 **Changed**
-- The turntable is gone. Familiar, Discover and Blend became one slider.
+- The turntable made room for the music: each playlist shows a large cover from its songs, with a disc in the same colors behind it. Covers need online lookups.
+- Familiar, Discover and Blend became one slider.
 - The installer no longer asks for a folder. It installs for your Windows account only.
