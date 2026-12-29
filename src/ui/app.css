@@ -175,12 +175,13 @@ p.result { display: block; cursor: default; }
 .result .art { width: 32px; height: 32px; font-size: 14px; }
 .result b, .result small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result small, .result em { color: var(--ink-3); font-style: normal; font-size: 13px; }
-.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; }
-.newness { display: grid; grid-template-columns: auto minmax(90px, 150px) auto; align-items: center; gap: 10px; color: var(--ink-2); }
-.newness output { min-width: 78px; color: var(--ink); font-stretch: 92%; font-variant-numeric: tabular-nums; }
-.length { display: inline-flex; align-items: center; gap: 2px; }
-.length label { display: flex; align-items: center; gap: 6px; padding: 0 4px; font-weight: 540; }
-.length input { appearance: textfield; width: 44px; height: 30px; padding: 0 4px; text-align: center; font-variant-numeric: tabular-nums; }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 28px; }
+.control-label { display: flex; gap: 8px; margin: 0 0 6px; font-size: 13px; color: var(--ink-3); }
+.control-label b { font-weight: 560; color: var(--ink-2); }
+.newness { display: flex; align-items: center; width: 170px; height: 36px; }
+.length { display: flex; align-items: center; gap: 8px; }
+.length > label { display: flex; align-items: center; gap: 6px; font-weight: 540; }
+.length input[type=number] { appearance: textfield; width: 44px; height: 30px; padding: 0 4px; text-align: center; font-variant-numeric: tabular-nums; }
 .length input::-webkit-inner-spin-button { appearance: none; }
 .controls .push { margin-left: auto; }
 .ideas { display: flex; flex-wrap: wrap; gap: 4px 20px; color: var(--ink-3); }
@@ -209,6 +210,8 @@ p.result { display: block; cursor: default; }
 .note .icon { color: var(--ink-3); }
 .note .button { margin-left: auto; min-height: 28px; }
 .tracks { list-style: none; padding: 0; }
+.list-end { display: flex; flex-wrap: wrap; gap: 8px; padding: 18px 0 8px; }
+.list-end:empty { display: none; }
 .tracks::after { content: attr(data-empty); display: block; padding: 4px 0; color: var(--ink-3); }
 .playlist-head .find-song { width: 190px; }
 .track { position: relative; display: grid; grid-template-columns: 26px 40px minmax(0, 1.15fr) minmax(0, 1fr) 44px 142px; align-items: center; gap: 14px; min-height: 54px; padding: 0 6px; margin: 0 -6px; border-radius: var(--radius-s); }
@@ -367,6 +370,7 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
   .controls .push { margin-left: 0; }
   .playlist-head { --cover: 140px; grid-template-columns: auto minmax(0, 1fr); }
   .playlist-head .find-song { grid-column: 1 / -1; width: 100%; }
+  .actions .button .icon { display: none; }
 }
 @container main (max-width: 560px) {
   .track { grid-template-columns: 40px minmax(0, 1fr) 138px; }

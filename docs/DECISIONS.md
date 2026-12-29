@@ -15,7 +15,7 @@ Read directly in the linked pages. These are individual complaints, not measured
 | Recommendations repeat the same songs | [Spotify community](https://community.spotify.com/t5/Accounts/Discover-Weekly-keeps-recycling-the-same-songs/m-p/4289286/highlight/true) | Songs shown often without being kept step back |
 | Too much of one artist | [Spotify community](https://community.spotify.com/t5/Live-Ideas/Improve-discover-weekly-Less-repeat-artists/idi-p/7516193) | Artist limit, and never twice in a row when avoidable |
 | Sleep or children's music spoils the taste profile | [Spotify community](https://community.spotify.com/t5/Implemented-Ideas/Discover-Exclude-selected-Playlists-from-Taste-Profile-and/idc-p/5466608/highlight/true) | The app points out suspicious listening and you decide |
-| Shuffle does not feel like shuffle | [Spotify community](https://community.spotify.com/t5/Implemented-Ideas/All-Platforms-Option-to-have-a-true-shuffle/idi-p/4880594/highlight/true/page/198) | Shuffle again, with locks |
+| Shuffle does not feel like shuffle | [Spotify community](https://community.spotify.com/t5/Implemented-Ideas/All-Platforms-Option-to-have-a-true-shuffle/idi-p/4880594/highlight/true/page/198) | Different songs, with locks |
 | Converters pick the wrong version silently | [Playlistgo comparison](https://www.playlistgo.io/compare/tunemymusic-vs-soundiiz/) (a competitor's page) | Uncertain matches are shown before anything is saved |
 | Playlist converters put limits behind payment | [Trustpilot](https://www.trustpilot.com/review/www.tunemymusic.com) | Free |
 
@@ -92,6 +92,17 @@ The owner found that 2.0 missed things 1.0.21 had. Comparing every control of bo
 | Notice of a new version | A button in the title bar. 2.0 found updates at startup but never said so |
 
 What someone types is only sent outside after a pause in typing, never when they chose to stay offline, and is not saved by the free search. The page colours taken from a cover stay out: in 1.0.21 they only worked in the light theme, and they made some of its text hard to read.
+
+### Said out loud
+
+A second walk through both apps side by side, with the owner's own history, showed that 1.0.20 explains itself better. 2.0 now does too:
+
+- Every control has its name above it, and beside the name what is chosen: *Your songs: The ones you return to*, *New music: None*. The slider had no visible name.
+- Lengths of 10, 25 and 50 are one click. Any other number is typed. They replace the plus and minus buttons, which took five clicks from 25 to 50.
+- *Different songs* replaces *Shuffle again*, which sounded as if it only changed the order.
+- After the last song come *Add a song*, *Send to Spotify* and *Share or export*. 1.0.20 ended with these; in 2.0 they were at the top or behind the three dots.
+- *Your genres* offers *Look up genres* on the page. It used to point to Settings.
+- Genre lookups wait while a search for new music runs, because both use the same slow, free services.
 
 ## Considered and rejected
 

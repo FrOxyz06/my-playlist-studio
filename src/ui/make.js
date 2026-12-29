@@ -7,8 +7,9 @@ import { sleeve } from './sleeve.js';
 import { askOnline, openShared, openSearch } from './app.js';
 import { sendToSpotify, sendToYouTube } from './send.js';
 
-const FLAVORS = [['favorites', 'Favorites', 'The songs you return to'], ['lately', 'Lately', 'What you have played most in your latest weeks'], ['forgotten', 'Forgotten', 'Songs you loved and have not played for two months'], ['surprise', 'Surprise me', 'Anything you know, in an unexpected mix']];
-const NEW = ['No new songs', 'A few new', 'Half new', 'Mostly new', 'All new'];
+const FLAVORS = [['favorites', 'Favorites', 'The ones you return to'], ['lately', 'Lately', 'Most played in your latest weeks'], ['forgotten', 'Forgotten', 'Loved, but not played for two months'], ['surprise', 'Surprise me', 'Anything you know, mixed up']];
+const NEW = ['None', 'A few songs', 'Half', 'Most', 'All'];
+const LENGTHS = [10, 25, 50];
 
 let page = null; // what is on screen now
 const history = [];
@@ -19,8 +20,8 @@ const isDraft = () => current()?.id === 'draft';
 export function renderMake(main, playlist = null) {
   history.length = 0;
   const own = playlist || (state.draft ??= { id: 'draft', name: '', recipe: newRecipe(), tracks: [], sent: {} });
-  page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), sleeve: sleeve(colorOf, coverOf), name: nameField(own), find: findField(), notes: h('div', {}), root: null, run: 0 };
-  page.root = h('div', { class: 'page' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), playlist ? null : recipeBar(), page.head, page.notes, page.list);
+  page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), sleeve: sleeve(colorOf, coverOf), name: nameField(own), find: findField(), notes: h('div', {}), foot: h('div', { class: 'list-end' }), root: null, run: 0 };
+  page.root = h('div', { class: 'page' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), playlist ? null : recipeBar(), page.head, page.notes, page.list, page.foot);
   wireList(page.list);
   main.replaceChildren(page.root);
   if (playlist || own.tracks.length) drawPlaylist();
@@ -115,22 +116,24 @@ function describeNote(n) {
 }
 
 /* Recipe */
+/** A choice with its name above it, and beside the name what is chosen now. */
+const control = (label, now, ...body) => h('div', { class: 'control' }, h('p', { class: 'control-label' }, h('b', {}, label), now && h('span', {}, now)), ...body);
 function recipeBar() {
   const { recipe } = current(), seeded = recipe.seeds.length > 0 || !!recipe.friend;
   const at = Math.round(recipe.newness * 4), out = h('output', {}, NEW[at]);
   const range = h('input', { type: 'range', min: 0, max: 4, step: 1, value: at, 'aria-label': 'New music', 'aria-valuetext': NEW[at], vars: { '--fill': at * 25 + '%' },
     onInput: () => { out.textContent = NEW[range.value]; range.style.setProperty('--fill', range.value * 25 + '%'); range.setAttribute('aria-valuetext', NEW[range.value]); }, onChange: () => update({ newness: range.value / 4 }) });
-  const resize = (length) => update({ length: Math.max(1, Math.min(200, Math.round(length) || recipe.length)) }), step = (by) => resize(Math.max(5, recipe.length + by)), known = state.summary.ready;
+  const resize = (length) => update({ length: Math.max(1, Math.min(200, Math.round(length) || recipe.length)) }), known = state.summary.ready;
   const size = h('input', { type: 'number', min: 1, max: 200, value: recipe.length, 'aria-label': 'Number of songs', title: 'Type any number up to 200', onChange: () => (+size.value === recipe.length ? null : resize(+size.value)), onFocus: () => size.select(), onKeydown: (e) => { if (e.key === 'Enter') size.blur(); } });
   const extra = [recipe.moment, recipe.perArtist !== 3, recipe.order !== 'flow', recipe.adventure !== 0.5, recipe.onlySeeds].filter(Boolean).length;
   page.recipe = h('section', { class: 'recipe', 'aria-label': 'What goes in' },
     startField(),
     h('div', { class: 'controls' },
-      known && !recipe.friend && segmented('flavor', 'Which of your songs', FLAVORS, recipe.flavor, (flavor) => update({ flavor })),
-      known && !recipe.friend && h('div', { class: 'newness' }, range, out),
-      h('div', { class: 'length' }, iconButton('Five fewer songs', 'less', () => step(-5), { disabled: recipe.length <= 5 }), h('label', {}, size, recipe.length === 1 ? 'song' : 'songs'), iconButton('Five more songs', 'plus', () => step(5), { disabled: recipe.length >= 200 })),
+      known && !recipe.friend && control('Your songs', FLAVORS.find(([key]) => key === recipe.flavor)?.[2], segmented('flavor', 'Your songs', FLAVORS, recipe.flavor, (flavor) => update({ flavor }))),
+      known && !recipe.friend && control('New music', out, h('div', { class: 'newness' }, range)),
+      control('Length', null, h('div', { class: 'length' }, segmented('length', 'Length', LENGTHS.map((n) => [n, String(n)]), recipe.length, resize), h('label', {}, size, recipe.length === 1 ? 'song' : 'songs'))),
       button(extra ? 'Options, ' + extra + ' set' : 'Options', (e) => options(e.currentTarget), { kind: 'quiet', glyph: 'make', 'aria-haspopup': 'dialog', dataset: { name: 'options' } })),
-    !seeded && !recipe.period && !recipe.moment && state.summary.ideas?.length ? h('div', { class: 'ideas' }, state.summary.ideas.map((idea) => h('button', { type: 'button', title: idea.detail, onClick: () => update(idea.recipe) }, idea.title))) : null);
+    !seeded && !recipe.period && !recipe.moment && state.summary.ideas?.length ? h('div', { class: 'ideas' }, h('span', {}, 'Or try'), state.summary.ideas.map((idea) => h('button', { type: 'button', title: idea.detail, onClick: () => update(idea.recipe) }, idea.title))) : null);
   return page.recipe;
 }
 function options(anchor) {
@@ -252,10 +255,11 @@ function drawPlaylist() {
   keepFocus(actions, () => actions().replaceWith(h('div', { class: 'actions' },
       button('Send to Spotify', () => sendToSpotify(playlist, () => save(playlist)), { kind: 'primary', disabled: !tracks.length }),
       button('YouTube', () => sendToYouTube(playlist, () => save(playlist)), { disabled: !tracks.length }),
-      isDraft() ? [button('Shuffle again', again, { glyph: 'again', disabled: !tracks.length }), button('Keep', keepIt, { glyph: 'keep', disabled: !tracks.length })] : button('Make another like this', () => replaceDraft({ id: 'draft', name: '', recipe: { ...newRecipe(), ...playlist.recipe, salt: Date.now() % 1e6, exclude: [] }, tracks: [], sent: {} }, page.go), { glyph: 'again' }),
+      isDraft() ? [button('Different songs', again, { glyph: 'again', disabled: !tracks.length }), button('Keep', keepIt, { glyph: 'keep', disabled: !tracks.length })] : button('Make another like this', () => replaceDraft({ id: 'draft', name: '', recipe: { ...newRecipe(), ...playlist.recipe, salt: Date.now() % 1e6, exclude: [] }, tracks: [], sent: {} }, page.go), { glyph: 'again' }),
       iconButton('More', 'more', (e) => more(e.currentTarget), { 'aria-haspopup': 'menu' }))));
   page.notes.replaceChildren(...(isDraft() ? (page.result || []).map(describeNote).filter(Boolean) : []));
   page.list.replaceChildren(...tracks.map(row));
+  page.foot.replaceChildren(...(tracks.length ? [button('Add a song', pickSong, { glyph: 'plus' }), button('Send to Spotify', () => sendToSpotify(playlist, () => save(playlist))), button('Share or export', (e) => menu(e.currentTarget, exports(playlist), { label: 'Share or export' }), { glyph: 'file', 'aria-haspopup': 'menu' })] : []));
   if (tracks.length < 8) page.find.value = '';
   filterSongs();
   if (focus) page.list.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
@@ -384,20 +388,24 @@ async function keepIt() {
 }
 export const onOpen = (open) => { if (page) page.open = open; };
 
+const attempt = (task) => async () => { try { await task(); } catch (error) { toast(error.message); } };
+const pickSong = () => openSearch({ title: 'Add a song', songsOnly: true, pick: addTrack });
+const exports = (playlist) => [
+  { label: 'Share with a friend', glyph: 'friend', run: attempt(() => { download(playlist.name, '.playlist.json', encodePlaylist(playlist.name, playlist.tracks), 'application/json'); toast('Saved a file you can send. It holds song names only, none of your history.'); }) },
+  { label: 'Export as spreadsheet', glyph: 'file', run: attempt(() => download(playlist.name, '.csv', '\ufeff' + toCsv(playlist.tracks), 'text/csv')) },
+  { label: 'Export song links', glyph: 'file', run: attempt(() => download(playlist.name, '.txt', toLinks(playlist.tracks), 'text/plain')) },
+  { label: 'Copy as text', glyph: 'file', run: attempt(async () => { await navigator.clipboard.writeText(playlist.tracks.map((t, i) => `${i + 1}. ${t.title} by ${t.artist}`).join('\n')); toast('Copied.'); }) },
+];
 function more(anchor) {
   const playlist = current();
-  const run = (task) => async () => { try { await task(); } catch (error) { toast(error.message); } };
   menu(anchor, [
-    { label: 'Add a song', glyph: 'plus', run: () => openSearch({ title: 'Add a song', songsOnly: true, pick: addTrack }) },
+    { label: 'Add a song', glyph: 'plus', run: pickSong },
     { label: 'Undo', glyph: 'swap', hint: 'Ctrl Z', disabled: !history.length, run: undo },
     '-',
-    { label: 'Export to share', glyph: 'file', run: run(() => { download(playlist.name, '.playlist.json', encodePlaylist(playlist.name, playlist.tracks), 'application/json'); toast('Exported. The file holds song names only, none of your history.'); }) },
-    { label: 'Export as spreadsheet', glyph: 'file', run: run(() => download(playlist.name, '.csv', '\ufeff' + toCsv(playlist.tracks), 'text/csv')) },
-    { label: 'Export song links', glyph: 'file', run: run(() => download(playlist.name, '.txt', toLinks(playlist.tracks), 'text/plain')) },
-    { label: 'Copy as text', glyph: 'file', run: run(async () => { await navigator.clipboard.writeText(playlist.tracks.map((t, i) => `${i + 1}. ${t.title} by ${t.artist}`).join('\n')); toast('Copied.'); }) },
+    ...exports(playlist),
     '-',
     isDraft() ? { label: 'Start over', glyph: 'again', run: () => update({}, { fresh: true }) }
-      : { label: 'Delete playlist', glyph: 'close', danger: true, run: run(async () => { await removePlaylist(playlist.id); page.go(); toast('Deleted “' + playlist.name + '”.', { label: 'Undo', run: () => addPlaylist(playlist) }); }) },
+      : { label: 'Delete playlist', glyph: 'close', danger: true, run: attempt(async () => { await removePlaylist(playlist.id); page.go(); toast('Deleted “' + playlist.name + '”.', { label: 'Undo', run: () => addPlaylist(playlist) }); }) },
   ], { align: 'end', label: 'Playlist' });
 }
 export function addTrack(track) {

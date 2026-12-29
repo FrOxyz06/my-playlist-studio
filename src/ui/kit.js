@@ -78,7 +78,7 @@ export function popover(anchor, content, { align = 'start', label, home = null }
 }
 /** Redraw part of the page without dropping the keyboard user: focus goes to the control with the same name. */
 export function keepFocus(container, draw) {
-  const name = (node) => node.dataset.name || (node.type === 'radio' ? node.name + node.value : node.getAttribute('aria-label') || node.textContent);
+  const name = (node) => node.dataset.name || (node.type === 'radio' ? node.name.split('-')[0] + node.value : node.getAttribute('aria-label') || node.textContent);
   const active = container().contains(document.activeElement) ? name(document.activeElement) : null;
   draw();
   if (active === null || container().contains(document.activeElement)) return;

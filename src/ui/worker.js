@@ -66,6 +66,7 @@ async function api(route, song, mine) {
   return response.json();
 }
 
+let searching = 0; // background lookups step aside while someone waits for new music
 /** Unheard songs for a recipe. Lists are fetched once per starting song and kept for the session. */
 async function discover(engine, recipe, report) {
   const starts = anchors(engine, recipe).filter((a) => a.title), id = starts.map((a) => a.key).join() + '|' + recipe.adventure;
@@ -73,6 +74,7 @@ async function discover(engine, recipe, report) {
   let done = 0, reached = false;
   const mine = epoch;
   const lists = [], queue = [...starts];
+  searching++;
   await Promise.all(Array.from({ length: 3 }, async () => {
     for (let anchor; (anchor = queue.shift()); ) {
       try {
@@ -82,7 +84,7 @@ async function discover(engine, recipe, report) {
       } catch { /* one missing list only makes the pool smaller */ }
       report({ done: ++done, total: starts.length });
     }
-  }));
+  })).finally(() => { searching--; });
   if (mine !== epoch) throw new Error('Your history changed. Try again.');
   const result = { pool: mergeCandidates(engine, lists, { adventure: recipe.adventure ?? 0.5 }), reached };
   if (reached) { if (pools.size > 20) pools.delete(pools.keys().next().value); pools.set(id, result); }
@@ -241,6 +243,7 @@ const actions = {
     const mine = epoch;
     let found = 0, failures = 0;
     for (const [n, artist] of wanted.entries()) {
+      while (searching && lookups && mine === epoch) await new Promise((r) => setTimeout(r, 200));
       if (!lookups || mine !== epoch) break;
       const s = library.tracks.findIndex((_, x) => engine.profile.artistOf[x] === artist.i && engine.profile.loved[x]);
       try { const { genres: list } = await api('genres', library.tracks[s], mine); if (mine !== epoch) return summary(); autoGenres[artist.key] = list || []; if (list) found++; failures = 0; } catch { if (++failures >= 3) break; }

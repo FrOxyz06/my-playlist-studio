@@ -80,7 +80,7 @@ async function openFiles(files, { shared = false } = {}) {
     } catch (error) { return toast(error.message); }
   }
   // Someone who asked for a friend's file must never end up with its contents in their own history.
-  if (shared) return problemSheet('This is not a shared playlist', ['Ask your friend to use “Export to share” on a playlist, or “Export taste card” in Settings.'], '');
+  if (shared) return problemSheet('This is not a shared playlist', ['Ask your friend to use “Share with a friend” on a playlist, or “Export taste card” in Settings.'], '');
   return importFiles(files);
 }
 async function blend(text) {
@@ -127,11 +127,11 @@ export function askOnline(then) {
     h('div', { class: 'sheet-actions' }, button('Stay offline', () => { online.set(false); s.close(); }), button('Turn on lookups', async () => { await online.set(true); s.close(); then?.(); }, { kind: 'primary' }))]);
 }
 /** Genres arrive quietly in the background; nothing waits for them. */
-let enriching = false;
-async function enrich() {
-  if (!online.on() || enriching || !state.summary.ready) return;
-  enriching = true;
-  try { state.summary = { ...state.summary, ...(await ask('findGenres', { amount: 80 })) }; } catch { /* tried again next start */ } finally { enriching = false; }
+let enriching = null;
+export const enrich = () => (enriching ??= findGenres().finally(() => { enriching = null; }));
+async function findGenres() {
+  if (!online.on() || !state.summary.ready) return;
+  try { state.summary = { ...state.summary, ...(await ask('findGenres', { amount: 80 })) }; } catch { /* tried again next start */ }
 }
 
 /* Search and commands */

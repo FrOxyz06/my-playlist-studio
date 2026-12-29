@@ -30,4 +30,5 @@ A new Playlist Studio, built around your own listening. Your history, genre labe
 **Changed**
 - The turntable made room for the music: each playlist shows a large cover from its songs, with a disc in the same colors behind it. Covers need online lookups.
 - Familiar, Discover and Blend became one slider.
+- Every choice on the main page has a name and says what is chosen. Lengths of 10, 25 and 50 are one click.
 - The installer no longer asks for a folder. It installs for your Windows account only.

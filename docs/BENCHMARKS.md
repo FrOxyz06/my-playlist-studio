@@ -37,7 +37,7 @@ What changed for those two is the shape of the list:
 | Favorites: different artists | 79% | 90% |
 | Favorites: same artist twice in a row, per playlist | 0.72 | 0 |
 | Favorites: how often neighbouring songs belong together (0 to 1) | .195 | .385 |
-| Favorites: songs that change on *Shuffle again* | 57% | 32% |
+| Favorites: songs that change on *Different songs* | 57% | 32% |
 | Seeded: different artists | 44% | 78% |
 | Seeded: songs by the starting song's artist | 56% | 19% |
 

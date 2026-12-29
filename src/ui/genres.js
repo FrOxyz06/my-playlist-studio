@@ -1,6 +1,7 @@
 import { button, download, fill, h, pickFile, plural, toast } from './kit.js';
 import { ask, online, setSummary, state } from './state.js';
 import { startWith } from './make.js';
+import { askOnline, enrich } from './app.js';
 
 const PAGE = 60;
 
@@ -13,10 +14,19 @@ export async function renderGenres(main, go) {
     h('div', { class: 'page-head' }, h('h1', {}, 'Your genres'), h('div', { class: 'row' }, button('Import', load, { glyph: 'upload' }), button('Export', save, { glyph: 'file' }))),
     h('p', { class: 'hint lead' }, 'Choose a genre to make a playlist from it. Type your own beside an artist, separated by commas; yours always win over the ones looked up.'),
     top, h('div', { class: 'list-tools' }, filter, h('label', { class: 'check-label' }, bare, 'Only artists without a genre'), count), list, foot));
-  let artists = await ask('artists'), shown = PAGE;
+  let artists = await ask('artists'), shown = PAGE, looking = false;
   tags(); draw();
 
-  function tags() { fill(top, !state.summary.genres.length && h('p', { class: 'hint' }, online.on() ? 'No genres yet. They are looked up a little at a time while the app is open.' : 'No genres yet. Turn on online lookups in Settings to fill them in, or type your own below.'), state.summary.genres.map((name) => h('button', { type: 'button', class: 'button', onClick: () => startWith({ seeds: [{ type: 'genre', name }] }, go) }, name))); }
+  /** Fill in what is missing now, instead of at the next start. */
+  async function find() {
+    looking = true; tags();
+    await enrich();
+    looking = false;
+    if (!list.isConnected) return;
+    artists = await ask('artists'); tags(); draw();
+    if (!state.summary.genres.length) toast('No genres were found. You can type your own.');
+  }
+  function tags() { fill(top, looking ? h('p', { class: 'hint', role: 'status' }, 'Looking up genres. This can take a minute.') : !state.summary.genres.length && artists.length && !state.summary.sample && h('div', { class: 'row' }, button('Look up genres', () => (online.on() ? find() : askOnline(find)), { kind: 'primary', glyph: 'search' }), h('span', { class: 'hint' }, 'Or type your own below.')), state.summary.genres.map((name) => h('button', { type: 'button', class: 'button', onClick: () => startWith({ seeds: [{ type: 'genre', name }] }, go) }, name))); }
   function draw() {
     const query = filter.value.trim().toLowerCase(), found = artists.filter((a) => (!bare.checked || !a.genres.length) && (!query || a.name.toLowerCase().includes(query) || a.genres.some((g) => g.toLowerCase().includes(query))));
     count.textContent = plural(found.length, 'artist');
