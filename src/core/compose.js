@@ -24,6 +24,8 @@ const TUNING = {
   forgotten: { discount: 0.15, spread: 0.2 },
   surprise: { discount: 0.35, spread: 0.8 },
   seeded: { discount: 0.08, spread: 0.05 },
+  // From a song: overall favorites count for less, and part of the playlist is kept for the song's own artist.
+  song: { discount: 0.08, spread: 0.05, liking: 0.5, own: 0.25 },
 };
 
 /** Small seeded generator, so a recipe and its salt always give the same playlist. */
@@ -153,12 +155,17 @@ export function compose(engine, options = {}, pool = []) {
   const never = engine.never || { songs: new Set(), artists: new Set() };
   const length = Math.max(1, Math.min(200, Math.max(Math.floor(recipe.length) || 25, recipe.locked.length))), clock = engine.clock ?? Date.now();
   const random = randomFrom(recipe.salt), notes = [];
+  const fromSongs = recipe.seeds.some((s) => s.type === 'song');
+  const { discount, spread, liking = 1, own: ownShare = 0 } = { ...TUNING[recipe.flavor], ...(fromSongs ? TUNING.song : recipe.seeds.length ? TUNING.seeded : null), ...engine.tuning };
   const relevance = seedRelevance(engine, recipe.seeds);
   const window = recipe.period || recipe.moment ? windowed(engine, recipe) : null;
   const base = preference(profile, recipe.flavor);
   const onlyArtists = recipe.seeds.length > 0 && recipe.seeds.every((s) => s.type === 'artist');
   const cap = Math.max(1, recipe.perArtist || 3), chosenArtists = new Set(recipe.seeds.filter((s) => s.type === 'artist').map((s) => artistKey(s.name)));
   const only = recipe.onlySeeds && onlyArtists;
+  // The artist of a chosen song gets a fair part of the playlist, unless the listener set their own limit per artist.
+  const songArtists = new Set(recipe.seeds.filter((s) => s.type === 'song').map((s) => artistKey(s.artist)));
+  const ownLimit = cap !== DEFAULT_RECIPE.perArtist || !songArtists.size ? cap : Math.max(cap, Math.ceil((length * ownShare) / songArtists.size));
 
   // Locked songs hold their positions. Chosen songs open the playlist.
   const slots = new Array(length).fill(null), used = new Set(recipe.exclude), perArtist = new Map();
@@ -176,7 +183,6 @@ export function compose(engine, options = {}, pool = []) {
   const open = slots.filter((t) => !t).length;
 
   // Variety comes from sampling in score order. A stronger spread for "surprise", a light one elsewhere.
-  const { discount, spread } = { ...TUNING[recipe.flavor], ...(relevance ? TUNING.seeded : null), ...engine.tuning };
   const jitter = () => Math.exp(-spread * Math.log(-Math.log(Math.min(1 - 1e-9, Math.max(1e-9, random())))));
 
   const familiar = [];
@@ -189,10 +195,10 @@ export function compose(engine, options = {}, pool = []) {
       if (recipe.period) score = (recipe.flavor === 'forgotten' && !isDormant(profile, s)) ? 0 : Math.log1p(window.inside[s]) + 0.6 * Math.log1p(window.days[s]);
       else score *= (window.inside[s] + 6 * window.share) / (profile.loved[s] + 6) / (window.share || 1);
     }
-    if (relevance) score = (relevance[s] + (onlyArtists || recipe.seeds.every((x) => x.type === 'genre') ? 0 : 0.02)) * (score + (recipe.flavor === 'forgotten' ? 0 : 0.1));
+    if (relevance) score = (relevance[s] + (onlyArtists || recipe.seeds.every((x) => x.type === 'genre') ? 0 : 0.02)) * (score + (recipe.flavor === 'forgotten' ? 0 : 0.1)) ** liking;
     if (!(score > 0)) continue;
     if (only && !chosenArtists.has(artist.key)) continue;
-    familiar.push({ s, own: chosenArtists.has(artist.key), score: score * feedbackWeight(feedback, track.key, artist.key, clock) * jitter() });
+    familiar.push({ s, own: chosenArtists.has(artist.key), songArtist: songArtists.has(artist.key), score: score * feedbackWeight(feedback, track.key, artist.key, clock) * jitter() });
   }
   const fresh = pool
     .filter((t) => { const s = engine.index.get(t.key); return !used.has(t.key) && !never.songs.has(t.key) && !never.artists.has(artistKey(t.artist)) && (s === undefined || !profile.plays[s]); })
@@ -204,7 +210,8 @@ export function compose(engine, options = {}, pool = []) {
   const gotNew = picks.length;
   // An artist someone picked should lead the playlist, not merely influence it: two songs in five are theirs.
   if (chosenArtists.size) picks.push(...take(familiar.filter((c) => c.own), only ? open : Math.ceil((open - gotNew) * 0.4), (c) => library.tracks[c.s], Infinity));
-  if (!only) picks.push(...take(familiar, open - picks.length, (c) => library.tracks[c.s], cap));
+  if (ownShare && !recipe.beside) picks.push(...take(familiar.filter((c) => c.songArtist && !c.done), Math.min(open - picks.length, Math.round((open - gotNew) * ownShare)), (c) => library.tracks[c.s], cap));
+  if (!only) picks.push(...take(familiar.filter((c) => !c.done), open - picks.length, (c) => library.tracks[c.s], cap));
   if (wantNew > gotNew) notes.push({ kind: 'few-new', wanted: wantNew, got: gotNew });
   if (!only && picks.length < open && !familiar.length && fresh.length) picks.push(...take(fresh, open - picks.length, (c) => c.track, cap));
   if (picks.length < open) notes.push({ kind: 'short', wanted: length, got: length - open + picks.length });
@@ -217,7 +224,7 @@ export function compose(engine, options = {}, pool = []) {
         if (c.score <= bestScore) break; // sorted, and the artist discount only lowers a score
         if (c.done) continue;
         const key = artistKey(trackOf(c).artist), count = perArtist.get(key) || 0;
-        if (count >= limit || used.has(trackOf(c).key)) continue;
+        if (count >= (songArtists.has(key) ? Math.max(limit, ownLimit) : limit) || used.has(trackOf(c).key)) continue;
         const score = c.score / (limit === Infinity ? 1 : 1 + discount * count);
         if (score > bestScore) { best = c; bestScore = score; }
       }
@@ -252,6 +259,8 @@ export function explain(engine, s, recipe, window) {
   const anchor = (recipe.seeds || []).filter((x) => x.type === 'song').map((x) => resolveSong(engine, x))
     .filter((x) => x !== undefined).map((x) => [neighbors.links[x]?.row.get(s) || 0, x]).sort((a, b) => b[0] - a[0])[0];
   if (anchor?.[0] > 0) return { kind: 'together', text: 'You play this around ' + engine.library.tracks[anchor[1]].title };
+  const own = (recipe.seeds || []).find((x) => x.type === 'song' && artistKey(x.artist) === profile.artists[profile.artistOf[s]].key);
+  if (own) return { kind: 'artist', text: 'Also by ' + engine.library.tracks[s].artist + ', like ' + own.title };
   const when = recipe.moment && MOMENTS[recipe.moment].label.toLowerCase();
   if (window && recipe.period) return { kind: 'period', text: 'Played ' + times(window.count[s]) + ' in this period' + (when ? ', counting only ' + when : '') };
   if (window && when) return { kind: 'moment', text: Math.round((100 * window.count[s]) / plays) + '% of its plays are ' + when };

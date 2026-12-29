@@ -11,7 +11,7 @@ import { engagement } from '../src/core/profile.js';
 import { samplePlays } from '../src/core/sample.js';
 import { artistKey, songKey } from '../src/core/text.js';
 
-const Old = createRequire(import.meta.url)('./legacy-engine.cjs');
+const require = createRequire(import.meta.url), Old = require('./legacy-engine.cjs'), oldFromSong = require('./legacy-seeded.cjs');
 const args = process.argv.slice(2), folder = args.find((a) => !a.startsWith('--')), only = args.find((a) => a.startsWith('--task='))?.slice(7);
 const tuning = args.find((a) => a.startsWith('--tuning='))?.slice(9); // e.g. --tuning='{"discount":0.1}'
 const K = 25, REPEATS = 5;
@@ -29,15 +29,15 @@ for (const task of tasks) report(task, folds.map((asOf, fold) => runFold(task, a
 
 function runFold(task, asOf, fold) {
   const engine = { ...createEngine(library, { asOf, signals }), clock: asOf, tuning: tuning ? JSON.parse(tuning) : undefined }, { profile } = engine, { played, sittings } = future(library, signals, asOf);
-  const old = Old.summarize(oldPlays.filter((p) => p.date < asOf)), random = randomFrom(fold + 1), score = { old: [], new: [] }, lists = { old: [], new: [] };
+  const old = Old.summarize(oldPlays.filter((p) => p.date < asOf)), random = randomFrom(fold + 1), score = { old: [], new: [] }, lists = { old: [], new: [] }, seeds = [];
   if (task === 'seeded') {
     for (const [n, sitting] of sittings.entries()) {
       const seed = sitting.find((s) => profile.loved[s] > 0), rest = new Set(sitting.filter((s) => s !== seed && profile.loved[s] > 0));
       if (seed === undefined || rest.size < 4) continue;
       const { title, artist } = library.tracks[seed], recall = (songs) => songs.filter((s) => rest.has(s)).length / Math.min(K, rest.size);
-      const a = toSongs(Old.fromCollection(old, { title, artist }, { count: K, random }));
+      const a = toSongs(oldFromSong(old, { title, artist }, { count: K + 1, cap: 3, random })).filter((s) => s !== seed);
       const b = toSongs(compose(engine, { seeds: [{ type: 'song', title, artist }], length: K + 1, salt: n + 1 }).tracks).filter((s) => s !== seed);
-      score.old.push(recall(a)); score.new.push(recall(b)); lists.old.push(a); lists.new.push(b);
+      score.old.push(recall(a)); score.new.push(recall(b)); lists.old.push(a); lists.new.push(b); seeds.push(seed);
     }
   } else {
     const mix = { favorites: 'balanced', lately: 'recent', forgotten: 'rediscover' }[task];
@@ -52,6 +52,7 @@ function runFold(task, asOf, fold) {
     artists: mean(all.map((l) => new Set(l.map((s) => artistKey(library.tracks[s].artist))).size / Math.max(1, l.length))),
     clash: mean(all.map((l) => l.slice(1).filter((s, i) => artistKey(library.tracks[s].artist) === artistKey(library.tracks[l[i]].artist)).length)),
     flow: mean(all.map((l) => mean(l.slice(1).map((s, i) => similarity(engine.neighbors, l[i], s))))),
+    sameArtist: task === 'seeded' ? mean(all.map((l, i) => l.filter((s) => library.tracks[s].artist === library.tracks[seeds[i]].artist).length / Math.max(1, l.length))) : NaN,
     variety: task === 'seeded' ? NaN : mean(all.slice(1).map((l, i) => 1 - l.filter((s) => all[i].includes(s)).length / Math.max(1, l.length))),
   });
   let pool = 0, back = 0;
@@ -71,7 +72,7 @@ function report(task, rows) {
   console.log(`difference ${(100 * mean(diff)).toFixed(1)} points, 95% interval ${(100 * boots[100]).toFixed(1)} to ${(100 * boots[3899]).toFixed(1)}, sign-flip p = ${(extreme / (1 << diff.length)).toFixed(3)}`);
   for (const [name, side] of [['1.0.21', 'old'], ['2.0', 'new']]) {
     const m = (k) => mean(rows.map((r) => r.q[side][k]));
-    console.log(name.padEnd(8), `distinct artists ${pct(m('artists'))}%  same artist twice in a row ${m('clash').toFixed(2)}  neighbour fit ${m('flow').toFixed(3)}  changed when regenerated ${pct(m('variety'))}%`);
+    console.log(name.padEnd(8), `distinct artists ${pct(m('artists'))}%  same artist twice in a row ${m('clash').toFixed(2)}  neighbour fit ${m('flow').toFixed(3)}  changed when regenerated ${pct(m('variety'))}%  by the starting artist ${pct(m('sameArtist'))}%`);
   }
 }
 

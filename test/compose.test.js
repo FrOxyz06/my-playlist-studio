@@ -48,6 +48,21 @@ test('songs played together rank above songs that are merely popular', () => {
   assert.deepEqual(keys(result).slice(1).sort(), [songKey('B', 'Partner'), songKey('C', 'Partner Two')].sort());
   assert.match(result.tracks[1].reason.text, /around Seed/);
 });
+test('a playlist from one song stays close to it: more by its artist, fewer overall favorites', () => {
+  const plays = [];
+  for (let n = 0; n < 12; n++) for (let d = 1; d <= 3; d++) plays.push(['A', 'Own ' + n, d + n, 5 * n]);
+  for (let n = 0; n < 30; n++) for (let d = 1; d <= 25; d++) plays.push(['Hit ' + n, 'Favorite', d, 600 + 5 * n]);
+  for (let n = 0; n < 15; n++) for (let d = 1; d <= 3; d++) plays.push(['Near ' + n, 'Beside', 40 + d, 5 + 5 * n]);
+  for (let d = 1; d <= 3; d++) plays.push(['A', 'Seed', 40 + d, 0]);
+  const e = build(plays), seeds = [{ type: 'song', artist: 'A', title: 'Seed' }], mix = compose(e, { seeds }).tracks, count = (list, test) => list.filter(test).length;
+  assert.equal(mix.length, 25);
+  assert.equal(count(mix, (t) => t.artist === 'A'), 7, 'the song and six more by its artist');
+  assert.equal(count(mix, (t) => t.title === 'Beside'), 15, 'everything played around it');
+  assert.match(mix.find((t) => t.title.startsWith('Own')).reason.text, /^Also by A, like Seed$/);
+  for (const perArtist of [1, 2, 5]) assert.ok(count(compose(e, { seeds, perArtist }).tracks, (t) => t.artist === 'A') <= perArtist, 'a limit the listener set wins');
+  const two = compose(e, { seeds: [...seeds, { type: 'song', artist: 'Hit 1', title: 'Favorite' }] }).tracks;
+  assert.ok(count(two, (t) => t.artist === 'A') <= 4, 'two chosen artists share the room');
+});
 test('a chosen artist leads the playlist, or fills it when asked; a genre keeps to its artists', () => {
   for (const { artist: name } of library.tracks.slice(0, 5)) {
     const seeds = [{ type: 'artist', name }], mix = compose(engine, { seeds, length: 10, perArtist: 1 });

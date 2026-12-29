@@ -13,7 +13,7 @@ A new Playlist Studio, built around your own listening. Your history, genre labe
 - Taste cards: blend your taste with a friend's, without sharing your history.
 
 **Better**
-- Forgotten songs are found far more often: in tests on a real year, 17% of the picks were played again within four weeks, up from 5%. Playlists that start from a song also improved. Favorites and recent mixes score the same as before, with more artists and a better order.
+- Forgotten songs are found far more often: in tests on a real year, 17% of the picks were played again within four weeks, up from 5%. Playlists that start from a song stay close to it, with more artists than before. Favorites and recent mixes score the same as before, with more artists and a better order.
 - YouTube matches and progress are kept when you close the app, and a stopped save carries on.
 - A song Spotify cannot find no longer blocks the rest.
 - Large histories import in a second or two without freezing the window.

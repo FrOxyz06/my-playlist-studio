@@ -79,6 +79,7 @@ The owner found that 2.0 missed things 1.0.21 had. Comparing every control of bo
 | Lost in 2.0 | Now |
 | --- | --- |
 | Searching all music for a starting song | Works wherever a song can be typed. Uses Spotify when connected, otherwise ListenBrainz's free search |
+| Staying close to the starting song | A quarter of the playlist is by the same artist when the history allows, and overall favorites count for less. A limit per artist set in *Options* still wins |
 | Making a playlist with no history | The first screen starts from any song |
 | Recent picks, and suggestions with covers and a refresh | In the list under the starting-song field |
 | Typing an exact length | The number can be typed, 1 to 200 |

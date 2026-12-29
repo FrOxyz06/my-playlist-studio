@@ -6,12 +6,12 @@ Both versions were judged on the same 15 criteria. The scores are the judgement 
 | --- | --- | --- | --- | --- | --- |
 | Visual design | 4 | 8 | Decorative turntable, sidebar of settings, small-caps eyebrows, everything in a box | One idea, the listening timeline, colours playlists, covers and statistics in both themes | Covers appear only with lookups on |
 | User experience | 3 | 8 | Page 3,605 px tall. *Make my mix* put the result below the fold. The smallest window showed only the turntable | The playlist is on screen on arrival and changes with each control. Undo instead of confirmations | Spotify's export takes days to arrive |
-| Recommendation quality | 5 | 7 | Forgotten songs 5.2%, below chance at 6.6% | Forgotten 17.4%, seeded 22.2% from 19.3%. No measurable change on favorites or recent songs | One real listener |
+| Recommendation quality | 5 | 7 | Forgotten songs 5.2%, below chance at 6.6% | Forgotten 17.4%, seeded 20.2% from 9.9%. No measurable change on favorites or recent songs | One real listener |
 | Personalization | 5 | 8 | Counts and recency, genres typed by hand | Sittings, hours, seasons, skips, corrections, fatigue | Skips need the extended export |
 | Playlist quality | 5 | 8 | Same artist twice in a row 0.72 times per list | None. Neighbouring songs belong together twice as often | Order is not judged by listeners yet |
 | Music discovery | 3 | 6 | Needed a Last.fm key and a Spotify sign-in | Works with neither, and names the songs behind each pick | Quality not measured. Leans to well-known songs |
 | Feature usefulness | 6 | 8 | Good parts, hard to find | Fewer controls, period selection, taste cards, listening review | |
-| Reliability | 5 | 7 | YouTube matches and progress lost on closing. One unmatched song blocked a Spotify save | Saves resume after a restart and check what is already there. 117 unit tests and 28 checks of the running app, with every outside service simulated | Live saves not repeated |
+| Reliability | 5 | 7 | YouTube matches and progress lost on closing. One unmatched song blocked a Spotify save | Saves resume after a restart and check what is already there. 118 unit tests and 28 checks of the running app, with every outside service simulated | Live saves not repeated |
 | Performance | 7 | 9 | 150,000 plays handled on the page itself, stored as about 20 MB | 200,000 plays import in 1.7 s with no pause over 27 ms, stored as 3.4 MB | |
 | Security and privacy | 6 | 9 | Encrypted sign-ins, but the saved Last.fm key was sent back to the page. 10 known package warnings | Sign-ins never reach the page. Local service closed to other programs. Changed code is refused. No known package warnings. Lookups off by default | Installer and updates unsigned |
 | Accessibility | 4 | 8 | Automatic scan: 46 contrast failures in one theme, 3 other rules broken | Same scan: none on 8 screens in both themes. All editing works by keyboard | Not tried with a screen reader |
@@ -55,7 +55,7 @@ A separate review of the finished code found 15 defects that the tests had misse
 
 A second review, for security and correctness, found 12 security weaknesses and 18 bugs. All were fixed except unsigned updates, which need a decision from the owner. The serious ones: an artist called "Constructor" could stop the app from opening, a file opened as a shared playlist could add plays to the history, different songs in Hindi, Thai or Japanese counted as one, locked songs vanished from a shortened playlist, and a stopped YouTube save could repeat its first song. The recommendation benchmark gives the same results after the fixes.
 
-A third review compared every control of both versions and found features that 2.0 had lost. They are listed under *Brought back* in [DECISIONS.md](DECISIONS.md).
+A third review compared every control of both versions and found features that 2.0 had lost. They are listed under *Brought back* in [DECISIONS.md](DECISIONS.md). Using both versions side by side then showed that 2.0 drifted away from a chosen song, and that the benchmark had compared it with the wrong part of 1.0.21. Both are corrected in [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Not verified
 

@@ -13,7 +13,9 @@ The benchmark stops the clock at ten monthly points in a listening history. At e
 
 Settings were chosen on the first five months only. The last five are the *held-out* column. The interval is a bootstrap over months and p comes from a sign-flip test over months.
 
-"1.0.21" is the old recommender, copied unchanged into `bench/legacy-engine.cjs`.
+"1.0.21" is the old recommender, copied unchanged into `bench/legacy-engine.cjs` and, for playlists from a song, `bench/legacy-seeded.cjs`.
+
+**Correction, December 2026.** Seeded was first compared with a fallback that 1.0.21 only used when online discovery found nothing (19.3%). The table now uses what 1.0.21 really shows after someone picks a song. This also revealed that 2.0 drifted from the chosen song to overall favorites, which has been changed; see below.
 
 ## A real listener
 
@@ -22,7 +24,7 @@ One year, about 30,000 plays of 3,400 songs, in the basic export format (no skip
 | Task | Chance | 1.0.21 | 2.0 | 2.0, held out | Difference | p |
 | --- | --- | --- | --- | --- | --- | --- |
 | Forgotten | 6.6% | 5.2% | **17.4%** | 19.2% | +12.2 (9.0 to 15.5) | .002 |
-| Seeded | n/a | 19.3% | **22.2%** | 25.0% | +2.9 (1.5 to 4.4) | .012 |
+| Seeded | n/a | 9.9% | **20.2%** | 22.2% | +10.3 (7.4 to 13.2) | .002 |
 | Favorites | 18.1% | 88.7% | 88.2% | 88.6% | -0.6 (-3.2 to 2.3) | .754 |
 | Lately | 18.1% | 92.6% | 92.7% | 93.0% | +0.1 (-3.2 to 2.7) | 1.000 |
 
@@ -36,9 +38,24 @@ What changed for those two is the shape of the list:
 | Favorites: same artist twice in a row, per playlist | 0.72 | 0 |
 | Favorites: how often neighbouring songs belong together (0 to 1) | .195 | .385 |
 | Favorites: songs that change on *Shuffle again* | 57% | 32% |
-| Seeded: different artists | 100% | 88% |
+| Seeded: different artists | 44% | 78% |
+| Seeded: songs by the starting song's artist | 56% | 19% |
 
-Seeded has fewer artists on purpose, since a playlist from one song may include more by that artist. The lower change on shuffle is a trade: lists stay closer to your best songs.
+The lower change on shuffle is a trade: lists stay closer to your best songs.
+
+### Staying close to a chosen song
+
+Seeded rewards guessing what comes next, and favorites are always a good guess. Judged on that number alone, 2.0 filled a playlist with favorites whatever song it started from. It now gives up about two points to stay closer. Twelve settings were compared over 690 starting songs, and this one was chosen for the balance, not for the highest score.
+
+| | Before | Now |
+| --- | --- | --- |
+| Rest of the sitting found, held-out months | 24.3% | 21.5% |
+| Songs by the same artist | 2% | 19% |
+| Songs from the listener's 100 biggest favorites | 68% | 49% |
+| By the same artist or played near the song | 89% | 96% |
+| The same, for songs played fewer than four times | 49% | 73% |
+
+These were measured without the final ordering and averaged over starting songs instead of months, so the first row differs slightly from the table above. Whether the result feels closer has not been tested with listeners.
 
 ## A made-up listener
 
@@ -49,7 +66,7 @@ The built-in sample, which has skip information. It was written alongside the re
 | Favorites | 81.4% | 86.7% | .002 |
 | Lately | 91.8% | 92.5% | .391 |
 | Forgotten | 20.1% | 31.4% | .002 |
-| Seeded | 19.9% | 33.3% | .002 |
+| Seeded | 34.7% | 35.7% | .248 |
 
 ## Speed
 
