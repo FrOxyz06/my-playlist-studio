@@ -137,7 +137,8 @@ test('filling in genres: offline it stops, says when to go on, and starts again 
   assert.ok(first.result.again > 0); assert.equal(first.result.done, 0);
   const { when, has } = await fill(list, ({ path: p, body, query }) => (p.includes('acr-lookup') ? known(body) : p === '/sparql' ? facts(query.get('query')) : []),
     { state, start: first.seconds + first.result.again });
-  assert.equal(has.size, 200, 'nobody was given up'); assert.ok(when.findIndex(([key]) => key === 'a0') < 25, 'the most played is among the first');
+  assert.equal(has.size, 200, 'nobody was given up');
+  assert.ok(when.findIndex(([key]) => key === 'a0') < 25, 'the most played is among the first');
 });
 test('filling in genres: one that keeps failing does not hold up the rest', async () => {
   const { has, result } = await fill(crowd(60), ({ path: p, host, body, query }) => {
@@ -154,7 +155,8 @@ test('genres: when ListenBrainz cannot say who an artist is, Wikidata and MusicB
       const q = query.get('query');
       return q.includes('Drake') ? rows([{ artist: 'Drake', title: 'Passionfruit', mb: mbid(1) }]) : facts(q);
     }
-    if (p.endsWith('/recording')) return { recordings: [{ title: 'Kaikai Kitan', 'artist-credit': [{ name: 'Eve', artist: { id: mbid(5), name: 'Eve' } }] }, { title: 'Kaikai Kitan', 'artist-credit': [{ name: 'Someone', artist: { id: mbid(6), name: 'Someone' } }] }] };
+    const by = (name, id) => ({ title: 'Kaikai Kitan', 'artist-credit': [{ name, artist: { id: mbid(id), name } }] });
+    if (p.endsWith('/recording')) return { recordings: [by('Eve', 5), by('Someone', 6)] };
     return [];
   });
   const asked = [{ name: 'Drake', songs: ['Passionfruit'] }, { name: 'Eve', songs: ['Kaikai Kitan'] }];
@@ -188,11 +190,49 @@ test('search: between singers of one title, listeners decide together with fame'
   const famous = (artist, fame) => ({ item: artist, title: 'Torn', artist, fame, weight: 5 });
   const { s, cacheDir } = sources(({ path: p, body }) => {
     if (p === '/sparql') return rows([famous('Ednaswap', 18), famous('Ava Max', 7), famous('Natalie Imbruglia', 1)]);
-    if (p.includes('acr-lookup')) return body.map((q, index) => ({ index, recording_mbid: mbid({ Ednaswap: 1, 'Ava Max': 2, 'Natalie Imbruglia': 3 }[q.artist_credit_name]), artist_mbids: [mbid(9)] }));
+    const ids = { Ednaswap: 1, 'Ava Max': 2, 'Natalie Imbruglia': 3 };
+    if (p.includes('acr-lookup')) return body.map((q, index) => ({ index, recording_mbid: mbid(ids[q.artist_credit_name]), artist_mbids: [mbid(9)] }));
     return p.includes('similar-recordings') ? [[1, 19], [2, 4000], [3, 30000]].map(([n, score]) => ({ recording_name: 'x', artist_credit_name: 'y', reference_mbid: mbid(n), score })) : [];
   });
   assert.equal((await s.search('torn'))[0].artist, 'Natalie Imbruglia');
   await assert.rejects(fs.access(path.join(cacheDir, 'song')), 'nothing about a search is written down');
+});
+/** Search with a few famous songs [title, artist, fame, listeners] and a few plain ones [title, artist]. */
+function shelf({ famous = () => [], plain = [] }) {
+  const all = [];
+  return sources(({ path: p, body, query }) => {
+    if (p === '/sparql') {
+      const list = famous(query.get('query'));
+      all.push(...list);
+      return rows(list.map(([title, artist, fame]) => ({ item: artist + title, title, artist, fame, weight: 9 })));
+    }
+    if (p.includes('recording-search')) return plain.map(([title, artist]) => ({ recording_name: title, artist_credit_name: artist }));
+    const at = (q) => all.findIndex(([title, artist]) => title === q.recording_name && artist === q.artist_credit_name);
+    if (p.includes('acr-lookup')) return body.flatMap((q, index) => (at(q) < 0 ? [] : [{ index, recording_mbid: mbid(1 + at(q)), artist_mbids: [mbid(9)] }]));
+    return all.flatMap(([, , , score], i) => (score ? [{ recording_name: 'x', artist_credit_name: 'y', reference_mbid: mbid(1 + i), score }] : []));
+  }).s;
+}
+test('search: a famous song without listening data is not taken for one nobody hears', async () => {
+  const s = shelf({ famous: () => [['Zombie', 'Jamie T', 1, 3600], ['Zombie', 'The Cranberries', 36, 0], ['Zombie', 'Nobody Much', 0, 0]] });
+  assert.deepEqual((await s.search('zombie')).map((t) => t.artist), ['The Cranberries', 'Jamie T', 'Nobody Much']);
+});
+test('search: the title as it was typed comes before the same words in another order, or fewer of them', async () => {
+  const s = shelf({ famous: () => [['Good Feeling', 'Flo Rida', 30, 9000], ['Feeling Good', 'Nina Simone', 9, 300], ['Feeling', 'Someone', 40, 9000]] });
+  assert.equal((await s.search('feeling good'))[0].artist, 'Nina Simone');
+  assert.equal((await s.search('nina simone feeling good'))[0].artist, 'Nina Simone');
+});
+test('search: a typing error is forgiven even when an unknown song is really called that', async () => {
+  const famous = (q) => (/wonderwal~/i.test(q) ? [['Wonderwall', 'Oasis', 40, 9000]] : []);
+  assert.equal((await shelf({ famous, plain: [['Wonderwal', 'Golden Deejays']] }).search('wonderwal'))[0].artist, 'Oasis');
+});
+test('search: one slow service does not use up the time of the others', async () => {
+  const s = sources(({ path: p, body }) => {
+    if (p === '/sparql') return new Promise(() => {});
+    if (p.includes('recording-search')) return ['Cover Band', 'Gloria Gaynor'].map((artist_credit_name) => ({ recording_name: 'I Will Survive', artist_credit_name }));
+    if (p.includes('acr-lookup')) return body.map((_, index) => ({ index, recording_mbid: mbid(1 + index), artist_mbids: [mbid(9)] }));
+    return [{ recording_name: 'x', artist_credit_name: 'y', reference_mbid: mbid(2), score: 500 }];
+  }).s;
+  assert.equal((await s.search('i will survive'))[0].artist, 'Gloria Gaynor');
 });
 test('search: one song under an artist’s name in two scripts is one line', async () => {
   const { s } = sources(({ path: p, body }) => {
@@ -204,14 +244,21 @@ test('search: one song under an artist’s name in two scripts is one line', asy
 });
 
 /** A PNG header that says how wide the picture is. */
-const png = (width, name) => { const b = Buffer.alloc(40); b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(0x0d0a1a0a, 4); b.write('IHDR', 12); b.writeUInt32BE(width, 16); b.writeUInt32BE(width, 20); b.write(name, 28); return b; };
+function png(width, name) {
+  const b = Buffer.alloc(40);
+  for (const [value, at] of [[0x89504e47, 0], [0x0d0a1a0a, 4], [width, 16], [width, 20]]) b.writeUInt32BE(value, at);
+  b.write('IHDR', 12); b.write(name, 28);
+  return b;
+}
 function faces({ width = 300, author = 'Ann', licence = 'CC BY 4.0' }) {
   const id = spotifyId('nico');
   return sources(({ host, path: p, body }) => {
     if (p.includes('acr-lookup')) return lookup(body, { 'Nico|S': { artist: mbid(1) } });
-    if (p === '/sparql') return rows([['name', 'Nico'], ...(width ? [['spotify', id]] : []), ['photo', 'http://commons.wikimedia.org/wiki/Special:FilePath/N.jpg']].map(([what, value]) => ({ mb: mbid(1), what, value })));
+    const facts = [['name', 'Nico'], ...(width ? [['spotify', id]] : []), ['photo', 'http://commons.wikimedia.org/wiki/Special:FilePath/N.jpg']];
+    if (p === '/sparql') return rows(facts.map(([what, value]) => ({ mb: mbid(1), what, value })));
     if (p === '/oembed') return { title: 'Nico', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' };
-    if (host === 'commons.wikimedia.org') return { query: { pages: [{ title: 'File:N.jpg', imageinfo: [{ thumburl: 'https://upload.wikimedia.org/N.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:N.jpg',
+    if (host === 'commons.wikimedia.org') return { query: { pages: [{ title: 'File:N.jpg', imageinfo: [{
+      thumburl: 'https://upload.wikimedia.org/N.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:N.jpg',
       extmetadata: { LicenseShortName: { value: licence }, ...(author && { Artist: { value: author } }) } }] }] } };
     if (host === 'musicbrainz.org') return { name: 'Nico', genres: [], relations: [] };
     return host.endsWith('spotifycdn.com') ? new Response(png(width, 'spotify'), { headers: { 'Content-Type': 'image/png' } }) : [];

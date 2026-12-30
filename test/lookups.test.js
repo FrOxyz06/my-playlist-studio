@@ -10,9 +10,15 @@ import { folder, lookup, mbid, picture, rows, sources, spotifyId } from './stand
 /* What the app looks up, with stand-ins for every outside service. */
 
 test('the leading artist of a credit is compared exactly', () => {
-  assert.ok(leads('Future', 'Future feat. Drake')); assert.ok(leads('Future', 'Future')); assert.ok(!leads('Future', 'Future Islands')); assert.ok(!leads('Future', 'Drake & Future'));
+  assert.ok(leads('Future', 'Future feat. Drake'));
+  assert.ok(leads('Future', 'Future'));
+  assert.ok(!leads('Future', 'Future Islands'));
+  assert.ok(!leads('Future', 'Drake & Future'));
   assert.ok(leads('Tyler, The Creator', 'Tyler, The Creator feat. Kali Uchis')); assert.ok(leads('Simon & Garfunkel', 'Simon & Garfunkel'));
-  assert.equal(plainTitle('Starboy (feat. Daft Punk)'), 'Starboy'); assert.equal(plainTitle('LOYALTY. FEAT. RIHANNA.'), 'LOYALTY.'); assert.equal(plainTitle('Alors on danse - Radio Edit'), 'Alors on danse'); assert.equal(plainTitle('Creep - Live'), 'Creep - Live');
+  assert.equal(plainTitle('Starboy (feat. Daft Punk)'), 'Starboy');
+  assert.equal(plainTitle('LOYALTY. FEAT. RIHANNA.'), 'LOYALTY.');
+  assert.equal(plainTitle('Alors on danse - Radio Edit'), 'Alors on danse');
+  assert.equal(plainTitle('Creep - Live'), 'Creep - Live');
 });
 
 test('genres: many artists in one request, by several songs each, never from an artist who only shares part of the name', async () => {
@@ -42,7 +48,8 @@ test('genres: MusicBrainz is the last resort, waits when told to, and only a sin
     return p.endsWith('/artist') ? { artists: Array.from({ length: same }, (_, i) => ({ id: mbid(10 + i), name: 'Khaled', aliases: [{ name: 'Cheb Khaled' }] })) } : { name: 'Khaled', genres: [{ name: 'raï', count: 3 }], relations: [] };
   });
   const asked = [{ name: 'Cheb Khaled', songs: ['Didi'] }];
-  assert.deepEqual(await s.genres(asked), [{ genres: null, more: true }]); assert.equal(count('musicbrainz.org'), 0, 'the quick question does not wait for it');
+  assert.deepEqual(await s.genres(asked), [{ genres: null, more: true }]);
+  assert.equal(count('musicbrainz.org'), 0, 'the quick question does not wait for it');
   assert.deepEqual(await s.genres(asked, { deep: true }), [{ genres: ['raï'] }]);
   same = 2;
   assert.deepEqual(await s.genres([{ name: 'cheb khaled', songs: ['Other'] }].map((a) => ({ ...a, name: 'Cheb  Khaled' })), { deep: true }), [{ genres: null }], 'two of them: nobody can tell');
@@ -64,7 +71,9 @@ test('a dropped connection is tried once more, and a page meant for browsers is 
   assert.deepEqual(await get('https://a.example/x'), { ok: 1 }); assert.equal(asked, 2);
   drops = 9; asked = 0; await assert.rejects(get('https://a.example/x')); assert.equal(asked, 2);
   let pages = 0; const refused = run(async () => { pages++; return new Response('<title>Verifying your browser</title>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } }); });
-  await assert.rejects(refused('https://b.example/x'), /refused/); await assert.rejects(refused('https://b.example/y')); assert.equal(pages, 1, 'it is left alone for a while');
+  await assert.rejects(refused('https://b.example/x'), /refused/);
+  await assert.rejects(refused('https://b.example/y'));
+  assert.equal(pages, 1, 'it is left alone for a while');
 });
 
 const people = (n) => Array.from({ length: n }, (_, i) => ({ key: 'a' + i, name: 'A' + i, songs: ['S'] }));
@@ -94,7 +103,13 @@ test('filling in genres: waits when told to, asks again, and stops when nothing 
   assert.equal(count, 1, 'turning lookups off ends it');
 });
 
-const COMMONS = { title: 'File:Face.jpg', imageinfo: [{ thumburl: 'https://upload.wikimedia.org/thumb/Face.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Face.jpg', extmetadata: { LicenseShortName: { value: 'CC BY-SA 4.0' }, LicenseUrl: { value: 'http://creativecommons.org/licenses/by-sa/4.0' }, Artist: { value: '<a href="x">Ann &amp; Bo</a>' } } }] };
+const COMMONS = { title: 'File:Face.jpg', imageinfo: [{
+  thumburl: 'https://upload.wikimedia.org/thumb/Face.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Face.jpg',
+  extmetadata: {
+    LicenseShortName: { value: 'CC BY-SA 4.0' }, LicenseUrl: { value: 'http://creativecommons.org/licenses/by-sa/4.0' },
+    Artist: { value: '<a href="x">Ann &amp; Bo</a>' },
+  },
+}] };
 /** Stand-ins for pictures. `facts` are rows from Wikidata, `cards` the names on Spotify's cards, `more` the links in MusicBrainz. */
 const photoWorld = ({ facts = [], cards = {}, more = [], slow = null }) => sources(async ({ host, path: p, body, query }) => {
   if (p.includes('acr-lookup')) return lookup(body, { 'Khaled|Didi': { artist: mbid(1) }, 'Other|Song': { artist: mbid(2) } });
@@ -109,8 +124,12 @@ test('artist pictures: Spotify first, only under the right name, in memory only,
   const good = spotifyId('good'), bad = spotifyId('bad');
   const { s, cacheDir, count } = photoWorld({ facts: [['name', 'Khaled'], ['spotify', bad], ['spotify', good], ['photo', 'http://commons.wikimedia.org/wiki/Special:FilePath/Face.jpg']], cards: { [bad]: 'DJ Khaled', [good]: 'Khaled' } });
   const [photo] = await Promise.all([s.artistPhoto('Khaled', 'Didi'), s.artistPhoto('Other', 'Song').catch(() => null)]);
-  assert.equal(photo.source, 'spotify'); assert.equal(photo.page, 'https://open.spotify.com/artist/' + good); assert.match(photo.image, /^\/api\/artist-image\?/);
-  assert.equal((await image(s, photo)).toString(), 'whole'); assert.equal(count('/sparql'), 1); assert.ok(!(await fs.readdir(cacheDir)).includes('photos'));
+  assert.equal(photo.source, 'spotify');
+  assert.equal(photo.page, 'https://open.spotify.com/artist/' + good);
+  assert.match(photo.image, /^\/api\/artist-image\?/);
+  assert.equal((await image(s, photo)).toString(), 'whole');
+  assert.equal(count('/sparql'), 1);
+  assert.ok(!(await fs.readdir(cacheDir)).includes('photos'));
 });
 test('artist pictures: a free photo with its credit while MusicBrainz is slow, and Spotify the next time', async () => {
   let release; const slow = new Promise((r) => { release = r; }), id = spotifyId('later');
@@ -119,7 +138,8 @@ test('artist pictures: a free photo with its credit while MusicBrainz is slow, a
   assert.deepEqual({ ...photo, image: null }, { image: null, source: 'commons', author: 'Ann & Bo', licence: 'CC BY-SA 4.0', licenceUrl: 'https://creativecommons.org/licenses/by-sa/4.0', page: COMMONS.imageinfo[0].descriptionurl });
   assert.equal((await image(s, photo)).toString(), 'free');
   release(); await new Promise((r) => setTimeout(r, 50));
-  assert.equal((await s.artistPhoto('Khaled', 'Didi')).source, 'spotify'); assert.equal((await image(s, photo)).toString(), 'free', 'a picture never changes under its credit');
+  assert.equal((await s.artistPhoto('Khaled', 'Didi')).source, 'spotify');
+  assert.equal((await image(s, photo)).toString(), 'free', 'a picture never changes under its credit');
 });
 test('artist pictures: "none" only when that is known, not while someone is still looking', async () => {
   assert.equal(await photoWorld({ facts: [['name', 'Khaled']] }).s.artistPhoto('Khaled', 'Didi'), null);
@@ -138,7 +158,8 @@ test('discovery: keeps what was found when a later step fails, never asks for po
   const partial = await s.similar('Rihanna', 'Umbrella');
   assert.equal(partial.reached, true); assert.deepEqual(partial.lists[0].map((t) => t.title), ['One']);
   broken = false;
-  assert.ok((await s.similar('Rihanna', 'Umbrella')).lists[0].length >= 8, 'a list cut short is asked for again'); assert.equal(count('popularity'), 0);
+  assert.ok((await s.similar('Rihanna', 'Umbrella')).lists[0].length >= 8, 'a list cut short is asked for again');
+  assert.equal(count('popularity'), 0);
 });
 
 test('search: the well-known original first, one line per song, typing errors forgiven', async () => {
@@ -148,7 +169,8 @@ test('search: the well-known original first, one line per song, typing errors fo
     () => [famous('Running Up That Hill', 'Kate Bush', 26), famous('Running Up That Hill', 'Placebo', 1)]).search('running up that hill');
   assert.deepEqual(hill.map((t) => t.artist), ['Kate Bush', 'Placebo', 'Tilt!']);
   const typo = await world([song('Bohemian Rapsody', 'Dusty Cowshit'), song('Bohemian Rapsody', 'Queen')], () => [famous('Bohemian Rhapsody', 'Queen', 64)]).search('bohemian rapsody');
-  assert.deepEqual([typo[0].title, typo[0].artist], ['Bohemian Rhapsody', 'Queen']); assert.equal(typo.filter((t) => t.artist === 'Queen').length, 1);
+  assert.deepEqual([typo[0].title, typo[0].artist], ['Bohemian Rhapsody', 'Queen']);
+  assert.equal(typo.filter((t) => t.artist === 'Queen').length, 1);
   const second = await world([song('Blinding Lights', 'Pugma Ho!')], (q) => (/blinding lights/.test(q) ? [famous('Blinding Lights', 'The Weeknd', 60)] : [])).search('blinding lihgts');
   assert.equal(second[0].artist, 'The Weeknd');
   const duet = await world([], () => [famous('Umbrella', 'JAY-Z', 30, 5), famous('Umbrella', 'Rihanna', 30, 90)]).search('umbrella');

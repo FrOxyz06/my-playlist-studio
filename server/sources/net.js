@@ -23,7 +23,9 @@ function restOf(response) {
   return seconds > 0 ? seconds : 0;
 }
 /** Nothing, or a list or record with nothing in one of its places: worth asking about again before long. */
-const empty = (value) => value === null || (Array.isArray(value) ? !value.length : typeof value === 'object' && Object.values(value).some((v) => Array.isArray(v) && !v.length));
+const emptyList = (value) => Array.isArray(value) && !value.length;
+const empty = (value) => value === null || emptyList(value)
+  || (typeof value === 'object' && !Array.isArray(value) && Object.values(value).some(emptyList));
 export const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Names from outside end up in matching and on screen, so odd or endless ones are dropped here. */
 const usable = (text) => typeof text === 'string' && !!text && text.length <= 500;
@@ -89,7 +91,8 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
     };
     return new Promise((go) => {
       const mine = { rank, go };
-      signal.addEventListener('abort', () => { const i = line.waiting.indexOf(mine); if (i >= 0) line.waiting.splice(i, 1); go(); }, { once: true });
+      const leave = () => { const i = line.waiting.indexOf(mine); if (i >= 0) line.waiting.splice(i, 1); go(); };
+      signal.addEventListener('abort', leave, { once: true });
       line.waiting.push(mine);
       next();
     });
@@ -142,7 +145,8 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
     }
   }
 
-  const file = (kind, id, extension) => path.join(cacheDir, kind, crypto.createHash('sha1').update(id.toLowerCase()).digest('hex') + extension);
+  const nameOf = (id) => crypto.createHash('sha1').update(id.toLowerCase()).digest('hex');
+  const file = (kind, id, extension) => path.join(cacheDir, kind, nameOf(id) + extension);
   /** Remember successful answers, including "nothing exists". Failures are not remembered, nor what `keep` turns down. */
   function cached(kind, id, load, keep = () => true) {
     const key = kind + '\n' + id;
@@ -190,9 +194,16 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
     }
     return (question) => new Promise((resolve, reject) => { waiting.push({ question, resolve, reject }); timer ??= setTimeout(send, wait); });
   }
-  const clear = async () => { await Promise.allSettled(stop()); await fs.rm(cacheDir, { recursive: true, force: true }); await keepRests(await rests()); };
+  async function clear() {
+    await Promise.allSettled(stop());
+    await fs.rm(cacheDir, { recursive: true, force: true });
+    await keepRests(await rests()); // emptying the cache is no reason to ask a resting service again
+  }
   /** Forget that a host said no, because the reason is gone. */
-  const wake = async (host) => { const map = await rests(); if (map.delete(host)) await fs.writeFile(restFile, JSON.stringify(Object.fromEntries(map))).catch(() => {}); };
+  async function wake(host) {
+    const map = await rests();
+    if (map.delete(host)) await fs.writeFile(restFile, JSON.stringify(Object.fromEntries(map))).catch(() => {});
+  }
   return { begin, polite, json, patiently, cached, together, file, stop, clear, wake };
 }
 

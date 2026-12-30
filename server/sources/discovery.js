@@ -72,12 +72,14 @@ export function createDiscovery({ begin, json, cached }, { identify, loadLastfmK
   const lastfm = (artist, title) => cached('lastfm', artist + '\n' + title, async () => {
     const key = await loadLastfmKey();
     if (!key) throw new Error('no key'); // thrown so that adding a key later takes effect at once
-    const question = new URLSearchParams({ method: 'track.getSimilar', artist, track: title, api_key: key, format: 'json', limit: '60', autocorrect: '1' });
+    const question = new URLSearchParams({
+      method: 'track.getSimilar', artist, track: title, api_key: key, format: 'json', limit: '60', autocorrect: '1',
+    });
     const data = await json(LASTFM + '?' + question, { anyway: true });
     if (data?.error === 6) return null; // it does not know the song
     if (!Array.isArray(data?.similartracks?.track)) throw new Error('Last.fm error ' + data?.error);
-    return data.similartracks.track.map((t) => ({ title: t.name, artist: t.artist?.name, durationMs: t.duration ? t.duration * 1000 : undefined }))
-      .filter(named);
+    return data.similartracks.track.map((t) => (
+      { title: t.name, artist: t.artist?.name, durationMs: t.duration ? t.duration * 1000 : undefined })).filter(named);
   });
 
   return {

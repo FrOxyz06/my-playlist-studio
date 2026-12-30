@@ -29,12 +29,17 @@ export const PERFORMERS = (songs) => `SELECT DISTINCT ?artist ?title ?mb WHERE {
 
 const SONGS = ['Q134556', 'Q7366', 'Q105543609', 'Q55850593']; // single, song, musical work, music track with vocals
 const FAME = `?item wikibase:sitelinks ?fame; rdfs:label ?title. ${ENGLISH('?title')}`;
+/** Words for the search. With `slips`, longer ones may be off by a letter or two. */
+const searched = (words, slips) => words.map((w) => w.replace(/[^\p{L}\p{N}\p{M}]/gu, '')).filter(Boolean)
+  .map((w) => (slips && w.length >= 5 ? w + '~' : w)).join(' ');
+const IS_SONG = 'haswbstatement:' + SONGS.map((s) => 'P31=' + s).join('|');
 /** Songs whose entry holds these words, with their performers. `fame` is the number of encyclopedias that write about the song. */
-export const SONGS_CALLED = (words) => `SELECT DISTINCT ?item ?title ?artist ?fame ?weight WHERE {
+export const SONGS_CALLED = (words, slips = false) => `SELECT DISTINCT ?item ?title ?artist ?fame ?weight WHERE {
   SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint "www.wikidata.org"; wikibase:api "Search"; mwapi:srlimit "40";
-    mwapi:srsearch "${words.map((w) => w.replace(/[^\p{L}\p{N}\p{M}]/gu, '')).join(' ')} haswbstatement:${SONGS.map((s) => 'P31=' + s).join('|')}".
+    mwapi:srsearch "${searched(words, slips)} ${IS_SONG}".
     ?item wikibase:apiOutputItem mwapi:title }
   ?item wdt:P175 ?p. ${FAME} ?p wikibase:sitelinks ?weight; rdfs:label ?artist. ${ENGLISH('?artist')} } ORDER BY DESC(?fame) LIMIT 120`;
 /** The best-known songs of some artists. */
-export const SONGS_BY = (ids) => `SELECT DISTINCT ?mb ?title ?fame WHERE { VALUES ?mb { ${values(ids)} } VALUES ?type { ${SONGS.map((s) => 'wd:' + s).join(' ')} }
+export const SONGS_BY = (ids) => `SELECT DISTINCT ?mb ?title ?fame WHERE {
+  VALUES ?mb { ${values(ids)} } VALUES ?type { ${SONGS.map((s) => 'wd:' + s).join(' ')} }
   ?p wdt:P434 ?mb. ?item wdt:P175 ?p; wdt:P31 ?type. ${FAME} FILTER(?fame > 0) } ORDER BY DESC(?fame) LIMIT 200`;

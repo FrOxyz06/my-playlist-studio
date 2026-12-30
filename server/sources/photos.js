@@ -35,7 +35,8 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
       cards.set(id, { found, until: Date.now() + SESSION });
       if (cards.size > 2000) cards.delete(cards.keys().next().value);
       if (!found || !known.has(artistKey(found.title))) continue;
-      return { source: 'spotify', id, image: found.image, page: 'https://open.spotify.com/artist/' + id, author: null, licence: null, licenceUrl: null };
+      const page = 'https://open.spotify.com/artist/' + id;
+      return { source: 'spotify', id, image: found.image, page, author: null, licence: null, licenceUrl: null };
     }
     return null;
   }
@@ -79,7 +80,8 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
     }
     const slow = moreOf(id).then((more) => more && spotifyFace(more.spotify, [...names, ...more.names]));
     slow.catch(() => {});
-    const free = (await within(150, slow.catch(() => null))) || (await commonsFace(facts?.photo).catch((error) => { failure = error; return null; }));
+    const free = (await within(150, slow.catch(() => null)))
+      || (await commonsFace(facts?.photo).catch((error) => { failure = error; return null; }));
     if (free) return free;
     const last = await soon(slow);
     if (!last && failure) throw failure;

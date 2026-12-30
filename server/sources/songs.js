@@ -8,8 +8,10 @@ import { ALBUMS, askWikidata, SPOTIFY_ID } from './wikidata.js';
 
 const SPOTIFY_IMAGES = /^https:\/\/([a-z0-9-]+\.)+(spotifycdn\.com|scdn\.co)\//;
 const SPOTIFY = 'https://open.spotify.com/', TOGETHER = 25, IN_MEMORY = 300;
-const ALBUM_PATIENCE = 3000, ARCHIVE_PATIENCE = 4000; // a list on screen does not wait longer to learn which record was the original, or for its cover
-const COLLECTION = /\b(hits|best of|greatest|essentials?|ultimate|anthology|collection|tribute|karaoke|undercover|various|soundtrack|now that|vol)\b/i;
+// A list on screen does not wait longer to learn which record was the original, or for its cover.
+const ALBUM_PATIENCE = 3000, ARCHIVE_PATIENCE = 4000;
+const COLLECTION = new RegExp('\\b(hits|best of|greatest|essentials?|ultimate|anthology|collection|tribute|karaoke|undercover|various|'
+  + 'soundtrack|now that|vol)\\b', 'i');
 
 /** Which song is meant, which one it is on Spotify, and its cover. */
 export function createSongs({ begin, polite, json, patiently, cached, together, file }) {
@@ -17,7 +19,8 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
 
   /** What the databases know about up to 50 songs. Covers on screen have a line of their own, ahead of background work. */
   const lookUp = (lane) => together(async (songs) => {
-    const rows = await json(LABS + 'acr-lookup/json', { lane, ...post(songs.map(([artist, title]) => ({ artist_credit_name: artist, recording_name: title }))) });
+    const question = post(songs.map(([artist, title]) => ({ artist_credit_name: artist, recording_name: title })));
+    const rows = await json(LABS + 'acr-lookup/json', { lane, ...question });
     const answers = [];
     for (const row of rows || []) if (MBID.test(row?.recording_mbid || '')) answers[row.index ?? 0] = {
       recording: row.recording_mbid, release: row.release_mbid, album: row.release_name || null,
@@ -27,13 +30,15 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
   }, { most: 50, wait: 30 });
   const lines = { '': lookUp(''), covers: lookUp('covers'), search: lookUp('search') };
   /** The recording, its first release, and the leading artist's id. */
-  const identify = (artist, title, lane = '') => cached('song', artist + '\n' + plainTitle(title), () => lines[lane]([artist, plainTitle(title)]));
+  const identify = (artist, title, lane = '') => (
+    cached('song', artist + '\n' + plainTitle(title), () => lines[lane]([artist, plainTitle(title)])));
 
   /** Spotify's numbers for a song, on one record if it is named. */
   const spotifyIds = together(async (songs) => {
     const asked = songs.map(([artist, title, album = '']) => ({ artist_name: artist, release_name: album, track_name: title }));
     const rows = (await json(LABS + 'spotify-id-from-metadata/json', { lane: 'covers', ...post(asked) })) || [];
-    return asked.map((q) => rows.find((r) => Object.keys(q).every((k) => (r[k] ?? '') === q[k]))?.spotify_track_ids?.filter((x) => SPOTIFY_ID.test(x)));
+    const answer = (q) => rows.find((r) => Object.keys(q).every((k) => (r[k] ?? '') === q[k]))?.spotify_track_ids;
+    return asked.map((q) => answer(q)?.filter((x) => SPOTIFY_ID.test(x)));
   }, { most: TOGETHER, wait: 30 });
   const firstId = async (songs) => (await Promise.all(songs.map(spotifyIds))).find((ids) => ids?.length)?.[0];
 
@@ -46,12 +51,14 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     const rows = (await json(LABS + 'recording-search/json?' + new URLSearchParams({ query: short + ' ' + artist }), { lane: 'names' })) || [];
     const titles = new Set([songKey(artist, title), versions.length ? '' : songKey(artist, short)]), me = artistKey(artist);
     return rows.map((r) => ({ title: r.recording_name, artist: r.artist_credit_name, release: r.release_mbid || null })).filter(named)
-      .filter((r) => titles.has(songKey(artist, r.title)) && [r.artist, ...credits(r.artist)].some((name) => artistKey(name) === me)).slice(0, 8);
+      .filter((r) => titles.has(songKey(artist, r.title)) && [r.artist, ...credits(r.artist)].some((name) => artistKey(name) === me))
+      .slice(0, 8);
   });
 
   const spotifyUri = (artist, title) => cached('spotify-track', artist + '\n' + title, async () => {
     const guests = guestsIn(title), album = (await identify(artist, title, 'covers').catch(() => null))?.album;
-    let id = await firstId([...(album ? [[artist, title, album]] : []), [artist, title], ...(guests.length ? [[[artist, ...guests].join(', '), title]] : [])]);
+    const withAlbum = album ? [[artist, title, album]] : [], withGuests = guests.length ? [[[artist, ...guests].join(', '), title]] : [];
+    let id = await firstId([...withAlbum, [artist, title], ...withGuests]);
     if (!id) {
       const names = (await alsoFiledAs(artist, title)).flatMap((r) => {
         const all = credits(r.artist), others = all.filter((name) => artistKey(name) !== artistKey(artist)), titles = [title, r.title];
@@ -118,14 +125,16 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
       const plain = !song && !guestsIn(title).length && await firstId([[artist, title]]);
       if (plain) return 'track:' + plain;
       if (!song || guestsIn(title).length || COLLECTION.test(song.album || '')) {
-        const names = [...new Set((await alsoFiledAs(artist, title).catch(() => [])).filter((r) => leads(artist, r.artist)).map((r) => r.artist + '\n' + r.title))];
+        const filed = (await alsoFiledAs(artist, title).catch(() => [])).filter((r) => leads(artist, r.artist));
+        const names = [...new Set(filed.map((r) => r.artist + '\n' + r.title))];
         for (const name of names.slice(0, 3)) {
           const other = await original(await identify(...name.split('\n'), 'covers').catch(() => null));
           if (other) return other;
         }
       }
       if (song?.album && song.release) {
-        // The same songs with and without the record's name: Spotify's list does not know the record, and its first song may be on any collection.
+        // The same songs with and without the record's name: Spotify's list does not know the record, and its first song may be on
+        // any collection.
         const [on, any] = await Promise.all([song.album, ''].map((album) => spotifyIds([artist, plainTitle(title), album]))).catch(() => []);
         if (any?.length > 1 && on?.join() === any.join()) {
           // The original is known and only its picture is late. Better none now than a collection's: the page asks again.
@@ -146,7 +155,8 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
       let bytes = await archivePicture('release/' + release);
       if (!bytes) {
         // Another edition of the same record may have the picture.
-        const about = await patiently(MUSICBRAINZ + 'release/' + release + '?inc=release-groups&fmt=json', { none: true, lane: 'covers' }), group = about?.['release-group']?.id;
+        const question = MUSICBRAINZ + 'release/' + release + '?inc=release-groups&fmt=json';
+        const group = (await patiently(question, { none: true, lane: 'covers' }))?.['release-group']?.id;
         if (MBID.test(group || '')) bytes = await archivePicture('release-group/' + group);
       }
       if (!bytes) return null;

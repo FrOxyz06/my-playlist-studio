@@ -10,6 +10,7 @@ function genreName(name) {
   const whole = name.toLowerCase(), plain = whole.replace(/ music$/, '');
   return SPELLED[plain] || SPELLED[whole] || plain;
 }
+const SPOTIFY_PAGE = /open\.spotify\.com\/artist\/([A-Za-z0-9]{22})/;
 const PLACE = /^(music|culture|folk music|arts?) (of|in) /i; // "music of Lebanon" says where, not what
 const byVotes = (tags) => tags.sort((a, b) => b.count - a.count).slice(0, TOP);
 
@@ -54,14 +55,16 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
     const wanted = songKey(artist, plainTitle(title)), me = artistKey(artist), ids = new Set();
     for (const { title: name, 'artist-credit': [first] = [] } of recordings) {
       const names = [first?.name, first?.artist?.name].filter((n) => typeof n === 'string');
-      if (typeof name === 'string' && songKey(artist, name) === wanted && names.some((n) => artistKey(n) === me) && MBID.test(first.artist?.id)) ids.add(first.artist.id);
+      const fits = typeof name === 'string' && songKey(artist, name) === wanted && names.some((n) => artistKey(n) === me);
+      if (fits && MBID.test(first.artist?.id)) ids.add(first.artist.id);
     }
     return ids.size === 1 ? [...ids][0] : null;
   });
   /** The only artist of this name or alias in MusicBrainz. If the list is longer than one answer, or holds two, nobody can tell. */
   const byName = (artist) => cached('only-artist', artist, async () => {
     const query = `artist:${inQuotes(artist)} OR alias:${inQuotes(artist)}`, key = artistKey(artist);
-    const { artists = [], count = artists.length } = (await patiently(MUSICBRAINZ + 'artist?' + new URLSearchParams({ query, limit: '100', fmt: 'json' }))) || {};
+    const question = new URLSearchParams({ query, limit: '100', fmt: 'json' });
+    const { artists = [], count = artists.length } = (await patiently(MUSICBRAINZ + 'artist?' + question)) || {};
     const same = artists.filter((a) => MBID.test(a.id) && [a, ...(a.aliases || [])].some((x) => artistKey(x.name) === key));
     return same.length === 1 && count <= 100 ? same[0].id : null;
   });
@@ -70,10 +73,14 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
 
   const askFacts = together(async (ids) => {
     const rows = await askWikidata(json, FACTS([...new Set(ids)])), common = new Map();
-    for (const r of rows) if (r.what === 'genre' && !PLACE.test(r.value)) { r.value = genreName(r.value); common.set(r.value, (common.get(r.value) || 0) + 1); }
+    for (const r of rows) {
+      if (r.what !== 'genre' || PLACE.test(r.value)) continue;
+      r.value = genreName(r.value); common.set(r.value, (common.get(r.value) || 0) + 1);
+    }
     return ids.map((mb) => {
       const all = (what) => [...new Set(rows.filter((r) => r.mb === mb && r.what === what).map((r) => r.value))];
-      const facts = { spotify: all('spotify').filter((id) => SPOTIFY_ID.test(id)), photo: all('photo')[0] || null, names: all('name').slice(0, 40) };
+      const spotify = all('spotify').filter((id) => SPOTIFY_ID.test(id));
+      const facts = { spotify, photo: all('photo')[0] || null, names: all('name').slice(0, 40) };
       // Wikidata does not say which genre matters most. The ones shared by more artists are the broader ones, so they go first.
       facts.genres = byVotes(all('genre').filter((tag) => common.has(tag)).map((tag) => ({ tag, count: common.get(tag) }))).map((g) => g.tag);
       return facts.names.length ? facts : null;
@@ -85,14 +92,15 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
   const moreOf = (mbid) => cached('artist-more', mbid, async () => {
     const found = await patiently(MUSICBRAINZ + 'artist/' + mbid + '?inc=url-rels+aliases+genres&fmt=json', { none: true });
     return found && {
-      spotify: (found.relations || []).map((r) => /open\.spotify\.com\/artist\/([A-Za-z0-9]{22})/.exec(r.url?.resource || '')?.[1]).filter(Boolean),
+      spotify: (found.relations || []).map((r) => SPOTIFY_PAGE.exec(r.url?.resource || '')?.[1]).filter(Boolean),
       names: [found, ...(found.aliases || [])].map((x) => x.name).filter((n) => typeof n === 'string').slice(0, 40),
       genres: byVotes((found.genres || []).filter((g) => g.count > 0)).map((g) => g.name),
     };
   });
 
   const askTags = together(async (ids) => {
-    const rows = (await json(LISTENS + 'metadata/artist/?' + new URLSearchParams({ artist_mbids: [...new Set(ids)].join(), inc: 'tag' }))) || [];
+    const question = new URLSearchParams({ artist_mbids: [...new Set(ids)].join(), inc: 'tag' });
+    const rows = (await json(LISTENS + 'metadata/artist/?' + question)) || [];
     return ids.map((id) => {
       const tags = rows.find((r) => (r.artist_mbid || r.mbid) === id)?.tag?.artist || [];
       const list = byVotes(tags.filter((t) => t.genre_mbid && t.count > 0)).map((t) => t.tag);

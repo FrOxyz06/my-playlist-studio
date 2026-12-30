@@ -5,6 +5,7 @@ import { leads } from './names.js';
 import { askWikidata, SONGS_CALLED } from './wikidata.js';
 
 const PATIENCE = 5500; // milliseconds. Whatever has arrived by then is the answer
+const FIRST = 3500; // one slow service must leave time for the rest
 const COMPARED = 25;
 const clean = (songs) => songs.map(({ title, artist, album }) => ({ title, artist, album }));
 
@@ -28,17 +29,20 @@ const core = (title) => { const { base } = splitTitle(title); return base.replac
  * One line per song, the one most likely meant first: songs that hold every word that was typed, then titles without other words,
  * then by fame. An obscure cover carries the same title as the original, but no encyclopedia writes about it. Between singers of one
  * title, `heard` counts as much as fame: an article is often filed under who wrote a song, while people listen to who made it known.
+ * A famous song without a count is one ListenBrainz files elsewhere, not one nobody hears, so it gets the usual count of the others.
  */
 export function rank(query, found) {
   const asked = words(query), wantsVersion = splitTitle('x - ' + query).versions.length > 0, songs = [];
-  const holds = (list, word) => list.some((w) => alike(w, word));
+  const whole = squash(asked.join(' ')), holds = (list, word) => list.some((w) => alike(w, word));
   for (const [order, t] of found.entries()) {
     const title = words(core(t.title)), by = words(t.artist), all = [...words(t.title), ...by];
     const spelled = title.every((word) => asked.includes(word));
     const rest = asked.filter((word) => !by.includes(word)); // "kate" is not a slip for "Kite" when Kate Bush is meant
     const entry = {
       ...t, order, version: wantsVersion ? splitTitle(t.title).versions.join() : '',
-      missing: asked.filter((word) => !holds(all, word)).length, plain: spelled || title.every((word) => holds(rest, word)), spelled,
+      missing: asked.filter((word) => !holds(all, word)).length,
+      exact: [whole, squash(rest.join(' '))].some((text) => text && alike(squash(title.join(' ')), text)),
+      plain: spelled || title.every((word) => holds(rest, word)), spelled,
       fame: t.fame || 0, heard: t.heard || 0, extra: all.filter((word) => !asked.includes(word)).length,
     };
     const same = songs.find((s) => (t.recording && s.recording === t.recording) || (s.version === entry.version
@@ -47,11 +51,17 @@ export function rank(query, found) {
     // The more famous entry has the right spelling; the other may know the record.
     const [best, other] = entry.fame > same.fame ? [entry, same] : [same, entry];
     const album = best.album || (squash(best.title) === squash(other.title) ? other.album : undefined);
-    const both = { plain: same.plain || entry.plain, spelled: same.spelled || entry.spelled, missing: Math.min(same.missing, entry.missing) };
-    Object.assign(same, best, both, { album, order: Math.min(same.order, order), heard: Math.max(same.heard, entry.heard), recording: best.recording || other.recording });
+    const both = { plain: same.plain || entry.plain, spelled: same.spelled || entry.spelled, exact: same.exact || entry.exact };
+    Object.assign(same, best, both, {
+      album, order: Math.min(same.order, order), missing: Math.min(same.missing, entry.missing),
+      heard: Math.max(same.heard, entry.heard), recording: best.recording || other.recording,
+    });
   }
-  const known = (s) => (s.fame >= 5 || s.heard ? 1 : 0), weight = (s) => Math.log1p(s.fame) + Math.log1p(s.heard);
-  return songs.sort((a, b) => a.missing - b.missing || b.plain - a.plain || known(b) - known(a) || b.spelled - a.spelled
+  const counts = songs.filter((s) => s.exact && s.heard).map((s) => Math.log1p(s.heard));
+  const usual = counts.reduce((sum, n) => sum + n, 0) / (counts.length || 1);
+  const known = (s) => (s.fame >= 5 || s.heard ? 1 : 0);
+  const weight = (s) => Math.log1p(s.fame) + (s.heard ? Math.log1p(s.heard) : s.fame >= 5 ? usual : 0);
+  return songs.sort((a, b) => a.missing - b.missing || b.plain - a.plain || b.exact - a.exact || known(b) - known(a) || b.spelled - a.spelled
     || weight(b) - weight(a) || a.extra - b.extra || a.order - b.order)
     .map(({ title, artist, album, recording }) => ({ title, artist, album, recording }));
 }
@@ -60,13 +70,17 @@ const fameOf = (song, all) => Math.max(0, ...all.filter((t) => t.artist === song
 export function createSearch({ begin, json }, { recognise }) {
   const lane = 'search', limit = PATIENCE;
   const byName = async (query) => ((await json(LABS + 'recording-search/json?' + new URLSearchParams({ query }), { lane, limit })) || [])
-    .map((r) => ({ title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined, recording: r.recording_mbid })).filter(named);
+    .map((r) => ({
+      title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined, recording: r.recording_mbid,
+    })).filter(named);
   /** Songs that encyclopedias know. A song with several performers goes to the best known of them, unless one was typed. */
-  async function byFame(query, text = query) {
-    const rows = (await askWikidata(json, SONGS_CALLED(words(text)), { lane, limit })).filter(named), songs = new Map(), typed = words(query);
+  async function byFame(query, text = query, slips = false) {
+    const rows = (await askWikidata(json, SONGS_CALLED(words(text), slips), { lane, limit })).filter(named);
+    const songs = new Map(), typed = words(query);
     const weight = (r) => (words(r.artist).every((w) => typed.includes(w)) ? 1e6 : 0) + Number(r.weight || 0);
     for (const r of rows) if (!songs.has(r.item) || weight(r) > weight(songs.get(r.item))) songs.set(r.item, r);
-    return [...songs.values()].map(({ title, artist, fame }) => ({ title: title.replace(/ \((song|single)\)$/i, ''), artist, fame: Number(fame) || 0 }));
+    return [...songs.values()].map(({ title, artist, fame }) => (
+      { title: title.replace(/ \((song|single)\)$/i, ''), artist, fame: Number(fame) || 0 }));
   }
   /**
    * How much a few songs are listened to: the strength of all their ties to other songs at ListenBrainz. Also says which of them are the
@@ -84,13 +98,15 @@ export function createSearch({ begin, json }, { recognise }) {
     /** Songs by name, from all music. What was typed is never written to disk. */
     search: begin(async (query) => {
       if (!words(query).length) return [];
-      const until = Date.now() + PATIENCE, soon = (task) => within(until - Date.now(), task.catch(() => null));
-      const [plain, famous] = await Promise.all([byName(query), byFame(query)].map(soon));
+      const until = Date.now() + PATIENCE, soon = (task, most = PATIENCE) => within(Math.min(most, until - Date.now()), task.catch(() => null));
+      const [plain, famous] = await Promise.all([byName(query), byFame(query)].map((task) => soon(task, FIRST)));
       if (!plain && !famous) throw new Error('No service answered.');
       // Only the search by name forgives every typing error. The title it understood is then looked for among the famous songs.
       const [best] = rank(query, plain || []), read = best ? words(best.title + ' ' + best.artist) : [];
-      const corrected = best && !famous?.length && words(query).some((word) => !read.includes(word)) && core(best.title);
-      const second = corrected && until - Date.now() > 500 ? await soon(byFame(query, corrected)) : null;
+      const corrected = best && words(query).some((word) => !read.includes(word)) ? core(best.title) : null;
+      // When it understood nothing better, the slip may be the title of an unknown song. Then famous songs are searched for near words.
+      const again = famous && !famous.length && until - Date.now() > 500;
+      const second = again ? await soon(byFame(query, corrected || query, !corrected)) : null;
       const all = [...(plain || []), ...(famous || []), ...(second || [])], first = rank(query, all);
       if (first.length > 1 && until - Date.now() > 300) {
         // Only the ones at the top are compared; the rest keep their place.
