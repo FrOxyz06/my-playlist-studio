@@ -368,6 +368,7 @@ main:has(.listening-head) { scroll-padding-top: 80px; }
 /* Artists: always a square. Free photos may be cropped to it. Covers and pictures from Spotify stay whole. */
 .face { position: relative; display: block; width: var(--face, 100%); aspect-ratio: 1; border-radius: 4px; }
 .face img { animation: appear var(--move); }
+:root:not([data-theme=dark]) :is(.face, .art) img { box-shadow: 0 0 0 1px rgb(0 0 0 / .1); } /* around it, never on it: a white cover keeps its edge on a white page */
 .face.photo:not(.whole) img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
 .face.tall:not(.whole) img { object-position: 50% 12%; }
 .face-link { border-radius: 4px; }
@@ -377,6 +378,7 @@ main:has(.listening-head) { scroll-padding-top: 80px; }
 .person { display: grid; justify-items: center; align-content: start; min-width: 0; border-radius: var(--radius-s); text-align: center; }
 .person b, .person small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person b { margin-top: 10px; font-weight: 560; }
+.people:not(.many) .person b { white-space: normal; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .person small { color: var(--ink-3); font-size: 13px; }
 .person .listen { width: 100%; }
 .person .art { width: 100%; height: auto; aspect-ratio: 1; }
@@ -640,7 +642,6 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
   .tiles { gap: 22px 16px; }
   .people:not(.many, .few) { gap: 12px; }
   .people b { font-size: 13px; }
-  .people:not(.many) .person b { white-space: normal; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .artist-page { --portrait: 140px; }
   .artist-head { padding-top: 22px; }
   .artist-in { gap: 22px; padding-bottom: 14px; }
@@ -696,7 +697,7 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
 /* Little room: the reason follows the artist, on the same line. */
 /* With this much room the artist gets a column of their own, so the length does not stand far from the words. */
 @container songs (min-width: 1250px) {
-  .tracks { --places: 22px 44px fit-content(26rem) minmax(12rem, 1fr) minmax(16rem, 1.4fr) 38px 122px; }
+  .tracks { --places: 22px 44px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 38px 122px; }
   .track-main { display: contents; }
   .track-main span { font-size: 14px; }
 }

@@ -18,7 +18,9 @@ export function renderSettings(main, { id, returning, importFiles, go }) {
   });
   const list = h('nav', { class: 'settings-nav', 'aria-label': 'Settings' }, parts.map(({ name, title }) =>
     h('button', { type: 'button', dataset: { name }, onClick: () => open(name) }, title)));
+  let opened = 0;
   const open = (name) => {
+    opened = performance.now();
     const { node } = parts.find((p) => p.name === name) || parts[0];
     node.scrollIntoView();
     node.firstChild.focus({ preventScroll: true });
@@ -36,15 +38,17 @@ export function renderSettings(main, { id, returning, importFiles, go }) {
   for (const p of parts) p.draw();
   main.replaceChildren(page);
   mark(parts[0].name);
-  // The section at the top of the window is the one named in the list.
+  // The section at the top of the window is the one named in the list. The last ones are too short to get there, so the end of the
+  // page belongs to the last, unless one of them was just chosen.
+  const follows = () => performance.now() - opened > 400, last = parts.at(-1).name;
+  const atEnd = () => main.scrollTop > 0 && main.scrollTop + main.clientHeight >= main.scrollHeight - 2;
   const seen = new IntersectionObserver((entries) => {
     const now = entries.filter((e) => e.isIntersecting).at(-1);
-    if (now) mark(now.target.dataset.name);
+    if (now && follows()) mark(atEnd() ? last : now.target.dataset.name);
   }, { root: main, rootMargin: '-10% 0px -80%' });
   for (const p of parts) seen.observe(p.node);
-  // The last ones are too short to reach the top, so the end of the page belongs to the last.
   page.append(h('i', { class: 'page-end' }));
-  new IntersectionObserver(([end]) => { if (end.isIntersecting && main.scrollTop > 0) mark(parts.at(-1).name); }, { root: main })
+  new IntersectionObserver(([end]) => { if (end.isIntersecting && atEnd() && follows()) mark(last); }, { root: main })
     .observe(page.lastChild);
   if (id && !returning) requestAnimationFrame(() => open(id));
 }

@@ -34,7 +34,7 @@ const COMMANDS = [
 const KEPT = 3; // kept playlists on show before anything is typed
 
 export function openSearch({ title = 'Search', songsOnly = false, pick = null, query: first = '' } = {}) {
-  document.querySelector('.palette')?.close();
+  for (const old of document.querySelectorAll('.palette')) { old.close(); old.remove(); }
   const input = h('input', {
     type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'palette-list', 'aria-label': title, value: first,
     placeholder: songsOnly ? 'Find any song' : 'Search songs, artists and commands', autocomplete: 'off', spellcheck: false,
