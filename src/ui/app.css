@@ -590,6 +590,7 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
 .decisions { display: grid; gap: 4px; }
 .decision { display: flex; align-items: center; gap: 16px; min-height: 52px; }
 .decision .hint { flex: 1; }
+.decisions > .hint { padding-bottom: 8px; }
 .decision .button { min-width: 190px; justify-content: center; }
 .palette { width: min(620px, calc(100vw - 32px)); margin-top: 88px; overflow: hidden; }
 .palette-field { display: flex; align-items: center; gap: 10px; padding-left: 20px; border-bottom: 1px solid var(--line); color: var(--ink-3); }

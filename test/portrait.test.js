@@ -139,18 +139,17 @@ test('a row that would be left without people keeps them, even if they stand els
 });
 test('the faster search for related songs gives exactly the same answer, in the same order', () => {
   /** How it was worked out before. */
-  const before = (neighbors, seed) => {
-    const source = neighbors.links[seed], out = new Map();
-    if (!source) return out;
-    for (const [mid, v] of source.row) for (const [s, w] of neighbors.links[mid]?.row || []) if (s !== seed) out.set(s, (out.get(s) || 0) + v * w);
+  const before = ({ from, ids, values, norms }, seed) => {
+    const out = new Map(), row = (s) => Array.from({ length: from[s + 1] - from[s] }, (_, i) => [ids[from[s] + i], values[from[s] + i]]), source = row(seed);
+    for (const [mid, v] of source) for (const [s, w] of row(mid)) if (s !== seed) out.set(s, (out.get(s) || 0) + v * w);
     let strongest = 0;
-    for (const v of source.row.values()) strongest = Math.max(strongest, v);
-    for (const [s, dot] of out) out.set(s, dot / (source.norm * neighbors.links[s].norm));
-    for (const [s, v] of source.row) out.set(s, (out.get(s) || 0) + v / strongest);
+    for (const [, v] of source) strongest = Math.max(strongest, v);
+    for (const [s, dot] of out) out.set(s, dot / (norms[seed] * norms[s]));
+    for (const [s, v] of source) out.set(s, (out.get(s) || 0) + v / strongest);
     return out;
   };
   let compared = 0;
-  sample.neighbors.links.forEach((_, s) => { const old = [...before(sample.neighbors, s)]; compared += old.length; assert.deepEqual([...related(sample.neighbors, s)], old); });
+  sample.neighbors.norms.forEach((_, s) => { const old = [...before(sample.neighbors, s)]; compared += old.length; assert.deepEqual([...related(sample.neighbors, s)], old); });
   assert.ok(compared > 1000);
 });
 test('a genre leads only if it brings people no earlier one has shown', () => {

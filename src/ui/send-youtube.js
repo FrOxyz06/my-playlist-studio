@@ -169,7 +169,7 @@ export function sendToYouTube(playlist, save) {
       h('form', { class: 'options', onSubmit: pasted },
         h('p', { class: 'hint' }, link('Find it on YouTube', searchPage(song.track)), ', then copy its link.'),
         field('Paste a YouTube link', paste), out,
-        h('button', { class: 'button', type: 'submit' }, 'Use this link'))), { align: 'end', label: 'Choose a video' });
+        h('button', { class: 'button primary', type: 'submit' }, 'Use this link'))), { align: 'end', label: 'Choose a video' });
   }
 
   async function findAll(list) {

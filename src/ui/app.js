@@ -6,8 +6,9 @@ import { focusFind, hasEditor, redraw, renderMake, startWith, undo } from './mak
 import { playlistArt } from './covers.js';
 import { renderArtist } from './artist.js';
 import { renderGenres } from './genres.js';
-import { renderHome } from './home.js';
+import { remindHome, renderHome } from './home.js';
 import { renderListening } from './listening.js';
+import * as store from './store.js';
 import { deleteEverything, renderSettings } from './settings.js';
 import { askOnline, enrich } from './lookups.js';
 import { back, canGoBack, go, onRoute, refresh, startOver } from './route.js';
@@ -211,15 +212,31 @@ bus.addEventListener('playlists', drawSidebar);
 bus.addEventListener('accounts', drawTitlebar);
 bus.addEventListener('online', () => { redraw(); drawSidebar(); if (['home', 'artist', 'genres', 'listening'].includes(state.view)) refresh(); enrich(); });
 
+/**
+ * Show Home as it was last time, and the kept playlists, while the history is still being read. The page looks in the storage itself,
+ * because the worker is only just starting. Anything pressed meanwhile is answered once the history is there.
+ */
+async function openEarly() {
+  const [summary, playlists, seen] = await Promise.all([store.get('kv', 'opening'), store.all('playlists'), store.get('kv', 'home')]);
+  if (!summary?.ready) return null;
+  setSummary(summary);
+  await loadPlaylists(playlists);
+  remindHome(seen);
+  startOver('home');
+  return summary;
+}
+
 async function start() {
   drawTitlebar(); drawSidebar();
   let signedIn = false, problem = null;
   const session = spotify.start().then((v) => { signedIn = v; }, (error) => { problem = error; });
   try {
-    const summary = await ask('load');
+    const loading = ask('load');
+    loading.catch(() => {}); // reported below, once it is waited for
+    const early = await openEarly().catch(() => null), summary = await loading;
     setSummary(summary);
-    await loadPlaylists();
-    startOver(summary.ready ? 'home' : 'make');
+    if (!early) await loadPlaylists();
+    if (!early || summary.plays !== early.plays) startOver(summary.ready ? 'home' : 'make');
     if (summary.migrated) { toast(`Moved ${plural(summary.migrated, 'play')} over from your earlier version.`); if (!online.asked()) askOnline(); }
   } catch (error) { main.replaceChildren(h('div', { class: 'welcome' }, h('div', {}, h('h1', {}, 'Your library could not be opened'), h('p', { class: 'lead' }, error.message + ' Nothing has been deleted.')), h('div', { class: 'row' }, button('Try again', () => location.reload(), { kind: 'primary' }), button('Delete everything', () => confirmSheet('Start over with an empty library?', 'This deletes the listening history, kept playlists and taste settings on this computer. You can import your history again afterwards.', 'Delete everything', () => deleteEverything(go)), { kind: 'danger' })))); return; }
   await session;

@@ -156,6 +156,12 @@ function describeNote(n) {
   if (n.kind === 'offline') return note('alert', state.summary.ready ? 'The music databases could not be reached, so these are all songs you know.' : 'The music databases could not be reached.', button('Try again', recompose));
   if (n.kind === 'sample') return note('search', 'The sample listener is fictional, so there is nothing real to discover from. Import your own history to find new music.');
   if (n.kind === 'few-new') return note('search', n.got ? 'Found ' + n.got + ' of ' + n.wanted + ' new songs for this mix. The rest are songs you know.' : 'No new songs were found for this mix. Try another starting song.');
+  if (n.kind === 'few-known')
+    return note('search', (n.got ? 'Only ' + plural(n.got, 'new song') : 'No new songs') + ' by artists you know '
+      + (n.got === 1 ? 'was' : 'were') + ' found this time. The others are by new artists.');
+  if (n.kind === 'little-known')
+    return note('search', 'Similar songs were found for only ' + n.answered + ' of the ' + n.asked
+      + ' favorites tried, so some of these may just be worldwide hits.');
   if (n.kind === 'short') {
     if (!n.got) return note('alert', 'Nothing in your history fits this yet. Try a wider period or fewer choices.');
     return note('alert', 'Your history has ' + plural(n.got, 'song') + ' for this, not ' + n.wanted + '.' + widen(current().recipe, n.capped));

@@ -302,6 +302,13 @@ app.whenReady().then(async () => {
     await reload(); await until(() => document.querySelector('.shelf-item'), 'shelf'); await run(() => document.querySelector('.shelf-item').click()); await sleep(200); assert.deepEqual(await titles(), kept);
     await click('More'); await sleep(100); await click('Delete playlist'); await until(() => !document.querySelector('.shelf-item'), 'deleted'); await click('Undo'); await until(() => document.querySelector('.shelf-item'), 'restored');
   });
+  await check('Home is the same after opening again, and what is pressed while the history is being read still works', async () => {
+    const before = await keys(), seen = () => run(() => [...document.querySelectorAll('.today h2, .tile b, .person b')].map((n) => n.textContent)); await click('Home'); await until(() => document.querySelector('.today h2') && document.querySelector('.tile'), 'Home'); const home = await seen(); await sleep(200);
+    page.reload(); await within(400, () => [...document.querySelectorAll('.nav')].some((b) => /Make a playlist/.test(b.title)), 'the sidebar'); await click('Make a playlist'); await within(400, () => document.querySelectorAll('.track').length, 'the last playlist'); assert.deepEqual(await keys(), before);
+    await click('Home'); await until(() => document.querySelector('.tile'), 'Home again'); assert.deepEqual(await seen(), home); await click('Make a playlist'); await until(() => document.querySelector('.track'), 'the playlist');
+    await click('Different songs');
+    await until((old) => { const now = [...document.querySelectorAll('.track')].map((r) => r.dataset.key); return now.length === old.length && now.join() !== old.join(); }, 'other songs', before);
+  });
   await check('an import can be undone', async () => {
     const before = await run(async () => (await import('/src/ui/state.js')).state.summary.plays);
     await drop('StreamingHistory_music_1.json', JSON.stringify([{ endTime: '2024-02-02 10:00', artistName: 'Constructor', trackName: '__proto__', msPlayed: 200000 }, { endTime: '2024-02-03 10:00', artistName: '__proto__', trackName: 'Constructor', msPlayed: 200000 }])); await until(() => /Added 2 plays/.test(document.getElementById('toasts').innerText), 'odd names');

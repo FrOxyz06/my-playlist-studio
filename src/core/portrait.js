@@ -1,4 +1,4 @@
-import { compose, daysSince, DEFAULT_RECIPE, describe, DORMANT_DAYS, MOMENTS, preference } from './compose.js';
+import { compose, daysSince, DEFAULT_RECIPE, describe, DORMANT_DAYS, MOMENTS, wanted } from './compose.js';
 import { yearAgo } from './insights.js';
 import { DAY } from './profile.js';
 import { artistKey } from './text.js';
@@ -79,9 +79,9 @@ function heyday(engine, wanted) {
 
 /** Strongest songs played next to these ones, as [song, strength]. */
 function playedBeside(engine, songs) {
-  const near = new Map();
+  const near = new Map(), { from, ids, values } = engine.neighbors;
   for (const s of songs) {
-    for (const [other, strength] of engine.neighbors.links[s]?.row || []) near.set(other, (near.get(other) || 0) + strength);
+    for (let i = from[s]; i < from[s + 1]; i++) near.set(ids[i], (near.get(ids[i]) || 0) + values[i]);
   }
   return [...near].filter(([s]) => isLoved(engine, s)).sort((a, b) => b[1] - a[1]);
 }
@@ -101,7 +101,7 @@ function onePerArtist(items, artistOf, amount) {
 function pickSong(engine, { today, skip, blocked }) {
   const { profile } = engine;
   const ranked = (flavor, enough) => {
-    const score = preference(profile, flavor);
+    const score = wanted(engine, flavor);
     return [...score.keys()].filter((s) => score[s] > 0 && enough(s) && !blocked(s)).sort((a, b) => score[b] - score[a]).slice(0, 60);
   };
   let choices = ranked('forgotten', (s) => profile.days[s] >= 3);

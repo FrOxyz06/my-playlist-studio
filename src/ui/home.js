@@ -8,42 +8,60 @@ import { askOnline } from './lookups.js';
 import { listen, openReady, seedOf, startWith } from './make.js';
 import { go, refresh } from './route.js';
 import { ask, colorOf, online, state } from './state.js';
+import * as store from './store.js';
 
 const KEPT = 3; // fewer kept playlists than this leave a row empty, and the sidebar has them already
+const PATIENCE = 400; // ms to wait for today's answers before showing the ones from last time
 let skip = 0; // how many songs of the day were passed over
+let before = null; // what Home showed last time, only while the program opens
+export const remindHome = (seen) => { before = seen || null; };
 
 /** Home: one song worth hearing again, playlists that are ready, and the people behind them. New every day. */
 export async function renderHome(main, { importHistory }) {
   const back = backdrop(), hero = h('section', { class: 'today', 'aria-label': 'A song to bring back' }),
     rest = h('div', { class: 'page wide shelves' }, waitingTiles());
   fill(main, h('div', { class: 'home' }, back, h('h1', { class: 'hidden' }, 'Home'), hero, rest));
+  const seen = before, song = ask('songOfTheDay', { skip });
+  before = null;
+  song.catch(() => {}); // said below
   let first, data;
   try {
-    first = await ask('songOfTheDay', { skip });
+    if (seen && await Promise.race([song.then(() => false), new Promise((r) => { setTimeout(r, PATIENCE, true); })])) {
+      drawSong(seen.first);
+      drawShelves(seen.first, seen.data);
+      const now = { first: await song, data: await ask('home') };
+      // Usually nothing changed since. A new day brings another song and other playlists.
+      if (rest.isConnected && JSON.stringify(now) !== JSON.stringify(seen)) refresh();
+      return;
+    }
+    first = await song;
     if (!rest.isConnected) return;
     if (first?.song) drawSong(first); else hero.remove(); // at once: with a long history the playlists take a moment longer
     data = await ask('home');
   } catch { /* said below */ }
   if (!rest.isConnected) return;
   if (!data) return fill(rest, empty('Home could not be put together', 'Your history is still here.', button('Try again', refresh)));
+  drawShelves(first, data);
+  if (!skip && first.song && !state.summary.sample) store.put('kv', 'home', { first, data }).catch(() => {}); // only a head start
 
-  const kept = state.playlists.filter((p) => p.tracks.length).slice(0, 6), about = tellApart(state.playlists), isNew = once();
-  if (!first.song && !data.mixes.length && !data.artists.length) return fill(rest, empty('Nothing to bring back yet',
-    'Your history holds no song you listened to for long enough, or you asked not to have them suggested.',
-    button('Import history', importHistory, { kind: 'primary', glyph: 'upload' })));
-  fill(rest,
-    data.mixes.length > 0 && shelf('Ready to play',
-      tiles(data.mixes.map((m) => ({ ...m, detail: names(m.tracks), run: () => openReady(m) }))), 'Make your own', () => go('make')),
-    data.artists.length > 0 && shelf(data.stopped ? 'Who you play most' : 'Who you play most now', [
-      h('div', { class: 'people' }, data.artists.map((a) => artistLink(a, { isNew }))), photoOffer()], 'All artists', () => go('genres')),
-    kept.length >= KEPT && shelf('Playlists you kept',
-      tiles(kept.map((p) => ({ ...p, detail: about.get(p.id), run: () => go('playlist', p.id) })), { anyLead: true })),
-    data.stopped && !state.summary.sample && h('p', { class: 'note' }, icon('upload'),
-      h('span', {}, `Your history stops on ${day(data.until, { day: 'numeric', month: 'long', year: 'numeric' })}. `
-        + 'A newer export keeps this page up to date.')),
-    online.on() && h('p', { class: 'hint' }, 'Covers from Spotify and the Cover Art Archive. '
-      + (online.photos() ? 'Where a photo comes from is said on the page of each artist.' : '')));
-
+  function drawShelves(first, data) {
+    const kept = state.playlists.filter((p) => p.tracks.length).slice(0, 6), about = tellApart(state.playlists), isNew = once();
+    if (!first.song && !data.mixes.length && !data.artists.length) return fill(rest, empty('Nothing to bring back yet',
+      'Your history holds no song you listened to for long enough, or you asked not to have them suggested.',
+      button('Import history', importHistory, { kind: 'primary', glyph: 'upload' })));
+    fill(rest,
+      data.mixes.length > 0 && shelf('Ready to play',
+        tiles(data.mixes.map((m) => ({ ...m, detail: names(m.tracks), run: () => openReady(m) }))), 'Make your own', () => go('make')),
+      data.artists.length > 0 && shelf(data.stopped ? 'Who you play most' : 'Who you play most now', [
+        h('div', { class: 'people' }, data.artists.map((a) => artistLink(a, { isNew }))), photoOffer()], 'All artists', () => go('genres')),
+      kept.length >= KEPT && shelf('Playlists you kept',
+        tiles(kept.map((p) => ({ ...p, detail: about.get(p.id), run: () => go('playlist', p.id) })), { anyLead: true })),
+      data.stopped && !state.summary.sample && h('p', { class: 'note' }, icon('upload'),
+        h('span', {}, `Your history stops on ${day(data.until, { day: 'numeric', month: 'long', year: 'numeric' })}. `
+          + 'A newer export keeps this page up to date.')),
+      online.on() && h('p', { class: 'hint' }, 'Covers from Spotify and the Cover Art Archive. '
+        + (online.photos() ? 'Where a photo comes from is said on the page of each artist.' : '')));
+  }
   async function drawSong({ song, beside, choices }) {
     const isNew = once();
     let tried;

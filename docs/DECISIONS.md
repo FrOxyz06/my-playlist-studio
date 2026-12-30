@@ -106,6 +106,7 @@ A second walk through both apps side by side, with the owner's own history, show
 - *Add a song* comes after the last song. *Share or export* is a button instead of hidden behind the three dots.
 - *Artists and genres* offers *Look up genres* on the page. It used to point to Settings.
 - Genre lookups wait while a search for new music runs, because both use the same slow, free services.
+- Where artists are from only changes the order of new songs. It is worked out for each search, never saved about the person, never shown, and a late answer never holds up a list.
 
 ## The cover leads the page
 

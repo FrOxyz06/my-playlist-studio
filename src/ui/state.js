@@ -177,8 +177,8 @@ desktop?.onClosing?.(async () => {
   } finally { desktop.saved(); }
 });
 
-export async function loadPlaylists() {
-  const all = await ask('playlists'), open = new Map(state.playlists.map((p) => [p.id, p])), { sample } = state.summary;
+export async function loadPlaylists(stored = null) {
+  const all = stored || (await ask('playlists')), open = new Map(state.playlists.map((p) => [p.id, p])), { sample } = state.summary;
   // What is already open is the newest copy. Replacing it would strand the editor's changes.
   state.playlists = [...(sample ? state.playlists.filter((p) => p.sample) : []), ...all.filter((p) => p.id !== 'draft').map((p) => open.get(p.id) || p)].sort((a, b) => b.created - a.created);
   if (!sample) state.draft ??= all.find((p) => p.id === 'draft') || null;

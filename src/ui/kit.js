@@ -114,10 +114,16 @@ export function sheet(title, body, { wide = false, busy = () => false, onClose, 
   document.body.append(dialog);
   dialog.showModal();
   // The keyboard starts on the first choice, not on the cross. Some sheets are filled only after they open.
+  const inside = dialog.lastChild;
+  const begin = () => {
+    const first = inside.querySelector('button:not(:disabled), input, select, summary, a[href]');
+    if (first && !inside.contains(document.activeElement)) first.focus();
+    return !!first;
+  };
   queueMicrotask(() => {
-    const inside = dialog.lastChild;
-    if (inside.contains(document.activeElement)) return;
-    inside.querySelector('button:not(:disabled), input, select, summary, a[href]')?.focus();
+    if (begin()) return;
+    const filled = new MutationObserver(() => { if (begin()) filled.disconnect(); });
+    filled.observe(inside, { childList: true, subtree: true });
   });
   return { dialog, close };
 }

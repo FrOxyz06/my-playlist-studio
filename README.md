@@ -80,7 +80,7 @@ Sending the same playlist again asks whether to update it or make a new one. If 
 ```sh
 npm test            # unit tests, about a second
 npm run test:app    # drives the real desktop app in a temporary profile
-npm run bench       # compares the 1.0.21 and 2.0 recommenders on a made-up listener
+npm run bench       # compares 1.0.21, 2.0 and simple rules on a made-up listener
 npm run bench -- path/to/your/history   # the same on real files; prints totals only
 npm run dist:win    # builds the installer into dist/, never publishes
 npm run test:packaged   # checks the built app: it starts, and refuses changed code
@@ -103,6 +103,6 @@ Raise the version in `package.json` and `package-lock.json`, update `RELEASE_NOT
 
 ## Known limits
 
-- The recommender was measured on one real listener and one made-up one. Suggestions of songs you have never played have not been measured.
+- The recommender was measured on one real listener and on made-up ones. For some, simply counting plays is a few points better. Whether people like the new songs it suggests has not been measured.
 - Spotify no longer offers audio features to new apps, so "goes with" means *played together*, not *sounds alike*.
 - Encrypted ZIPs and ZIPs over 4 GB must be extracted first.
