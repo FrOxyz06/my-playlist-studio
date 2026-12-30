@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blend } from '../src/core/blend.js';
 import { alternatives, compose, remembering } from '../src/core/compose.js';
-import { anchors, mergeCandidates } from '../src/core/discover.js';
+import { anchors, mergeCandidates, songsBy } from '../src/core/discover.js';
 import { createEngine } from '../src/core/engine.js';
 import { backtest, cutoffs, future, mean } from '../src/core/evaluate.js';
 import { addPlays, emptyLibrary } from '../src/core/history.js';
@@ -271,4 +271,34 @@ test('with no history, one chosen song still makes a playlist', () => {
   const e = createEngine(emptyLibrary(), {}), pool = Array.from({ length: 40 }, (_, i) => ({ key: 'a' + i + '|t', title: 'T', artist: 'A' + i, score: 1 - i / 50, because: ['Yellow'] }));
   const { tracks, notes } = compose(e, { seeds: [{ type: 'song', title: 'Yellow', artist: 'Coldplay' }], newness: 1, length: 12 }, pool);
   assert.equal(tracks.length, 12); assert.equal(tracks[0].title, 'Yellow'); assert.equal(notes.length, 0); assert.ok(tracks.slice(1).every((t) => t.isNew));
+});
+test('new songs come from known artists as often as promised', () => {
+  const e = build(Array.from({ length: 20 }, (_, i) => ['Known ' + i, 'Played', i + 1])), song = (artist, n) => ({ artist, title: 'New ' + n, act: artistKey(artist), key: songKey(artist, 'New ' + n), score: 1 - n / 100 });
+  const pool = Array.from({ length: 60 }, (_, n) => [{ ...song('Stranger ' + n, n) }, { ...song('Known ' + (n % 20), n), knownArtist: true, score: 0.1 }]).flat();
+  for (const [adventure, share] of [[0.15, 0.75], [0.5, 0.5], [0.9, 0.1]]) {
+    const { tracks, notes } = compose(e, { newness: 1, adventure, length: 40 }, pool), known = tracks.filter((t) => t.artist.startsWith('Known')).length / 40;
+    assert.ok(Math.abs(known - share) <= 0.03, `${adventure}: ${known}`); assert.deepEqual(notes, []);
+  }
+  const few = compose(e, { newness: 1, adventure: 0.15, length: 20 }, pool.filter((t) => !t.knownArtist || t.artist === 'Known 1'));
+  assert.equal(few.tracks.filter((t) => t.isNew).length, 20); assert.ok(few.notes.some((n) => n.kind === 'few-known'), 'and it says so when there are too few');
+});
+test('a new artist brings one song before anyone brings two; unseen new songs come first', () => {
+  const pool = Array.from({ length: 90 }, (_, i) => ({ artist: 'N' + (i % 30), title: 'S' + i, act: 'n' + (i % 30), key: `n${i % 30}|s${i}`, score: 1 / (1 + i) })), e = build([['A', 'One', 1]]), seen = new Set();
+  let avoid = [];
+  for (let salt = 1; salt <= 3; salt++) {
+    const { tracks } = compose(e, { newness: 1, length: 25, salt, avoid }, pool), fresh = tracks.filter((t) => t.isNew);
+    assert.equal(new Set(fresh.map((t) => t.act)).size, 25); assert.ok(fresh.every((t) => !seen.has(t.key)), 'press ' + salt);
+    fresh.forEach((t) => seen.add(t.key)); avoid = remembering(avoid, tracks);
+  }
+});
+test('an artist played once is started from songs they are known for', async () => {
+  const lists = { [songKey('Beyoncé', 'Halo')]: [[{ artist: 'Rihanna', title: 'Umbrella' }, { artist: 'Adele', title: 'Hello' }]],
+    [songKey('Rihanna', 'Umbrella')]: [[{ artist: 'Beyoncé feat. Jay-Z', title: 'Crazy in Love' }, { artist: 'Beyoncé', title: 'Halo' }]],
+    [songKey('Adele', 'Hello')]: [[{ artist: 'Beyoncé', title: 'Formation (Live)' }, { artist: 'Beyoncé', title: 'Irreplaceable' }, { artist: 'Jay-Z & Beyoncé', title: 'Bonnie' }]] };
+  const ask = { similar: async (t) => lists[songKey(t.artist, t.title)] || [], search: async () => { throw new Error('offline'); } };
+  const have = [{ artist: 'Beyoncé', title: 'Halo', key: songKey('Beyoncé', 'Halo') }];
+  assert.deepEqual((await songsBy('Beyoncé', have, ask)).map((t) => t.title), ['Crazy in Love', 'Irreplaceable']);
+  const stranger = await songsBy('SZA', [], { similar: ask.similar, search: async () => [{ artist: 'SZA', title: 'Good Days' }, { artist: 'Tede', title: 'Sza' }, { artist: 'Isaiah Rashad feat. SZA', title: 'Ronnie Drake' }] });
+  assert.deepEqual(stranger.map((t) => t.title), ['Good Days']);
+  assert.deepEqual(await songsBy('Nobody', [], ask), [], 'a failed search is not an error');
 });

@@ -2,7 +2,7 @@
 // or ranking thousands of songs never blocks a click.
 import { blend } from '../core/blend.js';
 import { alternatives, compose, resolveSong, wanted } from '../core/compose.js';
-import { anchors, mergeCandidates } from '../core/discover.js';
+import { anchors, mergeCandidates, songsBy } from '../core/discover.js';
 import { createEngine } from '../core/engine.js';
 import { backtest } from '../core/evaluate.js';
 import { addPlays, emptyLibrary, fromLegacy, refresh } from '../core/history.js';
@@ -61,34 +61,45 @@ const describeTaste = (group) => ({
   artists: taste[group].artists.map((key) => ({ key, name: engine?.profile.artists[engine.profile.artistIndex.get(key)]?.name || taste.names[key] || key })),
 });
 
-async function api(route, song, mine) {
+async function lookup(route, params, mine) {
   if (!lookups || mine !== epoch) throw new Error('Lookups are off.');
-  const response = await fetch('/api/' + route + '?' + new URLSearchParams({ artist: song.artist, title: song.title }));
+  const response = await fetch('/api/' + route + '?' + new URLSearchParams(params));
   if (!response.ok) throw new Error('offline');
   return response.json();
 }
+const api = (route, { artist, title }, mine) => lookup(route, { artist, title }, mine);
 
 let searching = 0; // background lookups step aside while someone waits for new music
 /** Unheard songs for a recipe. Lists are fetched once per starting song and kept for the session. */
 async function discover(engine, recipe, report) {
-  const starts = anchors(engine, recipe).filter((a) => a.title), id = starts.map((a) => a.key).join() + '|' + recipe.adventure;
+  const starts = anchors(engine, recipe), id = starts.map((a) => a.key ?? a.artist).join();
   if (pools.has(id)) return pools.get(id);
-  let done = 0, reached = false;
-  const mine = epoch;
-  const lists = [], queue = [...starts];
+  const mine = epoch, answers = new Map(), lists = [], queue = starts.filter((a) => a.title);
+  let done = 0, reached = false, total = queue.length;
+  const similar = (song) => {
+    if (!answers.has(song.key)) answers.set(song.key, api('similar', song, mine).then((answer) => { reached ||= answer.reached; return answer.lists; }));
+    return answers.get(song.key);
+  };
+  const ask = {
+    similar: (t) => similar({ key: t.key ?? songKey(t.artist, t.title), title: t.title, artist: t.artist }),
+    search: (q) => lookup('search', { q }, mine).then(({ songs }) => { reached = true; return songs; }),
+  };
   searching++;
-  await Promise.all(Array.from({ length: 3 }, async () => {
-    for (let anchor; (anchor = queue.shift()); ) {
-      try {
-        const answer = await api('similar', anchor, mine);
-        reached ||= answer.reached;
-        for (const tracks of answer.lists) lists.push({ anchor, tracks });
-      } catch { /* one missing list only makes the pool smaller */ }
-      report({ done: ++done, total: starts.length });
-    }
-  })).finally(() => { searching--; });
+  try {
+    // An artist with one or two songs in the history says little, so better-known songs by them join in.
+    await Promise.all(recipe.seeds.filter((s) => s.type === 'artist').map(async ({ name }) => {
+      const have = queue.filter((a) => artistKey(a.artist) === artistKey(name));
+      if (have.length < 3) { const more = await songsBy(name, have, ask); queue.push(...more); total += more.length; }
+    }));
+    await Promise.all(Array.from({ length: 3 }, async () => {
+      for (let anchor; (anchor = queue.shift()); ) {
+        try { for (const tracks of await similar(anchor)) lists.push({ anchor, tracks }); } catch { /* one missing list only makes the pool smaller */ }
+        report({ done: ++done, total });
+      }
+    }));
+  } finally { searching--; }
   if (mine !== epoch) throw new Error('Your history changed. Try again.');
-  const result = { pool: mergeCandidates(engine, lists, { adventure: recipe.adventure ?? 0.5 }), reached };
+  const result = { pool: mergeCandidates(engine, lists), reached };
   if (reached) { if (pools.size > 20) pools.delete(pools.keys().next().value); pools.set(id, result); }
   return result;
 }

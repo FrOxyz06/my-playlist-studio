@@ -1,6 +1,6 @@
-import { artistKey, songKey } from './text.js';
+import { artistKey, songKey, splitTitle } from './text.js';
 import { resolveSong } from './compose.js';
-import { actsIn, alreadyPlayed, isJoint } from './credits.js';
+import { actsIn, alreadyPlayed, isJoint, leadOf } from './credits.js';
 
 /**
  * Which songs should discovery start from? Chosen songs first. Otherwise, a spread of current favorites with
@@ -76,4 +76,24 @@ export function mergeCandidates(engine, lists) {
     const a = profile.artistIndex.get(t.act), knownArtist = a !== undefined && profile.artists[a].loved > 0;
     return { ...t, because, knownArtist, score: t.score / top };
   }).sort((x, y) => y.score - x.score);
+}
+
+/**
+ * Songs an artist is known for, to start from when the history holds only one or two. A list of similar songs leaves out the artist
+ * itself, but the lists of its neighbours hold that artist's best-known songs first. Searching by name is for artists never played.
+ * `ask` has similar(song) → lists and search(text) → songs. Either may fail; that only means fewer songs.
+ */
+export async function songsBy(name, have, ask, amount = 3) {
+  const me = artistKey(name), found = new Map(), taken = new Set(have.map((a) => a.key));
+  const isMe = (key) => key === me, mine = (t) => t?.title && t.artist && artistKey(leadOf(t.artist, isMe)) === me && !splitTitle(t.title).versions.length;
+  const add = (t, worth) => {
+    const key = songKey(name, t.title), entry = found.get(key) || { title: t.title, artist: t.artist, key, worth: 0 };
+    if (!taken.has(key)) { entry.worth += worth; found.set(key, entry); }
+  };
+  if (have.length) {
+    const near = (await ask.similar(have[0]).catch(() => [])).flat().filter((t) => t?.title && t.artist).slice(0, 2);
+    for (const lists of await Promise.all(near.map((t) => ask.similar(t).catch(() => [])))) for (const list of lists) list.forEach((t, rank) => { if (mine(t)) add(t, 1 / (10 + rank)); });
+  }
+  if (have.length + found.size < amount) for (const t of (await ask.search(name).catch(() => [])).filter(mine)) add(t, 0.001);
+  return [...found.values()].sort((a, b) => b.worth - a.worth).slice(0, Math.max(0, amount - have.length)).map(({ worth: _worth, ...t }) => ({ ...t, weight: 0.6 }));
 }
