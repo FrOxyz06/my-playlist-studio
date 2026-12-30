@@ -1,23 +1,23 @@
 import { createArtists } from './sources/artists.js';
 import { createDiscovery } from './sources/discovery.js';
 import { createNet } from './sources/net.js';
+import { createPhotos } from './sources/photos.js';
 import { createSearch } from './sources/search.js';
 import { createSongs } from './sources/songs.js';
 
 /**
- * Free music metadata. ListenBrainz, Spotify's public song cards and the Cover Art Archive need no account; Last.fm joins in when the
- * user adds a key. Every answer is cached on disk, every host is paced, and every failure returns "nothing found"
- * so the app keeps working offline.
+ * Free music metadata. ListenBrainz, MusicBrainz, Wikidata, Wikimedia Commons, Spotify's public cards and the Cover Art Archive need no
+ * account; Last.fm joins in when the user adds a key. Every answer is cached on disk except Spotify's pictures and what someone typed,
+ * every host is paced, and a failure is never taken for "nothing found".
  */
 export function createSources({ loadLastfmKey = async () => null, ...options }) {
-  const net = createNet(options), { identify, forget, ...songs } = createSongs(net);
+  const net = createNet(options), songs = createSongs(net), artists = createArtists(net, songs), photos = createPhotos(net, songs, artists);
+  const { similar } = createDiscovery(net, { ...songs, loadLastfmKey }), { search } = createSearch(net);
   return {
-    ...createSearch(net),
-    ...createDiscovery(net, { identify, loadLastfmKey }),
-    ...createArtists(net, { identify }),
-    ...songs,
+    search, similar, genres: artists.genres, spotifyUri: songs.spotifyUri, prepare: songs.prepare, artwork: songs.artwork, archiveArtwork: songs.archiveArtwork,
+    artistPhoto: photos.artistPhoto, artistImage: photos.artistImage,
     /** Give up everything queued or under way, for when lookups are turned off. */
     stop() { net.stop(); },
-    async clearCache() { forget(); await net.clear(); },
+    async clearCache() { songs.forget(); photos.forgetPhotos(); await net.clear(); },
   };
 }

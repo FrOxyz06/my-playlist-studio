@@ -1,0 +1,33 @@
+import { MBID } from './net.js';
+
+/* Questions to Wikidata, the free encyclopedia's table of facts. It answers for dozens of artists at once. */
+
+export const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/;
+const ENGLISH = (name) => `FILTER(lang(${name}) IN ("en", "mul"))`;
+const values = (ids) => ids.filter((id) => MBID.test(id)).map((id) => `"${id}"`).join(' ');
+
+/** Rows of plain texts. `json` decides how patiently they are fetched. */
+export async function askWikidata(json, query, options) {
+  const data = await json('https://query.wikidata.org/sparql?' + new URLSearchParams({ format: 'json', query }), options);
+  return (data?.results?.bindings || []).map((row) => Object.fromEntries(Object.entries(row).map(([name, { value }]) => [name, value])));
+}
+/** For each artist, by MusicBrainz id: names, Spotify ids, genres, and the file name of a photo at Wikimedia Commons. */
+export const FACTS = (ids) => `SELECT DISTINCT ?mb ?what ?value WHERE { VALUES ?mb { ${values(ids)} } ?i wdt:P434 ?mb.
+  { ?i wdt:P1902 ?value. BIND("spotify" AS ?what) } UNION { ?i wdt:P18 ?value. BIND("photo" AS ?what) }
+  UNION { ?i wdt:P136/rdfs:label ?value. FILTER(lang(?value) = "en") BIND("genre" AS ?what) }
+  UNION { ?i rdfs:label|skos:altLabel ?value. ${ENGLISH('?value')} BIND("name" AS ?what) } }`;
+/** For each artist: their records that are on Spotify. */
+export const ALBUMS = (ids) => `SELECT DISTINCT ?mb ?id ?name WHERE { VALUES ?mb { ${values(ids)} } ?a wdt:P434 ?mb.
+  ?i wdt:P175 ?a; wdt:P2205 ?id; rdfs:label ?name. ${ENGLISH('?name')} }`;
+
+const SONGS = ['Q134556', 'Q7366', 'Q105543609', 'Q55850593']; // single, song, musical work, music track with vocals
+const FAME = `?item wikibase:sitelinks ?fame; rdfs:label ?title. ${ENGLISH('?title')}`;
+/** Songs whose entry holds these words, with their performers. `fame` is the number of encyclopedias that write about the song. */
+export const SONGS_CALLED = (words) => `SELECT DISTINCT ?item ?title ?artist ?fame ?weight WHERE {
+  SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint "www.wikidata.org"; wikibase:api "Search"; mwapi:srlimit "40";
+    mwapi:srsearch "${words.map((w) => w.replace(/[^\p{L}\p{N}\p{M}]/gu, '')).join(' ')} haswbstatement:${SONGS.map((s) => 'P31=' + s).join('|')}".
+    ?item wikibase:apiOutputItem mwapi:title }
+  ?item wdt:P175 ?p. ${FAME} ?p wikibase:sitelinks ?weight; rdfs:label ?artist. ${ENGLISH('?artist')} } ORDER BY DESC(?fame) LIMIT 120`;
+/** The best-known songs of some artists. */
+export const SONGS_BY = (ids) => `SELECT DISTINCT ?mb ?title ?fame WHERE { VALUES ?mb { ${values(ids)} } VALUES ?type { ${SONGS.map((s) => 'wd:' + s).join(' ')} }
+  ?p wdt:P434 ?mb. ?item wdt:P175 ?p; wdt:P31 ?type. ${FAME} FILTER(?fame > 0) } ORDER BY DESC(?fame) LIMIT 200`;

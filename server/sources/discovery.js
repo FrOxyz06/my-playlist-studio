@@ -1,26 +1,67 @@
-import { LABS, LASTFM, LISTENS, MBID, named } from './net.js';
+import { artistKey, songKey, splitTitle } from '../../src/core/text.js';
+import { LABS, LASTFM, MBID, named, post } from './net.js';
+import { leads } from './names.js';
+import { askWikidata, SONGS_BY } from './wikidata.js';
 
 const SIMILAR_RECORDINGS = 'session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30';
 const SIMILAR_ARTISTS = 'session_based_days_7500_session_300_contribution_3_threshold_10_limit_100_filter_True_skip_30';
+const ENOUGH = 8, NEAR = 4, EACH = 3;
 
 /** Songs that other people play beside a song. */
 export function createDiscovery({ begin, json, cached }, { identify, loadLastfmKey }) {
-  const listenBrainz = (artist, title) => cached('similar', artist + '\n' + title, async () => {
-    const id = await identify(artist, title);
-    if (!id) return null;
-    const rows = await json(LABS + 'similar-recordings/json?' + new URLSearchParams({ recording_mbids: id.recording, algorithm: SIMILAR_RECORDINGS }));
-    const tracks = (rows || []).sort((a, b) => b.score - a.score)
-      .map((r) => ({ title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined, mbid: r.recording_mbid })).filter(named);
-    if (tracks.length >= 8 || !id.artist) return tracks;
-    // Rare songs have no song-level data. Fall back to well-loved songs by the closest artists.
-    const near = ((await json(LABS + 'similar-artists/json?' + new URLSearchParams({ artist_mbids: id.artist, algorithm: SIMILAR_ARTISTS }))) || []).slice(0, 4);
-    for (const other of near) {
-      if (!MBID.test(other.artist_mbid || '')) continue;
-      const popular = (await json(LISTENS + 'popularity/top-recordings-for-artist/' + other.artist_mbid)) || [];
-      tracks.push(...popular.slice(0, 4).map((r) => ({ title: r.recording_name, artist: r.artist_name, album: r.release_name || undefined, mbid: r.recording_mbid, durationMs: r.length || undefined })).filter(named));
+  const songs = (rows) => (rows || []).map((r) => ({ title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined, mbid: r.recording_mbid })).filter(named);
+  /** What is played beside any of these recordings, closest first. */
+  async function beside(recordings) {
+    const rows = (await json(LABS + 'similar-recordings/json', post([{ recording_mbids: recordings, algorithm: SIMILAR_RECORDINGS }]))) || [], once = new Map();
+    for (const t of songs(rows.sort((a, b) => b.score - a.score))) { const key = songKey(t.artist, t.title); if (!once.has(key)) once.set(key, t); }
+    return [...once.values()];
+  }
+  /** A few songs led by an artist, from the search by name. No remixes or live cuts. */
+  const songsBy = async (artist) => songs(await json(LABS + 'recording-search/json?' + new URLSearchParams({ query: artist })))
+    .filter((t) => leads(artist, t.artist) && !splitTitle(t.title).versions.length);
+  /** The songs these artists are known for, by artist id. */
+  async function knownFor(artists) {
+    const found = new Map();
+    for (const { mb, title } of await askWikidata(json, SONGS_BY(artists))) found.set(mb, [...new Set([...(found.get(mb) || []), title])]);
+    return found;
+  }
+
+  /** Songs beside other songs by the same artist, for a song nobody has listened to enough. */
+  async function besideOthers(song, artist) {
+    const own = (await songsBy(artist)).map((t) => t.mbid);
+    if (own.length < EACH && song.artist) {
+      const titles = ((await knownFor([song.artist])).get(song.artist) || []).slice(0, 6);
+      for (const other of await Promise.all(titles.map((title) => identify(artist, title)))) if (other) own.push(other.recording);
     }
-    return tracks;
-  });
+    const others = own.filter((id) => MBID.test(id || '') && id !== song.recording);
+    return others.length ? (await beside(others)).slice(0, 50) : [];
+  }
+  /** Well-known songs by the closest artists, for an artist few people play. */
+  async function fromNeighbours(song) {
+    const rows = await json(LABS + 'similar-artists/json?' + new URLSearchParams({ artist_mbids: song.artist, algorithm: SIMILAR_ARTISTS }));
+    const near = (rows || []).filter((a) => MBID.test(a.artist_mbid || '') && typeof a.name === 'string').slice(0, NEAR);
+    if (!near.length) return [];
+    const known = await knownFor(near.map((a) => a.artist_mbid)).catch(() => new Map()), found = [];
+    for (const { artist_mbid: id, name } of near) {
+      const famous = (known.get(id) || []).slice(0, EACH).map((title) => ({ title, artist: name })).filter(named);
+      found.push(...(famous.length ? famous : (await songsBy(name).catch(() => [])).slice(0, EACH)));
+    }
+    return found;
+  }
+
+  function listenBrainz(artist, title) {
+    let whole = true; // a list that a failure cut short is used now, but asked for again next time
+    return cached('similar-songs', artist + '\n' + title, async () => {
+      const song = await identify(artist, title);
+      if (!song) return null;
+      const tracks = await beside([song.recording]), me = artistKey(artist);
+      for (const more of [() => besideOthers(song, artist), () => (song.artist ? fromNeighbours(song) : [])]) {
+        if (tracks.length >= ENOUGH) break;
+        try { tracks.push(...(await more()).filter((t) => artistKey(t.artist) !== me)); } catch { whole = false; }
+      }
+      return tracks;
+    }, () => whole);
+  }
 
   const lastfm = (artist, title) => cached('lastfm', artist + '\n' + title, async () => {
     const key = await loadLastfmKey();
