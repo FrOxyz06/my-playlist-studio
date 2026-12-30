@@ -378,6 +378,7 @@ a.button { color: inherit; text-decoration: none; }
 .today-beside { display: none; }
 .today-beside h3 { margin-bottom: 10px; font-weight: 560; color: var(--ink-2); }
 .today-beside ul { --row: 56px; width: 250px; }
+.today-beside small { color: var(--ink-2); }
 .shelves { position: relative; display: grid; gap: 44px; }
 .shelf-head { display: flex; align-items: center; justify-content: space-between; min-height: 34px; margin-bottom: 14px; }
 .shelf-head .button { margin-right: -10px; color: var(--ink-2); }
