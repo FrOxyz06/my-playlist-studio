@@ -41,7 +41,8 @@ async function started(options = {}) {
     await ask('/api/prepare', { songs: pairs });
     const artists = pairs.map(([name, title]) => ({ name, songs: [title] }));
     return Promise.all([
-      ask('/api/genres', { artists }), ask('/api/genres', { artists, deep: true }), ask('/api/areas', { songs: pairs }), ask('/api/search?q=zyxtitel%20corrected'),
+      ask('/api/genres', { artists }), ask('/api/genres', { artists, deep: true }), ask('/api/areas', { songs: pairs }), ask('/api/search?q=zyxtitel%20corrected&what=typed'),
+      ask('/api/search?q=Singername&what=artist'), ask('/api/search?q=Zyxtitle%20Unsaid'), ask('/api/search?q=Zyxtitle%20Odd&what=title'),
       ...pairs.flatMap((p) => ['artwork?', 'artwork?from=archive&', 'artist-photo?', 'artist-image?from=spotify&', 'artist?', 'similar?', 'spotify-uri?']
         .map((route) => ask('/api/' + route + song(...p)))),
     ]);
@@ -58,17 +59,19 @@ test('consent: without a yes to the newer text no song name goes to Wikidata and
     assert.deepEqual(wikidata(calls).filter((q) => TITLE.test(q)), [], 'terms: ' + less);
     assert.equal(wikipedia(calls).length, 0, 'terms: ' + less);
     assert.ok(wikidata(calls).some((q) => /zyxtitel/i.test(q)), 'what is typed in a search was agreed to before');
-    assert.ok(wikidata(calls).some((q) => q.includes(KNOWN)), 'and so were artists');
+    assert.ok(wikidata(calls).some((q) => q.includes(KNOWN)) && wikidata(calls).some((q) => /singername/i.test(q)), 'and so were artists');
   }
 });
 test('consent: with the yes to the newer text they are asked', async () => {
   const { calls, terms, everything, close } = await started();
   await terms('&terms=2'); await everything(); close();
   const asked = wikidata(calls);
-  for (const [what, part] of [['records', '?born'], ['performers', '(?artist ?title)'], ['search', 'zyxtitle']]) {
+  for (const [what, part] of [['records', '?born'], ['performers', '(?artist ?title)'], ['search', 'zyxtitle corrected'], ['search of an unknown kind', 'zyxtitle unsaid']]) {
     assert.ok(asked.some((q) => q.includes(part) && TITLE.test(q)), what);
   }
   assert.ok(wikipedia(calls).length);
+  const guarded = calls.filter((c) => /(wikidata|wikipedia)\.org$/.test(c.host));
+  assert.deepEqual([...new Set(guarded.map((c) => c.redirect))], ['error'], 'nobody is sent on to an address the gate has not seen');
 });
 test('consent: what is left out is no failure, and is not remembered as an answer', async () => {
   const { calls, ask, terms, close } = await started(), nobody = { artists: [{ name: 'Nobody', songs: ['Zyxtitle Two'] }] };
@@ -84,6 +87,24 @@ test('consent: what is left out is no failure, and is not remembered as an answe
   assert.ok(wikidata(calls).some((q) => q.includes('Zyxtitle Two')));
   assert.equal(JSON.parse((await ask('/api/artist?artist=Qartist&title=Zyxtitle%20One')).text).about.text, 'A singer.');
   close();
+});
+test('consent: covers that are not kept for good do not ask ListenBrainz again each time', async () => {
+  let failing = true;
+  const { calls, ask, terms, count, close } = await started({ answer: (call) => {
+    if (call.path.includes('acr-lookup') || call.path.includes('recording-search')) return [];
+    if (!call.path.includes('spotify-id')) return answers(call);
+    if (failing) return new Response('{}', { status: 500 });
+    return call.body.map((q) => ({ ...q, spotify_track_ids: q.track_name === 'Zyxtitle Found' ? [spotifyId('found')] : [] }));
+  } });
+  await terms('&terms=1');
+  const both = async () => (await Promise.all(['Found', 'Missing'].map((t) => ask('/api/artwork?artist=A&title=Zyxtitle%20' + t)))).map((r) => r.status);
+  assert.deepEqual(await both(), [502, 502]);
+  failing = false;
+  assert.deepEqual(await both(), [200, 204], 'a failure is not remembered');
+  const before = count('spotify-id');
+  assert.deepEqual(await both(), [200, 204]); assert.equal(count('spotify-id'), before);
+  await terms('&terms=2'); await both(); close();
+  assert.ok(wikidata(calls).some((q) => q.includes('Zyxtitle Found')) && wikidata(calls).some((q) => q.includes('Zyxtitle Missing')), 'Wikidata still gets its say');
 });
 test('consent: questions still waiting are given up when lookups are turned off or the yes is taken back', async () => {
   for (const [more, on] of [['&terms=1', 1], ['', 1], ['&terms=2', 0]]) {

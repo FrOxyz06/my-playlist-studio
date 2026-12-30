@@ -126,7 +126,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
         if (route === '/api/search') {
           const query = url.searchParams.get('q')?.trim();
           if (!query || query.length > 150) return reply(400, { error: 'Invalid search.' });
-          try { return reply(200, { songs: await sources.search(query) }); } catch { return reply(502, { error: 'The music service could not be reached.' }); }
+          try { return reply(200, { songs: await sources.search(query, url.searchParams.get('what')) }); } catch { return reply(502, { error: 'The music service could not be reached.' }); }
         }
         const id = url.searchParams.get('id'), titles = url.searchParams.getAll('title').map((t) => t.trim());
         if (id !== null && !MBID.test(id)) return reply(400, { error: 'Invalid id.' });
