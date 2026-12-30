@@ -144,7 +144,7 @@ function lookups(node) {
   const draw = () => fill(node,
     toggle('Find new music, covers, artist photos and genres', 'Free, and without an account.', allowed,
       (v) => { online.set(v); lookups(node); }),
-    allowed && toggle('Show artist photos', 'Without this, artists are shown by the cover of a song, and their names are not sent to Wikidata.',
+    allowed && toggle('Show artist photos', 'Without this, artists are shown by the cover of a song.',
       localStorage.getItem('studio-photos') === 'on', (v) => online.setPhotos(v)),
     setting(['Last.fm', lastfm && h('span', { class: 'state on' }, 'On')],
       'A second opinion on which songs belong together, with a free key.',

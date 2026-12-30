@@ -114,7 +114,7 @@ export function firstByEach(tracks) {
 /**
  * For each playlist of a shelf, one big cover and three small ones, all whole. No cover shows twice on the shelf: the small ones
  * go to artists no other place has, and when a cover still looks like an earlier one, the next song is tried. Big ones load first.
- * The big one belongs to the first artist, unless `anyLead` lets others stand in.
+ * The big one belongs to the first artist, unless `anyLead` lets others stand in, or no song by that artist has a cover.
  */
 export function mosaics(lists, { anyLead = false } = {}) {
   const isNew = once(), big = [], bands = (t) => h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(t) } });
@@ -137,7 +137,7 @@ export function mosaics(lists, { anyLead = false } = {}) {
       if (anyLead) own.splice(1, Infinity, ...others);
       const quick = fill(lead, own);
       big.push(quick);
-      quick.then(async (found) => found || await fill(lead, own, true) || fill(lead, own, false, true));
+      quick.then(async (found) => found || await fill(lead, own, true) || fill(lead, tracks, false, true)); // the cover its own page leads with
     });
     return h('span', { class: 'mosaic' }, lead, small.map((t) => {
       const box = bands(t);

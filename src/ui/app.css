@@ -241,12 +241,12 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .pane .icon-button { width: 38px; height: 38px; color: var(--ink); }
 .tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; padding: 6px 0; }
 /* What can be done with the chosen songs takes the place of the other tools, and stays in reach under the band. */
-.picking { position: sticky; top: 66px; z-index: 3; background: var(--surface); }
+.picking { position: sticky; top: 66px; z-index: 3; margin-inline: -8px; padding-inline: 8px; background: var(--surface); }
 .picking > :not(.picked) { display: none; }
 .picked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .picked[hidden] { display: none; }
 .picked b { margin-right: 8px; }
-.tracks .chosen { background: color-mix(in oklab, var(--accent) 20%, var(--surface)); }
+.tracks .track.chosen { background: color-mix(in oklab, var(--accent) 20%, var(--surface)); }
 .track.chosen :is(.track-why, .track-length, .track-main span, .track-number) { color: var(--ink-2); }
 .note { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 9px 12px; border-radius: var(--radius-s); background: var(--raised); color: var(--ink-2); }
 .note .icon { color: var(--ink-3); }

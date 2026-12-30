@@ -79,9 +79,10 @@ export async function renderGenres(main, name, returning) {
   /** Follows a search for genres: how far it is, what it brought so far, and whether something could not be reached. */
   async function progress({ detail }) {
     if (!page.isConnected) return bus.removeEventListener('genres', progress);
+    const asked = detail && detail.done + (detail.failed || 0); // `done` counts answers only
     if (!detail) fill(status);
-    else if (!detail.ended) fill(status, h('p', { class: 'hint' }, `Finding genres: ${number(detail.done)} of ${number(detail.total)}`),
-      h('progress', { max: detail.total || 1, value: detail.done, 'aria-label': 'Finding genres' }));
+    else if (!detail.ended) fill(status, h('p', { class: 'hint' }, `Finding genres: ${number(asked)} of ${number(detail.total)}`),
+      h('progress', { max: detail.total || 1, value: asked, 'aria-label': 'Finding genres' }));
     else if (detail.failed) fill(status, h('p', { class: 'note' }, icon('alert'),
       h('span', {}, 'The music databases could not be reached for some artists.'), button('Try again', look)));
     if (drawing) { again = true; return; }

@@ -147,7 +147,8 @@ function describeNote(n) {
   if (n.kind === 'stranger') return note('search', 'You have not played “' + n.name + '”, so the rest are your own favorites. New music brings songs that go with it.', button('Add new music', () => update({ newness: 0.5 })));
   if (!state.summary.ready && n.kind === 'few-new') return null;
   if (!state.summary.ready && n.kind === 'short') return online.on() ? note('search', 'Found ' + plural(n.got, 'song') + ' of ' + n.wanted + '. Add another starting song for more.') : null;
-  if (n.kind === 'online') return note('search', 'New music needs online lookups. Song and artist names are sent to free music databases, Wikidata (Wikimedia) and Spotify, never your history.', button('Turn on', async () => { await online.set(true); recompose(); }));
+  if (n.kind === 'online') return note('search', 'New music needs online lookups. They send song and artist names, and what you type in a search, to free music databases, Wikidata and Spotify, and ask '
+    + 'Wikimedia Commons for artist photos. Your history is never sent.', button('Turn on', async () => { await online.set(true); recompose(); }));
   if (n.kind === 'offline') return note('alert', state.summary.ready ? 'The music databases could not be reached, so these are all songs you know.' : 'The music databases could not be reached.', button('Try again', recompose));
   if (n.kind === 'sample') return note('search', 'The sample listener is fictional, so there is nothing real to discover from. Import your own history to find new music.');
   if (n.kind === 'few-new') return note('search', n.got ? 'Found ' + n.got + ' of ' + n.wanted + ' new songs for this mix. The rest are songs you know.' : 'No new songs were found for this mix. Try another starting song.');
