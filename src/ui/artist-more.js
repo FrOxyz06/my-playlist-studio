@@ -1,6 +1,6 @@
 import { insist, loadImage, place, whenSeen } from './covers.js';
 import { artistLink, visit } from './face.js';
-import { button, h, icon, link } from './kit.js';
+import { button, h, icon, link, plural } from './kit.js';
 import { createQueue } from './queue.js';
 import { ask, colorOf, lookupsReady, online } from './state.js';
 
@@ -15,9 +15,10 @@ const known = new Map(); // answers of this session, so coming Back finds the pa
 
 /**
  * Fills `node`, the end of an artist's page, part by part as answers arrive. The page is complete without it, so nothing is said when
- * nothing is found. `spotify` is the page's button for Spotify, which leads to the artist once their address there is known.
+ * nothing is found. `spotify` is the page's button for Spotify, which leads to the artist once their address there is known. `credit`
+ * is the last line of the page, and `source` its place for where the covers are from.
  */
-export async function tellMore(node, { key, name, id, best, top }, spotify) {
+export async function tellMore(node, { key, name, id, best, top }, { spotify, credit, source }) {
   if (!online.agreed()) return;
   const shown = {}, here = () => node.isConnected && online.agreed();
   let data = known.get(key);
@@ -43,17 +44,18 @@ export async function tellMore(node, { key, name, id, best, top }, spotify) {
   /** In its usual place if that is still below the window, otherwise at the end: what someone is looking at never moves. */
   function add(part, section) {
     const next = ORDER.slice(ORDER.indexOf(part) + 1).map((p) => shown[p]).find(Boolean);
-    node.insertBefore(section, next?.getBoundingClientRect().top > innerHeight ? next : null);
+    node.insertBefore(section, next?.getBoundingClientRect().top > innerHeight ? next : credit);
+    if (part === 'albums') source.textContent = ' Album covers from the Cover Art Archive.';
     shown[part] = section;
   }
 }
 
 function albums({ albums: list }, name, key) {
-  const newest = [...list].reverse(), few = list.length < 4;
-  const grid = h('div', { class: few ? 'albums few' : 'albums', vars: { '--n': Math.min(list.length, ROW) } }, newest.slice(0, ROW).map(album));
+  const few = list.length < 4;
+  const grid = h('div', { class: few ? 'albums few' : 'albums', vars: { '--n': Math.min(list.length, ROW) } }, list.slice(0, ROW).map(album));
   const all = list.length > ROW && button(`Show all ${list.length}`, () => {
     all.remove();
-    grid.append(...newest.slice(ROW).map(album));
+    grid.append(...list.slice(ROW).map(album));
     grid.children[ROW].focus();
   }, { kind: 'quiet' });
   const title = list[0].kind === 'EP' ? 'EPs' : 'Albums';
@@ -74,7 +76,7 @@ function albums({ albums: list }, name, key) {
 function similar({ similar: list }) {
   const people = list.slice(0, PEOPLE);
   return h('section', {}, h('h2', {}, 'Similar artists'), online.photos()
-    ? h('div', { class: 'people alike', vars: { '--n': people.length } }, people.map((a) => artistLink(a, { detail: a.new && 'New to you' })))
+    ? h('div', { class: 'people alike', vars: { '--n': people.length } }, people.map((a) => artistLink(a, { detail: !a.new && plural(a.plays, 'play') })))
     : h('div', { class: 'genre-tags' }, list.map((a) => button(a.name, () => visit(a))))); // without photos, most would be empty squares
 }
 

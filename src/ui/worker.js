@@ -14,7 +14,7 @@ import { decodeText, readHistory } from '../core/reading.js';
 import { searchLibrary } from '../core/search.js';
 import { decodeGenres, decodeTaste, encodeGenres, encodeTaste } from '../core/share.js';
 import { nearHome } from '../core/places.js';
-import { artistKey, fold, songKey, table } from '../core/text.js';
+import { artistKey, fold, songKey, splitTitle, squash, table } from '../core/text.js';
 import { readHistoryZip } from '../core/zip.js';
 import * as store from './store.js';
 
@@ -92,6 +92,16 @@ function songsOf(artists) {
   for (let s = 0; s < profile.count; s++) if (profile.loved[s] && library.tracks[s].title.length <= 300) songs.get(profile.artistOf[s])?.push(s);
   for (const [i, list] of songs) songs.set(i, list.sort((x, y) => profile.loved[y] - profile.loved[x]).slice(0, 3).map((s) => library.tracks[s].title));
   return songs;
+}
+/** Albums with those this listener plays songs from in front, the most played first. Only Spotify's extended export names the album. */
+function playedFirst(albums, artist) {
+  const { profile } = engine, plays = new Map(), same = (title) => squash(splitTitle(title).base);
+  for (let s = 0; s < profile.count; s++) if (profile.artistOf[s] === artist && library.tracks[s].album) {
+    const name = same(library.tracks[s].album);
+    plays.set(name, (plays.get(name) || 0) + profile.counted[s]);
+  }
+  const of = (a) => plays.get(same(a.title)) || 0;
+  return albums.toReversed().sort((a, b) => of(b) - of(a)); // the others newest first
 }
 /** Played artists that have no genre yet, most played first, each with their most played songs to tell who is meant. */
 function withoutGenres(amount, skip) {
@@ -406,6 +416,7 @@ const actions = {
     const songs = [...new Set([...played, ...titles])].slice(0, 3);
     if (!id && !songs.length) return null;
     const page = await api('artist', [['artist', name], ...(id ? [['id', id]] : songs.map((t) => ['title', t]))], epoch);
+    if (page?.albums) page.albums = playedFirst(page.albums, mine);
     if (page?.similar) page.similar = page.similar.map((a) => {
       const key = artistKey(a.name), known = !!at?.has(key);
       return known ? pictured(engine, [{ ...a, key, new: false }])[0] : { ...a, key, new: true };
