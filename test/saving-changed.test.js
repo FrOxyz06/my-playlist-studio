@@ -185,3 +185,12 @@ test('Keep is not offered when it would leave nothing', async () => {
   const w = world(); await w.save(); w.lists.P1.uris = [];
   await assert.rejects(w.save({ mode: 'update' }), (e) => e.changes.empty === true && e.changes.removed === 2 && e.changes.loses === 0);
 });
+test('a public playlist that becomes private does so before any song goes in; the other way round comes last', async () => {
+  const w = world(), order = []; await w.save({ isPublic: true }); w.before = (a) => { if (a === 'rename' || a === 'fill') order.push(a + ' ' + w.lists.P1.privacy + ' ' + w.lists.P1.name); };
+  await w.save({ name: 'New', uris: [uri(1), uri(3)], mode: 'update' }); assert.deepEqual(order, ['rename public Mix', 'fill private Mix', 'rename private Mix']); assert.equal(w.lists.P1.name, 'New');
+  order.length = 0; await w.save({ name: 'New', isPublic: true, uris: [uri(1), uri(4)], mode: 'update' }); assert.deepEqual(order, ['fill private New', 'rename private New']); assert.equal(w.lists.P1.privacy, 'public');
+  order.length = 0; await w.save({ name: 'Last', uris: [uri(1), uri(4)], mode: 'update' }); assert.equal(order.length, 1, 'one request is enough without new songs');
+  let seen; const { h, s } = await saved({ insert: (n) => { if (n === 4) seen = h.privacy; return n === 4 ? no(403, 'quotaExceeded') : null; } }); // unlisted so far
+  await assert.rejects(s.save({ ...marked, name: 'New', privacy: 'private', ids: [A, B, C, D], mode: 'update' })); assert.equal(seen, 'private'); assert.equal(h.details.title, plan.name);
+  await s.resume(); assert.deepEqual([h.privacy, h.details.title, h.stored], ['private', 'New', [A, B, C, D]]);
+});
