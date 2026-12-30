@@ -1,4 +1,4 @@
-import { art } from './make.js';
+import { art } from './covers.js';
 import { button, h, icon, link, plural } from './kit.js';
 
 export const problem = (error) => h('p', { class: 'error', role: 'alert' }, error.message);
