@@ -21,3 +21,10 @@ test('a page that is stuck, failing or gone never keeps the window open', async 
   saveBeforeClosing(failing, () => { throw new Error('x'); }); failing.close(); await sleep(10); assert.equal(failing.closed, true);
   saveBeforeClosing(gone, () => new Promise(() => {})); gone.close(); assert.equal(gone.closed, true);
 });
+test('when Windows shuts down, the page is told to store its last change, without holding Windows up', async () => {
+  const w = fakeWindow(); let asked = 0, held = false;
+  saveBeforeClosing(w, () => { asked++; return Promise.resolve(); });
+  w.emit('query-session-end', { preventDefault() { held = true; } }); await sleep(10);
+  assert.equal(asked, 1); assert.equal(held, false); assert.equal(w.closed, false, 'someone may still cancel the shutdown');
+  w.close(); await sleep(10); assert.equal(asked, 2); assert.equal(w.closed, true);
+});

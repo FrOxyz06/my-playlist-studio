@@ -19,5 +19,9 @@ function saveBeforeClosing(window, ask, { limit = 2000 } = {}) {
       if (!window.isDestroyed()) window.close();
     });
   });
+  // Windows is shutting down and may not wait for a close, so the page starts storing now. It may also be called off.
+  window.on('query-session-end', () => {
+    if (state === 'open' && !window.webContents.isCrashed()) Promise.resolve().then(ask).catch(() => {});
+  });
 }
 module.exports = { saveBeforeClosing };

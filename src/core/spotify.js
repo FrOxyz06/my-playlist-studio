@@ -66,8 +66,10 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
     const saved = await store.load();
     if (!saved) return status();
     if (!usable(saved)) { await end(); return status(); }
-    const known = saved.accountId && (await readAccounts().catch(() => [])).find((a) => a.profile.id === saved.accountId);
-    tokens = { ...saved, clientId: saved.clientId || known?.clientId || fallback };
+    // Older sessions do not say whose they are. The account saved with the same sign-in is theirs.
+    const its = (a) => (saved.accountId ? a.profile.id === saved.accountId : a.session?.refresh_token === saved.refresh_token);
+    const known = (await readAccounts().catch(() => [])).find(its);
+    tokens = { ...saved, accountId: saved.accountId || known?.profile.id, clientId: saved.clientId || known?.clientId || fallback };
     return status();
   }
   async function begin({ clientId = client(), another = false, target = null } = {}) {

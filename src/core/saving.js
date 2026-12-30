@@ -153,7 +153,7 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
     return { list: now.list, plan };
   }
 
-  async function run(key, r, plan, theirs) {
+  async function run(key, r, plan, theirs, continued) {
     let list = [], wrote = !r.id, worked = false, tries = 0, misses = 0, target;
     const refusals = [], there = new Set(), put = () => store(key, r);
     if (!r.id) { r.want = plan; await create(key, r, plan); } else ({ list, plan } = await look(key, r, plan, theirs));
@@ -211,7 +211,7 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
     const count = held(), left = plan.ids.filter((id) => !r.seen.ids.includes(id) && !there.has(id));
     onProgress({ done: count, total: plan.ids.length });
     const result = { url: address(r.id), name: r.seen.name, privacy: r.seen.privacy, wantedPrivacy: plan.privacy, ids: plan.ids, count,
-      refused: left.filter((id) => !r.out.includes(id)), out: left.filter((id) => r.out.includes(id)), already: !wrote, updated: !!r.asked };
+      refused: left.filter((id) => !r.out.includes(id)), out: left.filter((id) => r.out.includes(id)), already: !wrote, updated: !!r.asked, continued };
     Object.assign(r, { asked: plan, want: null, step: null, exact: false, at: Date.now() });
     await put();
     return result;
@@ -233,7 +233,7 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
       if (!open && mode !== 'update') throw known('saved', 'This playlist is already on ' + where + '.');
       if (!same(r.want, plan)) r.refused = [];
     } else if (mode === 'update') r.refused = []; // asked for by hand, so refused songs get another chance
-    return run(key, r, plan, theirs);
+    return run(key, r, plan, theirs, open && !!r.id);
   }
   /** Stop working on an unfinished save. What was made, or may have been made, stays known. */
   async function setAside(key) {

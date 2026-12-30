@@ -78,6 +78,13 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
       asked: done ? plan : null, placed: done ? ids : [], refused: [], out: [], loose: false, exact: false, before: null, at: 0 };
     return next;
   }
+  /** `sent` without the accounts that are not among `here`, or null when it holds none of those. */
+  async function forgotten(sent, here) {
+    if (!Object.keys(sent?.spotify || {}).length) return null;
+    const { mark, spotify, ...rest } = await tidySent(sent), codes = await Promise.all(here.map((id) => codeOf(mark, id)));
+    const kept = Object.fromEntries(Object.entries(spotify).filter(([code]) => codes.includes(code)));
+    return Object.keys(kept).length === Object.keys(spotify).length ? null : { ...rest, mark, spotify: kept };
+  }
   const address = (id) => 'https://open.spotify.com/playlist/' + encodeURIComponent(id);
   const mayLook = () => { if (!status.canRead) throw known('permission',
     'Before it changes a playlist, the app looks at how it is on Spotify now. That needs one more permission.'); };
@@ -124,7 +131,7 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
     return saving.save(await codeOf(sent.mark, id), { name, privacy: isPublic ? 'public' : 'private', ids: uris }, { mode, theirs });
   }
   return {
-    start, onReturn, match, save, earlier, tidySent, near: ({ title, artist }) => call('near', { title, artist }),
+    start, onReturn, match, save, earlier, tidySent, forgotten, near: ({ title, artist }) => call('near', { title, artist }),
       search: (query) => call('search', { query }),
       cover: ({ title, artist, uri, unchecked }) => call('cover', { title, artist, uri, unchecked }), defaultClient: DEFAULT_CLIENT,
     connect: (options = {}) => call('begin', { clientId: localStorage.getItem(KEY + '-client') || undefined, ...options }),

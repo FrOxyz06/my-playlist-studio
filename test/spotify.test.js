@@ -104,6 +104,13 @@ test('disconnecting forgets the account; a refused sign-in stays listed as needi
   const other = makeStore(saved({ accountId: 'one' }), [entry('one'), entry('two')]), t = await make(other);
   await t.disconnect(); assert.deepEqual(other.accounts.map((a) => a.profile.id), ['two']); assert.equal(other.session, null); assert.equal(t.status().connected, false);
 });
+test('disconnecting forgets the account when the session does not say whose it is', async () => {
+  const entry = { profile: { id: 'one', display_name: 'One', images: [] }, clientId: 'b'.repeat(32), session: saved() }, other = structuredClone(entry);
+  Object.assign(other.profile, { id: 'two' }); other.session.refresh_token = 'theirs';
+  const store = makeStore(saved(), [entry, other]), s = await make(store);
+  route = () => { throw new Error('offline'); };
+  await s.disconnect(); assert.deepEqual(store.accounts.map((a) => a.profile.id), ['two']);
+});
 test('server trouble comes with advice', async () => {
   const s = await make(makeStore(saved())); route = () => ok({}, 502);
   await assert.rejects(s.create({ name: 'N' }), /Wait a minute, then try again/); route = () => ok({}, 400); await assert.rejects(s.create({ name: 'N' }), /Try again/);
@@ -162,10 +169,10 @@ const known = (what) => (e) => e.known === what;
 test('an interrupted save continues the same playlist with no repeats', async () => {
   const { state, save } = await saving(), uris = Array.from({ length: 250 }, (_, i) => uri(i)); let n = 0; state.fail = () => ++n === 2;
   await assert.rejects(save({ uris })); assert.equal(state.created, 1); state.fail = null;
-  const result = await save({ uris }); assert.equal(state.created, 1); assert.deepEqual(state.items, uris); assert.match(result.url, /playlist\/P1$/);
+  const result = await save({ uris }); assert.equal(result.continued, true); assert.equal(state.created, 1); assert.deepEqual(state.items, uris); assert.match(result.url, /playlist\/P1$/);
   assert.equal((await save({ uris })).already, true, 'saving again says so'); assert.deepEqual(state.items, uris, 'and changes nothing');
   await assert.rejects(save({ uris, name: 'Another' }), known('saved')); assert.equal(state.created, 1, 'a changed playlist is never copied without asking');
-  await save({ uris, name: 'Another', mode: 'new' }); assert.equal(state.created, 2); await assert.rejects(save({ uris: [] }), /None of these/);
+  assert.equal((await save({ uris, name: 'Another', mode: 'new' })).continued, false); assert.equal(state.created, 2); await assert.rejects(save({ uris: [] }), /None of these/);
   assert.ok(!(localStorage.dump() + sessionStorage.dump()).includes('access'), 'the page stores no tokens');
 });
 test('after a failed save, a changed song list goes into the playlist that was already made', async () => {
@@ -193,6 +200,13 @@ test('a refused or unreachable Spotify leaves no doubt behind, and keeps what wa
 test('files that only exist on someone’s computer cannot be kept, so that is said instead of losing them', async () => {
   const { state, save } = await saving(); await save(); state.items.push('spotify:local:a:b:c:1');
   await assert.rejects(save({ mode: 'update', theirs: 'keep' }), (e) => e.known === 'changed' && e.changes.fixed === 1); assert.equal(state.items.length, 3);
+});
+test('what was sent is forgotten with its account, also in the older form; other accounts and YouTube stay', async () => {
+  const { s, save, sent } = await saving(); await save(); const now = { ...sent(), youtube: { url: 'y' } }, [code] = Object.keys(now.spotify), who = s.profile().id;
+  assert.equal(await s.forgotten(now, [who, 'else']), null, 'nothing to do'); assert.equal(await s.forgotten({ mark: 'm' }, []), null); assert.equal(await s.forgotten(undefined, []), null);
+  const two = { ...now, spotify: { ...now.spotify, other: { id: 'P9' } } };
+  assert.deepEqual(await s.forgotten(two, [who]), now); assert.ok(now.spotify[code]);
+  const old = await s.forgotten({ spotify: { print: '["someone","x",false,[]]', id: 'y', complete: true } }, [who]); assert.deepEqual(old.spotify, {}); assert.doesNotMatch(JSON.stringify(old), /someone/);
 });
 test('songs are found by link, then careful search, then free lookup; misses are listed', async () => {
   const { s } = await page(), tracks = [{ title: 'Has', artist: 'A', uri: uri(1) }, { title: 'Found', artist: 'A' }, { title: 'Gone', artist: 'A' }, { title: 'Free', artist: 'A' }];

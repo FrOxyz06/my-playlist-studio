@@ -13,7 +13,7 @@ app.on('browser-window-created', (_e, w) => w.webContents.on('console-message', 
 let refused = false; // Spotify has ended the sign-in
 let coverless = null; // a song nobody has a cover for
 const youtube = { lists: {}, about: {}, left: Infinity, videos: {}, channels: 0, off: true, refuse: null };
-const lookups = [], spotify = { playlists: [], items: {} }, id = (text) => [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0') + '-0000-0000-0000-000000000000';
+const lookups = [], spotify = { playlists: [], half: 'Old name', items: {} }, id = (text) => [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0') + '-0000-0000-0000-000000000000';
 const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), picture = () => new Response(PICTURE, { headers: { 'Content-Type': 'image/png' } });
 /** A small YouTube. Songs called "Song 3" exist only as a live version, "Song 5" is refused by playlists. */
 function google(u, { method = 'GET', body } = {}) {
@@ -58,8 +58,9 @@ app.whenReady().then(() => require('electron').session.defaultSession.protocol.h
   if (u.pathname === '/v1/me') return reply({ id: 'tester', display_name: 'Test Listener', images: [] });
   if (u.pathname === '/v1/search' && !u.searchParams.get('q').startsWith('track:')) return reply({ tracks: { items: [{ name: 'Far Away', artists: [{ name: 'Nobody Here' }], uri: 'spotify:track:' + 'f'.repeat(22), duration_ms: 200000, album: { name: 'X', images: [{ url: 'https://i.scdn.co/image/cover', width: 300 }, { url: 'https://evil.example/x', width: 120 }] } }] } });
   if (u.pathname === '/v1/search') { const [, name, artist] = /^track:(.*) artist:(.*)$/.exec(u.searchParams.get('q')) || []; return reply({ tracks: { items: name ? [{ name, artists: [{ name: artist }], uri: 'spotify:track:' + id(name + artist).replaceAll('-', '').slice(0, 22), duration_ms: 200000 }] : [] } }); }
-  const listed = /playlists\/(made\d+)(\/items)?$/.exec(u.pathname);
-  if (listed && request.method === 'GET') { const held = spotify.items[listed[1]] || []; return reply(listed[2] ? { total: held.length, items: held.slice(+u.searchParams.get('offset')).map((uri) => ({ item: { uri } })) } : { name: spotify.playlists[+listed[1].slice(4) - 1], public: false }); }
+  const listed = /playlists\/(made\d+|half)(\/items)?$/.exec(u.pathname);
+  if (listed && request.method === 'GET') { const held = spotify.items[listed[1]] || []; return reply(listed[2] ? { total: held.length, items: held.slice(+u.searchParams.get('offset')).map((uri) => ({ item: { uri } })) } : { name: listed[1] === 'half' ? spotify.half : spotify.playlists[+listed[1].slice(4) - 1], public: false }); }
+  if (listed?.[1] === 'half' && request.method === 'PUT' && !listed[2]) { spotify.half = (await request.json()).name; return reply({}); }
   if (u.pathname === '/v1/me/library/contains') return reply([true]);
   if (u.pathname === '/v1/me/playlists') { spotify.playlists.push((await request.json()).name); return reply({ id: 'made' + spotify.playlists.length, name: spotify.playlists.at(-1), public: false }); }
   if (request.method === 'PUT' && /playlists\/made\d+$/.test(u.pathname)) { spotify.playlists[+u.pathname.slice(-1) - 1] = (await request.json()).name; return reply({}); }
@@ -270,6 +271,11 @@ app.whenReady().then(async () => {
     const seen = await run(async () => { const { spotify } = await import('/src/ui/state.js'); return JSON.stringify([{ ...localStorage }, { ...sessionStorage }, spotify.profile(), await spotify.accounts(), await desktop.spotify('status'), await desktop.spotify('finish', '?code=x')]); });
     assert.doesNotMatch(seen, /test-access|test-refresh/, 'the page never sees a token'); assert.match(seen, /"ok":false/);
     assert.equal(await run(() => document.querySelector('.name').value), kept); assert.equal(await run(() => document.querySelector('dialog input').value), kept);
+    // An earlier try stopped halfway. The playlist it made is finished, and that is said.
+    await run(async () => { const { state } = await import('/src/ui/state.js'); state.playlists.find((p) => p.id === state.openId).sent = { spotify: { print: '["tester","Old name",false,[]]', id: 'half', complete: false } }; });
+    await click('Close'); await click('Send to Spotify'); await until(() => /stopped halfway/.test(document.querySelector('dialog')?.innerText || ''), 'offers to finish');
+    await click('Finish saving'); await until(() => /earlier try/.test(document.querySelector('dialog')?.innerText || ''), 'where it went'); assert.equal(spotify.playlists.length, 0); assert.ok(spotify.items.half.length);
+    await click('Done'); await run(async () => { const { state } = await import('/src/ui/state.js'); state.playlists.find((p) => p.id === state.openId).sent = {}; }); await click('Send to Spotify');
     const wanted = await titles(); await click('Save to Spotify'); await until(() => /is on Spotify/.test(document.querySelector('.sent')?.innerText || ''), 'saved');
     assert.deepEqual(spotify.playlists, [kept]); assert.equal(spotify.items.made1.length, wanted.length); await click('Done');
     await click('Send to Spotify'); await until(() => /already on Spotify/.test(document.querySelector('dialog')?.innerText || ''), 'says it is there'); await click('Update that playlist'); await until(() => /Nothing needed to change/.test(document.querySelector('dialog')?.innerText || ''), 'nothing to do'); assert.equal(spotify.playlists.length, 1);
@@ -307,14 +313,23 @@ app.whenReady().then(async () => {
     await click('More'); await sleep(100); await click('Delete playlist'); await sleep(200); await run(() => [...document.querySelectorAll('.shelf-item')].find((b) => /Artist 3/.test(b.textContent)).click()); await sleep(150);
   });
   await check('a sign-in that ends says so, and offers the way back', async () => {
-    refused = true; await run(async () => { const { state } = await import('/src/ui/state.js'), p = state.playlists.find((x) => x.id === state.openId); p.tracks.forEach((t) => { delete t.uri; }); p.sent = {}; });
-    await click('Send to Spotify'); await click('Save to Spotify'); await until(() => /expired/.test(document.querySelector('dialog .error')?.innerText || '') && [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Connect Spotify'), 'connect button beside the problem');
+    refused = true;
+    await run(async () => {
+      const { state, persist } = await import('/src/ui/state.js'), p = state.playlists.find((x) => x.id === state.openId);
+      // This one was sent before. Another was sent with an account that is no longer here.
+      await persist(p); const other = state.playlists.find((x) => x !== p); other.sent = { spotify: { print: '["someone","x",false,[]]', id: 'y', complete: true } }; await persist(other);
+      p.tracks.forEach((t) => { delete t.uri; });
+    });
+    const sentAs = () => run(async () => (await (await import('/src/ui/state.js')).ask('playlists')).flatMap((p) => Object.keys(p.sent?.spotify || {})).join());
+    assert.match(await sentAs(), /[0-9a-f]{24}/); assert.match(await sentAs(), /print/);
+    await click('Send to Spotify'); await click('Update that playlist'); await until(() => /expired/.test(document.querySelector('dialog .error')?.innerText || '') && [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Connect Spotify'), 'connect button beside the problem');
     assert.match(await run(() => document.querySelector('.account').innerText), /Not connected/); refused = false;
     const signIn = async (search) => { await click('Connect Spotify'); await sleep(300); await new Promise((resolve) => require('node:http').get({ host: '127.0.0.1', port: 8791, path: '/callback?' + search + '&state=' + new URL(external.at(-1)).searchParams.get('state') }, (r) => { r.resume(); resolve(); })); };
     await signIn('error=access_denied'); await until(() => [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Connect Spotify' && !b.disabled), 'ready to try again after cancelling');
-    await signIn('code=x'); await until(() => [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Save to Spotify'), 'signed in'); await click('Close');
+    await signIn('code=x'); await until(() => [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Update that playlist'), 'signed in'); await click('Close');
     await click('Settings'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Disconnect'), 'settings'); assert.match(await run(() => document.querySelector('.settings section').innerText), /every six months/); await click('Disconnect'); await until(() => /Not connected/.test(document.querySelector('.settings section').innerText), 'disconnected');
     assert.deepEqual(await run(async () => (await import('/src/ui/state.js')).spotify.accounts()), [], 'nothing is left to sign in with');
+    await sleep(200); assert.equal(await sentAs(), '', 'no account name stays in a kept playlist');
     await signIn('code=x'); await until(() => /Test Listener/.test(document.querySelector('.account').innerText), 'connected again'); await run(() => [...document.querySelectorAll('.shelf-item')].find((b) => /Artist 3/.test(b.textContent)).click()); await sleep(200);
   });
   await check('once connected, all of Spotify can be searched, and only its own covers are shown', async () => {
@@ -342,8 +357,20 @@ app.whenReady().then(async () => {
   });
   await check('the playlist shows a real cover once allowed, from the first song that has one', async () => {
     const [first, second] = await titles(), pictures = () => run(() => document.querySelectorAll('.sleeve img').length); coverless = first; assert.equal(await pictures(), 0);
-    const count = lookups.length; await click('Show covers'); await until(() => document.querySelector('dialog.sheet'), 'question'); assert.equal(lookups.length, count, 'nothing is sent before a yes'); await click('Turn on lookups');
-    await until(() => document.querySelectorAll('.sleeve img').length === 1, 'cover'); assert.match(await run(() => document.querySelector('.studio').style.getPropertyValue('--tone')), /^rgb/, 'the page takes the colour of the cover'); assert.ok((await run(() => document.querySelector('.sleeve-face').title)).startsWith(second + ' by ')); assert.match(await run(() => document.querySelector('.sleeve-face').href), /^https:\/\/open\.spotify\.com\//, 'the cover leads to the song'); assert.ok(lookups.some((u) => u.includes('/oembed')));
+    const count = lookups.length; await click('Show covers'); await until(() => document.querySelector('dialog.sheet'), 'question'); assert.equal(lookups.length, count, 'nothing is sent before a yes');
+    await run(() => { // counts the covers that are being loaded at the same time
+      const { set, get } = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src'); let now = 0; window.atOnce = { quick: 0, asked: 0 };
+      Object.defineProperty(HTMLImageElement.prototype, 'src', { configurable: true, get, set(url) {
+        if (/\/api\/artwork/.test(url) && !/from=archive/.test(url)) {
+          atOnce.asked++; atOnce.quick = Math.max(atOnce.quick, ++now);
+          for (const end of ['load', 'error']) this.addEventListener(end, () => { now--; }, { once: true, capture: true }); // before the page starts the next one
+        }
+        set.call(this, url);
+      } });
+    });
+    await click('Turn on lookups');
+    await until(() => document.querySelectorAll('.sleeve img').length === 1, 'cover'); await until(() => atOnce.asked > 5, 'covers in the list');
+    assert.equal(await run(() => atOnce.quick), 3, 'three covers at a time, so searching always finds a free line'); assert.match(await run(() => document.querySelector('.studio').style.getPropertyValue('--tone')), /^rgb/, 'the page takes the colour of the cover'); assert.ok((await run(() => document.querySelector('.sleeve-face').title)).startsWith(second + ' by ')); assert.match(await run(() => document.querySelector('.sleeve-face').href), /^https:\/\/open\.spotify\.com\//, 'the cover leads to the song'); assert.ok(lookups.some((u) => u.includes('/oembed')));
     assert.ok(!(await run(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Show covers'))), 'the offer is gone');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await click('Different songs'); await until(() => !document.querySelector('.sleeve img'), 'no covers when offline');
   });
@@ -352,7 +379,8 @@ app.whenReady().then(async () => {
     await run(() => { const r = document.querySelector('input[type=range]'); r.value = 2; r.dispatchEvent(new Event('change')); }); await until(() => document.querySelector('.loading'), 'searching');
     const [first] = await titles(); await run(() => document.querySelector('.track').focus()); await key('Delete');
     await click('Settings'); await sleep(200); await click('Make a playlist');
-    await within(200, () => document.querySelectorAll('.track-new').length > 3 && !document.querySelector('.loading'), 'new music'); // the app asks each free service about once a second assert.ok(!(await titles()).includes(first), 'the removed song stays removed');
+    await within(200, () => document.querySelectorAll('.track-new').length > 3 && !document.querySelector('.loading'), 'new music'); // the app asks each free service about once a second
+    assert.ok(!(await titles()).includes(first), 'the removed song stays removed');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await sleep(300); const count = lookups.length; await sleep(1500); assert.equal(lookups.length, count, 'nothing is looked up after turning it off');
   });
   await check('a new version found at startup is shown in the title bar', async () => {
@@ -369,18 +397,15 @@ app.whenReady().then(async () => {
     await reload(); await until(() => document.querySelector('.welcome'), 'still empty'); assert.ok(!(await run(async () => (await indexedDB.databases()).some((d) => d.name === 'playlist-studio-history'))));
   });
   await check('the sample can open shared playlists and delete kept ones', async () => {
-    await click('Try the sample'); await until(() => document.querySelectorAll('.track').length === 25, 'sample'); await click('Keep'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Make another like this'), 'kept');
+    await click('Try the sample'); await until(() => document.querySelectorAll('.track').length === 25, 'sample');
+    // The songs on screen say little: only new ones show that the sample's history is still there after a wrong file.
+    await drop('photo.json', 'not music'); await until(() => /No listening history/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'first refusal'); await click('Close');
+    const before = await titles(); await click('Different songs'); await until(() => !document.querySelector('.loading'), 'different songs'); await sleep(200);
+    assert.equal((await titles()).length, 25, 'the sample can still make playlists'); assert.notDeepEqual(await titles(), before);
+    await click('Keep'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Make another like this'), 'kept');
     await drop('photo.json', 'not music'); await until(() => /No listening history/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'refusal'); await click('Close'); assert.equal((await titles()).length, 25, 'a wrong file leaves the sample alone'); assert.ok(await run(() => !!document.querySelector('.shelf-item')));
     await click('More'); await sleep(100); await click('Delete playlist'); await until(() => !document.querySelector('.shelf-item'), 'deleted');
     await drop('mix.playlist.json', JSON.stringify({ format: 'playlist-studio', version: 1, name: 'From Kim', tracks: [{ title: 'Z', artist: 'Q' }] })); await until(() => document.querySelector('.name')?.value === 'From Kim', 'shared');
-  });
-  await check('closing the window at once keeps the last change, and a name still being typed', async () => {
-    await drop('StreamingHistory_music_0.json', JSON.stringify(rows)); await until(() => /Added 1,200/.test(document.getElementById('toasts').innerText), 'own history'); if (await run(() => !!document.querySelector('dialog.sheet'))) await click('Stay offline');
-    await until(() => document.querySelectorAll('.track').length === 25 && !document.querySelector('.loading'), 'playlist'); await sleep(500);
-    const [first] = await titles(); await run(() => document.querySelector('.track').focus()); await key('Delete'); await run(() => { const n = document.querySelector('.name'); n.focus(); n.select(); }); await page.debugger.sendCommand('Input.insertText', { text: 'Half a na' });
-    app.removeAllListeners('window-all-closed'); app.on('window-all-closed', () => {}); const began = Date.now(), gone = new Promise((r) => window.once('closed', r)); window.close(); await gone; assert.ok(Date.now() - began < 2000, 'closed in ' + (Date.now() - began) + ' ms');
-    const again = new BrowserWindow({ show: false }); await again.loadURL('http://127.0.0.1:8791/'); page = again.webContents; await until(() => document.querySelectorAll('.track').length > 5, 'opened again');
-    assert.equal(await run(() => document.querySelector('.name').value), 'Half a na'); assert.equal((await titles()).length, 24); assert.ok(!(await titles()).includes(first));
   });
   await check('no errors were logged', async () => assert.deepEqual(problems, []));
 

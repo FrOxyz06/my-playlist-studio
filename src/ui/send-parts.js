@@ -32,12 +32,12 @@ export const finished = ({ title, detail, open: label, url, close }) => h('div',
 
 /** The end of a save in words. Who can see it is only said when the service confirmed it. */
 export function outcome(service, result, { have, total, to, who }) {
-  const { name, privacy, wantedPrivacy, already, updated, out } = result;
+  const { name, privacy, wantedPrivacy, already, updated, continued, out } = result;
   const seen = privacy === null ? service + ' did not confirm who can see it.' : privacy === wantedPrivacy ? who[privacy]
     : service + ' did not take over who can see it. You can change that there.';
   return { title: `“${name}” is ${already || updated ? 'up to date on' : 'on'} ${service}`, detail: [already && 'Nothing needed to change.',
     (have < total ? have + ' of ' : '') + plural(total, 'song') + ', saved to ' + to + '.', seen,
-    out.length && plural(out.length, 'song') + ' you took out there ' + (out.length > 1 ? 'stay' : 'stays') + ' out.'].filter(Boolean).join(' ') };
+    continued && 'It finished the playlist that an earlier try began.', out.length && plural(out.length, 'song') + ' you took out there ' + (out.length > 1 ? 'stay' : 'stays') + ' out.'].filter(Boolean).join(' ') };
 }
 
 /** Somebody changed the playlist on the website. What to do with that is their choice. */
