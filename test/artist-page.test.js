@@ -9,7 +9,7 @@ const PRINCE = mbid(1), OTHER = mbid(2);
 const group = (n, title, date, kinds = [], type = 'Album') => (
   { id: mbid(n), title, 'first-release-date': date, 'primary-type': type, 'secondary-types': kinds });
 const ALBUMS = [group(33, 'Purple Rain', '1984-06-25', ['Soundtrack']), group(31, 'For You', '1978-04-07'), group(34, 'Hits', '1993', ['Compilation']),
-  group(35, 'Live', '1985', ['Live']), group(36, 'Undated', ''), group(37, 'Small', '1980', [], 'EP')];
+  group(35, 'Live', '1985', ['Live']), group(36, 'Undated', ''), group(38, 'For You', '1978-11'), group(37, 'Small', '1980', [], 'EP')];
 const LINKS = [['website', 'https://prince.com/'], ['youtube', 'UC' + 'a'.repeat(22)], ['instagram', 'prince'], ['spotify', spotifyId('prince')],
   ['bandcamp', 'bad name"><'], ['wikipedia', 'Prince (musician)']];
 /** `over` replaces the answer of one service: a function per kind of question. */
@@ -24,10 +24,11 @@ const world = (over = {}, options) => sources((call) => {
     facts: () => rows([{ mb: PRINCE, what: 'name', value: 'Prince' }]),
     text: () => ({ query: { pages: [{ title: 'Prince (musician)', extract: 'Prince was an American singer. He was great.\nMore.' }] } }),
     albums: () => ({ 'release-group-count': ALBUMS.length, 'release-groups': ALBUMS }),
-    similar: () => [[11, 'The Beatles', 900], [12, 'Stevie', 400], [13, 'Bassist', 800], [14, 'Funk Band', 300]]
+    similar: () => [[11, 'The Beatles', 900], [12, 'Stevie', 400], [13, 'Bassist', 800], [14, 'Funk Band', 300], [15, 'Drummer', 700], [16, 'Soloist', 350]]
       .map(([n, name, score]) => ({ artist_mbid: mbid(n), name, score })),
     likeness: () => rows([[PRINCE, 'genre', 'funk'], [PRINCE, 'genre', 'soul music'], [mbid(11), 'genre', 'beat music'], [mbid(12), 'genre', 'soul'],
-      [mbid(13), 'genre', 'funk'], [mbid(13), 'band', mbid(14)], [mbid(14), 'genre', 'funk']].map(([mb, what, value]) => ({ mb, what, value }))),
+      [mbid(13), 'genre', 'funk'], [mbid(13), 'band', mbid(14)], [mbid(14), 'genre', 'funk'],
+      [mbid(15), 'genre', 'funk'], [mbid(15), 'works', '1'], [mbid(16), 'genre', 'funk'], [mbid(16), 'works', '60']].map(([mb, what, value]) => ({ mb, what, value }))),
     card: () => ({ title: 'Prince', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' }),
     cover: () => picture('cover'), more: () => ({ name: 'Prince', genres: [], relations: [] }), rest: () => [],
   };
@@ -39,9 +40,10 @@ test('artist page: text with its licence, albums in order, close artists and off
   assert.deepEqual([page.id, page.name, page.pending, page.again], [PRINCE, 'Prince', [], null]);
   assert.deepEqual(page.about, { text: 'Prince was an American singer. He was great.', page: 'https://en.wikipedia.org/wiki/Prince_(musician)',
     source: 'Wikipedia', shortened: true, licence: 'CC BY-SA 4.0', licenceUrl: 'https://creativecommons.org/licenses/by-sa/4.0/' });
-  assert.deepEqual(page.albums.map((a) => [a.title, a.year]), [['For You', 1978], ['Purple Rain', 1984], ['Undated', null]]);
+  assert.deepEqual(page.albums.map((a) => [a.title, a.year]), [['For You', 1978], ['Purple Rain', 1984]], 'once each, and none without a date when others have one');
   assert.equal(page.albums[0].image, '/api/album-cover?id=' + mbid(31));
-  assert.deepEqual(page.similar.map((a) => a.name).sort(), ['Funk Band', 'Stevie'], 'nobody without a shared genre, and no member of a band on the list');
+  assert.deepEqual(page.similar.map((a) => a.name).sort(), ['Funk Band', 'Soloist', 'Stevie'],
+    'nobody without a shared genre, no member of a band on the list, and nobody known only as a member');
   assert.deepEqual(page.links.map((l) => l.kind), ['website', 'spotify', 'youtube', 'instagram', 'wikipedia'], 'an impossible address is left out');
   const before = count('');
   await s.artistPage('Prince', { titles: ['Kiss'] });
@@ -55,10 +57,10 @@ test('artist page: a slow or failing service costs only its own part, which is n
   });
   const page = await s.artistPage('Prince', { titles: ['Kiss'], patience: 1500 });
   assert.deepEqual([...page.pending].sort(), ['about', 'albums']);
-  assert.ok(page.again > 0); assert.equal(page.albums, null); assert.equal(page.similar.length, 2);
+  assert.ok(page.again > 0); assert.equal(page.albums, null); assert.equal(page.similar.length, 3);
   s.stop(); up = true;
   const next = await s.artistPage('Prince', { titles: ['Kiss'] });
-  assert.deepEqual([next.pending, next.about, next.albums.length], [[], null, 3]);
+  assert.deepEqual([next.pending, next.about, next.albums.length], [[], null, 2]);
 });
 test('artist page: a resting service says when to come back', async () => {
   const { s } = world({ similar: () => new Response('{}', { status: 429, headers: { 'Retry-After': '120' } }) });
@@ -80,7 +82,7 @@ test('artist page: two entries for one artist in Wikidata settle nothing', async
 test('artist page: a Spotify page of someone else is not linked, and EPs stand in only when there is no album', async () => {
   const { s } = world({
     card: () => ({ title: 'DJ Prince', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' }),
-    albums: () => ({ 'release-groups': [ALBUMS[5], ALBUMS[2]] }),
+    albums: () => ({ 'release-groups': [ALBUMS.at(-1), ALBUMS[2]] }),
   });
   const page = await s.artistPage('Prince', { titles: ['Kiss'] });
   assert.ok(!page.links.some((l) => l.kind === 'spotify')); assert.deepEqual(page.albums.map((a) => a.kind), ['EP']);

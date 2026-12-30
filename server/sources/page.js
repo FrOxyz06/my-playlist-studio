@@ -1,3 +1,4 @@
+import { squash } from '../../src/core/text.js';
 import { genreName } from './artists.js';
 import { SIMILAR_ARTISTS } from './discovery.js';
 import { LABS, MBID, MUSICBRAINZ, within } from './net.js';
@@ -6,7 +7,8 @@ import { askWikidata, LIKENESS, LINKS, SPOTIFY_ID } from './wikidata.js';
 const PATIENCE = 5000; // milliseconds. What is not here by then is named, and arrives in the background
 const SOON = 5, LATER = 30; // seconds until it makes sense to ask again
 const CLOSE = 12, COMPARED = 49; // artists shown, and artists looked at to find them
-const FAINT = 0.25; // of the closest artist's score. Below this, "like this one" would be a guess
+const FAINT = 0.1; // of the closest artist's score. Below this, "like this one" would be a guess
+const SOLO = 5; // records of their own that make a member of a band an artist too
 const TEXT = 450; // letters
 const HIDDEN = new Set(['Compilation', 'Live', 'Remix', 'DJ-mix', 'Interview', 'Audiobook', 'Audio drama', 'Spokenword', 'Demo']);
 const LICENCE = { licence: 'CC BY-SA 4.0', licenceUrl: 'https://creativecommons.org/licenses/by-sa/4.0/' };
@@ -75,10 +77,14 @@ export function createPage({ begin, json, patiently, cached, together }, { whoIs
       count = found['release-group-count'] || 0;
     }
     const own = all.filter((g) => MBID.test(g.id) && typeof g.title === 'string' && !(g['secondary-types'] || []).some((kind) => HIDDEN.has(kind)));
-    const of = (kind) => own.filter((g) => g['primary-type'] === kind);
-    const date = (g) => g['first-release-date'] || '9999';
-    return (of('Album').length ? of('Album') : of('EP')).sort((a, b) => date(a).localeCompare(date(b)))
-      .map((g) => ({ id: g.id, title: g.title, year: Number(date(g).slice(0, 4)) % 9999 || null, kind: g['primary-type'] }));
+    const of = (kind) => own.filter((g) => g['primary-type'] === kind), records = of('Album').length ? of('Album') : of('EP');
+    const dated = records.filter((g) => /^\d{4}/.test(g['first-release-date'] || '')), once = new Map();
+    dated.sort((a, b) => a['first-release-date'].localeCompare(b['first-release-date']));
+    for (const g of dated.length ? dated : records) {
+      const year = dated.length ? Number(g['first-release-date'].slice(0, 4)) : null, key = year + squash(g.title);
+      if (!once.has(key)) once.set(key, { id: g.id, title: g.title, year, kind: g['primary-type'] });
+    }
+    return [...once.values()];
   });
   async function albums(id) {
     const found = await albumsOf(id);
@@ -88,8 +94,8 @@ export function createPage({ begin, json, patiently, cached, together }, { whoIs
 
   /**
    * Artists like this one. ListenBrainz knows who is played together, but the most popular ones are played with everybody, and it lists
-   * the members of a band beside the band. So only those who share a genre count, a rare genre more than a common one, and no member of a
-   * band that is on the list.
+   * the members of a band beside the band. So only those who share a genre count, a rare genre more than a common one. A member counts
+   * only with a career of their own, and not beside their band.
    */
   const similarTo = (id) => cached('artists-like', id, async () => {
     const question = new URLSearchParams({ artist_mbids: id, algorithm: SIMILAR_ARTISTS });
@@ -104,7 +110,8 @@ export function createPage({ begin, json, patiently, cached, together }, { whoIs
     const size = (genres) => [...genres].reduce((sum, genre) => sum + Math.log((people.length + 2) / ((common.get(genre) || 0) + 1)) ** 2, 0);
     const closeness = ({ genres, score }) => (
       Math.sqrt(score) * size([...genres].filter((genre) => me.has(genre))) / Math.sqrt(size(genres) * size(me) || 1));
-    const close = people.filter((a) => ![...all(a.id, 'band')].some((band) => listed.has(band)))
+    const only = (mb) => [...all(mb, 'works')].some((works) => Number(works) < SOLO) || [...all(mb, 'band')].some((band) => listed.has(band));
+    const close = people.filter((a) => !only(a.id))
       .map((a) => ({ id: a.id, name: a.name, close: closeness(a) })).sort((a, b) => b.close - a.close);
     return close.filter((a) => a.close > 0 && a.close >= FAINT * close[0].close).slice(0, CLOSE).map(({ id: mb, name }) => ({ id: mb, name }));
   });

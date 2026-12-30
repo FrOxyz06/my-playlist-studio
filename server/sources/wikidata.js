@@ -49,7 +49,9 @@ export const LINKS = (ids) => `SELECT DISTINCT ?mb ?item ?what ?value WHERE { VA
       ("bandcamp" p:P3283 ps:P3283) ("spotify" p:P1902 ps:P1902) }
     ?item ?p ?s. ?s ?ps ?value; a wikibase:BestRank. FILTER NOT EXISTS { ?s pq:P582 ?ended } }
   UNION { ?page schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?value. BIND("wikipedia" AS ?what) } }`;
-/** For each artist: all genres, and the bands they are a member of. */
+/** For each artist: all genres, and for members of a band which one, and how many records are their own. */
 export const LIKENESS = (ids) => `SELECT DISTINCT ?mb ?what ?value WHERE { VALUES ?mb { ${values(ids)} } ?i wdt:P434 ?mb.
   { ?i wdt:P136/rdfs:label ?value. FILTER(lang(?value) = "en") BIND("genre" AS ?what) }
-  UNION { ?i wdt:P463|^wdt:P527 ?band. ?band wdt:P434 ?value. BIND("band" AS ?what) } }`;
+  UNION { ?i wdt:P463|^wdt:P527 ?band. ?band wdt:P434 ?value. BIND("band" AS ?what) }
+  UNION { { SELECT ?i ("works" AS ?what) (COUNT(DISTINCT ?w) AS ?value) WHERE { VALUES ?mb { ${values(ids)} }
+    ?i wdt:P434 ?mb; wdt:P463 []. OPTIONAL { ?w wdt:P175 ?i } } GROUP BY ?i } } }`;
