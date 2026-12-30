@@ -1,4 +1,5 @@
 import { genreTitle } from '../core/portrait.js';
+import { tellMore } from './artist-more.js';
 import { backdrop } from './backdrop.js';
 import { artistLink, face, strangerBy } from './face.js';
 import { button, day, duration, fill, h, icon, iconButton, link, menu, number, plural, popover, toast } from './kit.js';
@@ -16,12 +17,13 @@ export async function renderArtist(main, key) {
   fill(main, page);
   if (!a) return renderStranger(page, strangerBy(key));
 
-  const credit = h('p', { class: 'hint credit' }), genres = h('div', { class: 'genre-line' });
+  const credit = h('p', { class: 'hint credit' }), genres = h('div', { class: 'genre-line' }), spotify = onSpotify(a.name);
+  const extra = h('div', { class: 'page wide artist-more' });
   drawGenres();
   fill(page,
     header(a, { facts: facts(a), credit }, genres, [
       button('Make a playlist', () => startWith({ seeds: [{ type: 'artist', key, name: a.name }] }), { kind: 'primary' }),
-      onSpotify(a.name),
+      spotify,
       iconButton('More', 'more', (e) => more(e.currentTarget), { 'aria-haspopup': 'menu' }),
     ]),
     h('div', { class: 'page wide artist-body' + (a.top.length <= FEW ? ' stacked' : '') },
@@ -32,7 +34,8 @@ export async function renderArtist(main, key) {
           a.left.map((t) => h('li', {}, listen(t), h('div', {}, h('b', {}, t.title), h('small', {}, 'Last in ' + day(t.last, MONTH))))))),
         a.beside.length > 0 && h('section', {}, h('h2', {}, a.besideThem ? 'Often played with' : 'Others you play'),
           h('div', { class: a.top.length <= FEW ? 'people' : 'people few' }, a.beside.map((b) => artistLink(b))))),
-      credit));
+      credit), extra);
+  tellMore(extra, a, spotify);
 
   function drawGenres() {
     fill(genres, a.genres.map((g) => h('button', { type: 'button', class: 'button', onClick: () => go('genres', g.toLowerCase()) },
@@ -76,13 +79,16 @@ function renderStranger(page, artist) {
   if (!artist) return fill(page, h('div', { class: 'page' },
     h('div', { class: 'empty' }, h('h2', {}, 'You have not played this artist'),
     h('p', {}, 'Artists get a page once they are in your listening history.'))));
-  const credit = h('p', { class: 'hint credit' }), { name, best } = artist;
+  const credit = h('p', { class: 'hint credit' }), { key, name, best } = artist, spotify = onSpotify(name);
+  const extra = h('div', { class: 'page wide artist-more' });
   fill(page, header(artist, { facts: 'Not in your listening history yet.', credit }, null, [
-    best && button('Make a playlist from ' + best.title, () => startWith({ seeds: [seedOf(best)] }), { kind: 'primary' }),
-    onSpotify(name)]),
+    best ? button('Make a playlist from ' + best.title, () => startWith({ seeds: [seedOf(best)] }), { kind: 'primary' })
+      : button('Make a playlist', () => startWith({ seeds: [{ type: 'artist', key, name }], newness: 1 }), { kind: 'primary' }),
+    spotify]),
   h('div', { class: 'page wide artist-body' }, best && h('section', {}, h('h2', {}, 'The song that led here'),
     h('ul', { class: 'rank unnumbered', vars: { '--row': '120px' } },
-      h('li', {}, listen(best), h('div', {}, h('b', {}, best.title), h('small', {}, name))))), credit));
+      h('li', {}, listen(best), h('div', {}, h('b', {}, best.title), h('small', {}, name))))), credit), extra);
+  tellMore(extra, artist, spotify);
 }
 
 const onSpotify = (name) => h('a', { class: 'button', href: `https://open.spotify.com/search/${encodeURIComponent(name)}/artists`,

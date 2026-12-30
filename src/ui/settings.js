@@ -158,11 +158,14 @@ function lookups(node) {
       (v) => { online.set(v); lookups(node); }),
     allowed && toggle('Show artist photos', 'Without this, artists are shown by the cover of a song.',
       localStorage.getItem('studio-photos') === 'on', (v) => online.setPhotos(v)),
+    online.on() && !online.agreed() && setting('Sooner covers, and more about artists',
+      'For this, song and artist names also go to Wikidata, and artist names to Wikipedia.',
+      button('Allow', async () => { await online.answer(true); lookups(node); })),
     setting(['Last.fm', lastfm && h('span', { class: 'state on' }, 'On')],
       'A second opinion on which songs belong together, with a free key.',
       lastfm ? button('Remove key', () => callLastfm('DELETE').then(draw, fail)) : button('Add a key', () => lastfmKey(draw))),
-    h('details', {}, h('summary', {}, 'What is sent, and to whom'), h('p', { class: 'hint' }, 'Song and artist names go to ListenBrainz, '
-      + 'MusicBrainz and the Cover Art Archive. Artist names, and what you type in a search, also go to Wikidata to find the right artist. '
+    h('details', {}, h('summary', {}, 'What is sent, and to whom'), h('p', { class: 'hint' }, 'Song and artist names, and what you type in a '
+      + 'search, go to ListenBrainz, MusicBrainz, the Cover Art Archive and Wikidata. Artist names also go to Wikipedia, for the short text on their page. '
       + 'Spotify is asked for covers and pictures of artists, and Wikimedia Commons for photos. '
       + 'Your plays and dates never leave this computer.')));
   draw();

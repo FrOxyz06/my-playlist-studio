@@ -4,7 +4,7 @@ import { backdrop } from './backdrop.js';
 import { art, firstByEach, mosaics, once, toneOf } from './covers.js';
 import { artistLink, artistName } from './face.js';
 import { button, day, empty, fill, h, icon, iconButton, plural, shelf } from './kit.js';
-import { askOnline } from './lookups.js';
+import { askMore, askOnline } from './lookups.js';
 import { listen, openReady, seedOf, startWith } from './make.js';
 import { go, refresh } from './route.js';
 import { ask, colorOf, online, state } from './state.js';
@@ -53,7 +53,7 @@ export async function renderHome(main, { importHistory }) {
       data.mixes.length > 0 && shelf('Ready to play',
         tiles(data.mixes.map((m) => ({ ...m, detail: names(m.tracks), run: () => openReady(m) }))), 'Make your own', () => go('make')),
       data.artists.length > 0 && shelf(data.stopped ? 'Who you play most' : 'Who you play most now', [
-        h('div', { class: 'people' }, data.artists.map((a) => artistLink(a, { isNew }))), photoOffer()], 'All artists', () => go('genres')),
+        h('div', { class: 'people' }, data.artists.map((a) => artistLink(a, { isNew }))), askMore()], 'All artists', () => go('genres')),
       kept.length >= KEPT && shelf('Playlists you kept',
         tiles(kept.map((p) => ({ ...p, detail: about.get(p.id), run: () => go('playlist', p.id) })), { anyLead: true })),
       data.stopped && !state.summary.sample && h('p', { class: 'note' }, icon('upload'),
@@ -115,11 +115,6 @@ export function tiles(list, options) {
   return h('div', { class: 'tiles' }, list.map(({ name, detail, run }, i) => h('article', { class: 'tile' },
     h('button', { type: 'button', onClick: run }, pictures[i], h('b', {}, name)), h('small', {}, detail))));
 }
-/** Asked once, of people who said yes to lookups before artist photos existed. Any answer takes it away. */
-const photoOffer = () => online.on() && !online.photosAsked() && h('div', { class: 'photo-offer' },
-  h('p', { class: 'hint' }, 'To show photos, the names of artists go to Wikidata to find the right one. Spotify and Wikimedia Commons are asked for the picture.'),
-  button('Show artist photos', () => online.setPhotos(true)), button('No, keep covers', () => online.setPhotos(false), { kind: 'quiet' }));
-
 /** The page's own shape while the first answer is on its way. It appears only if that takes longer than a moment. */
 const waitingTiles = () => h('div', { class: 'tiles skeleton', role: 'status', 'aria-label': 'Loading' },
   Array.from({ length: 6 }, () => h('div', { class: 'tile' }, h('span', { class: 'mosaic' }, h('i'), h('i'), h('i'), h('i')),

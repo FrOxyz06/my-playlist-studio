@@ -40,21 +40,34 @@ export const changed = (name) => bus.dispatchEvent(new Event(name));
 export async function working(task) { state.busy++; try { return await task(); } finally { state.busy--; } }
 
 // Online lookups are off until chosen. They send song and artist names, never plays or dates.
+/** Which text a yes belongs to. 2 added: song names to Wikidata, artist names to Wikipedia. Change it whenever more is sent, or to others. */
+const TERMS = '2';
 export const online = { asked: () => localStorage.getItem('studio-online') !== null, on: () => localStorage.getItem('studio-online') === 'on' && !state.summary.sample, async set(value) {
   localStorage.setItem('studio-online', value ? 'on' : 'off');
-  // Every question about lookups also names where artist photos come from. A choice made about the photos alone stays.
-  if (value && !online.photosAsked()) localStorage.setItem('studio-photos', 'on');
+  // Every question about lookups names all of it, artist photos too. A choice made about the photos alone stays.
+  if (value) agree();
   await online.apply();
   changed('online');
-}, /** Artist photos came later, so people who had said yes to lookups by then are asked about them once. */
+}, /** Did the yes cover everything that is sent today? Someone who agreed to less keeps what they agreed to, and is asked once. */
+agreed: () => online.on() && localStorage.getItem('studio-terms') === TERMS,
+mustAsk: () => online.on() && ![TERMS, 'not ' + TERMS].includes(localStorage.getItem('studio-terms')),
+async answer(yes) {
+  if (yes) agree(); else { localStorage.setItem('studio-terms', 'not ' + TERMS); if (!online.photosAsked()) localStorage.setItem('studio-photos', 'off'); }
+  await online.apply();
+  changed('online');
+},
 photos: () => online.on() && localStorage.getItem('studio-photos') === 'on',
 photosAsked: () => localStorage.getItem('studio-photos') !== null,
 setPhotos(value) { localStorage.setItem('studio-photos', value ? 'on' : 'off'); changed('online'); }, /** The worker and the local server both refuse lookups until they are told the choice. */
 async apply() {
   const on = localStorage.getItem('studio-online') === 'on';
   ask('lookups', { on });
-  await fetch('/api/lookups?on=' + (on ? 1 : 0), { method: 'POST', headers: { 'Content-Type': 'application/json' } }).catch(() => {});
+  await fetch('/api/lookups?on=' + (on ? 1 : 0) + '&terms=' + (online.agreed() ? TERMS : 1), { method: 'POST', headers: { 'Content-Type': 'application/json' } }).catch(() => {});
 } };
+function agree() {
+  localStorage.setItem('studio-terms', TERMS);
+  if (!online.photosAsked()) localStorage.setItem('studio-photos', 'on');
+}
 const ready = online.apply();
 export const lookupsReady = () => ready;
 

@@ -342,9 +342,18 @@ const actions = {
     if (engine && (shelves.genres !== engine.genres || shelves.hour !== hour)) {
       shelves = { genres: engine.genres, hour, made: home(engine, { now: Date.now(), never: sets(taste.never), genres: genreList() }) };
     }
+    if (engine) {
+      // Every playlist's first songs before anyone's second ones: those are the covers on the page.
+      const { mixes } = shelves.made, songs = Array.from({ length: 50 }, (_, i) => mixes.flatMap((m) => m.tracks[i] || [])).flat();
+      prepare([...new Map(songs.map((t) => [t.key, t])).values()]);
+    }
     return engine && shelves.made;
   },
-  songOfTheDay: ({ skip }) => (engine ? songOfTheDay(engine, { skip, now: Date.now(), never: sets(taste.never) }) : null),
+  songOfTheDay: ({ skip }) => {
+    const today = engine && songOfTheDay(engine, { skip, now: Date.now(), never: sets(taste.never) });
+    if (today?.song) prepare([today.song, ...today.beside]);
+    return today;
+  },
   artist: ({ key }) => (engine ? artistStory(engine, key) : null),
   genreMap: () => (engine ? genreMap(engine) : { leading: [], others: [] }),
   genre: ({ name }) => (engine ? genreStory(engine, name) : null),
@@ -397,7 +406,10 @@ const actions = {
     const songs = [...new Set([...played, ...titles])].slice(0, 3);
     if (!id && !songs.length) return null;
     const page = await api('artist', [['artist', name], ...(id ? [['id', id]] : songs.map((t) => ['title', t]))], epoch);
-    if (page?.similar) page.similar = page.similar.map((a) => ({ ...a, new: !at?.has(artistKey(a.name)) }));
+    if (page?.similar) page.similar = page.similar.map((a) => {
+      const key = artistKey(a.name), known = !!at?.has(key);
+      return known ? pictured(engine, [{ ...a, key, new: false }])[0] : { ...a, key, new: true };
+    });
     return page;
   },
   /** Every artist that counts, most played first, with the genres in use. */
