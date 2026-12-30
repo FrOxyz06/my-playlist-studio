@@ -120,16 +120,16 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     let sure = true;
     const original = (song) => originalOf(song).catch(() => { sure = false; return null; });
     return cached('cover-of', artist + '\n' + title, async () => {
-      const song = await identify(artist, title, 'covers').catch(() => { sure = false; return null; });
+      const song = await identify(artist, title, 'covers'); // when this fails nobody knows which cover is right, so the page asks again
       const found = await original(song);
       if (found) return found;
       const plain = !song && !guestsIn(title).length && await firstId([[artist, title]]);
       if (plain) return 'track:' + plain;
       if (!song || guestsIn(title).length || COLLECTION.test(song.album || '')) {
-        const filed = (await alsoFiledAs(artist, title).catch(() => [])).filter((r) => leads(artist, r.artist));
+        const filed = (await alsoFiledAs(artist, title)).filter((r) => leads(artist, r.artist));
         const names = [...new Set(filed.map((r) => r.artist + '\n' + r.title))];
         for (const name of names.slice(0, 3)) {
-          const other = await original(await identify(...name.split('\n'), 'covers').catch(() => null));
+          const other = await original(await identify(...name.split('\n'), 'covers'));
           if (other) return other;
         }
       }
