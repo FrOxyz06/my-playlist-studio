@@ -22,6 +22,18 @@ export const get = (store, key) => on(store, 'readonly', (s) => wrap(s.get(key))
 export const all = (store) => on(store, 'readonly', (s) => wrap(s.getAll()));
 export const put = (store, key, value) => on(store, 'readwrite', (s) => wrap(s.put(value, key)));
 export const remove = (store, key) => on(store, 'readwrite', (s) => wrap(s.delete(key)));
+/** Go through everything in a store. `edit` returns the new value, or null to leave it as it is. */
+export const change = (store, edit) => on(store, 'readwrite', (s) => new Promise((resolve, reject) => {
+  const request = s.openCursor();
+  request.onerror = () => reject(request.error);
+  request.onsuccess = () => {
+    const cursor = request.result;
+    if (!cursor) return resolve();
+    const next = edit(cursor.value);
+    if (next) cursor.update(next);
+    cursor.continue();
+  };
+}));
 export const clear = (store) => on(store, 'readwrite', (s) => wrap(s.clear()));
 
 /** Read what 1.x saved, or null. Opening a missing database would create it, so check first. */

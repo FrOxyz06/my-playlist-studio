@@ -38,7 +38,8 @@ function nextStep(now, { ids, placed = [], unordered = false }) {
 
 // Reasons that say something about the account, the project or the playlist. Anything else is about one video.
 const NOT_THE_VIDEO = /^(playlistNotFound|playlistContainsMaximumNumberOfVideos|playlistOperationUnsupported|insufficientPermissions|accessNotConfigured|youtubeSignupRequired|channel(Closed|Suspended|NotFound)|authenticatedUser\w+|accountDelegationForbidden|unsupportedSupervisedAccount)$/;
-const aboutVideo = (error) => [400, 403, 404, 410].includes(error.status) && !error.quota && !error.busy && !NOT_THE_VIDEO.test(error.reason || '');
+const aboutVideo = (error) => [400, 403, 404, 410].includes(error.status) && !error.quota && !error.busy
+  && !NOT_THE_VIDEO.test(error.reason || '');
 /** The songs that were asked for, including those YouTube refused later. */
 const wanted = (x) => x.wanted || x.ids;
 const same = (a, b) => a.name === b.name && a.privacy === b.privacy && wanted(a).join() === wanted(b).join();
@@ -59,7 +60,8 @@ function createSaving({ api, channel, getState, persist, wait, onProgress }) {
   function status(mark) {
     const now = job(), saved = record(mark);
     return {
-      unfinished: now && { name: now.name, done: now.done, total: now.ids.length, uncertain: !!now.uncertain, mark: now.mark, update: !!now.update },
+      unfinished: now && { name: now.name, done: now.done, total: now.ids.length, uncertain: !!now.uncertain, mark: now.mark,
+        update: !!now.update },
       saved: saved && { url: address(saved.id), name: saved.name, privacy: saved.privacy, ids: wanted(saved) },
     };
   }
@@ -68,12 +70,14 @@ function createSaving({ api, channel, getState, persist, wait, onProgress }) {
   function begin({ name, privacy, ids, mark = null, mode = null }) {
     const plan = { name, privacy, ids: [...ids], wanted: [...ids] }, open = job(), saved = record(mark);
     if (open) {
-      if (!(mark && open.mark === mark) && !same(open, plan)) throw Object.assign(new Error('An earlier YouTube save is unfinished. Continue it or set it aside first.'), { unfinished: true });
+      if (!(mark && open.mark === mark) && !same(open,
+        plan)) throw Object.assign(new Error('An earlier YouTube save is unfinished. Continue it or set it aside first.'),
+        { unfinished: true });
       if (!same(open, plan)) Object.assign(open, plan, { refused: [], details: open.uncertain || !!open.id });
       return null;
     }
     if (saved && mode !== 'new') {
-      if (same(saved, plan)) return { url: address(saved.id), count: ids.length, refused: [], already: true, mark, name };
+      if (same(saved, plan)) return { url: address(saved.id), count: ids.length, refused: [], already: true, mark, name, ids: wanted(saved) };
       if (mode !== 'update') throw known('saved', 'This playlist is already on YouTube.');
     }
     const again = mode === 'update' && saved;
@@ -87,7 +91,8 @@ function createSaving({ api, channel, getState, persist, wait, onProgress }) {
   function remember(done) {
     const { saved } = getState();
     if (!done.id || !done.mark) return;
-    saved[key(done.mark)] = { id: done.id, channel: done.channel, name: done.name, privacy: done.privacy, ids: wanted(done), placed: done.placed, at: Date.now() };
+    saved[key(done.mark)] = { id: done.id, channel: done.channel, name: done.name, privacy: done.privacy, ids: wanted(done),
+      placed: done.placed, at: Date.now() };
     const old = Object.keys(saved).sort((a, b) => saved[b].at - saved[a].at).slice(500);
     for (const k of old) delete saved[k];
   }
@@ -131,14 +136,17 @@ function createSaving({ api, channel, getState, persist, wait, onProgress }) {
 
   /** Did YouTube make the playlist although its answer was lost? An empty one with our name and note, made since, is that one. */
   async function lookFor(now) {
-    const mine = await pages('playlists', { part: 'snippet,contentDetails', mine: 'true' }, 1000), taken = new Set(Object.values(getState().saved).map((s) => s.id));
-    return mine.find((p) => p.snippet?.title === (now.asked || now.name) && p.snippet.description === NOTE && !p.contentDetails?.itemCount && !taken.has(p.id)
+    const mine = await pages('playlists', { part: 'snippet,contentDetails', mine: 'true' }, 1000),
+      taken = new Set(Object.values(getState().saved).map((s) => s.id));
+    return mine.find((p) => p.snippet?.title === (now.asked || now.name) && p.snippet.description === NOTE && !p.contentDetails?.itemCount
+      && !taken.has(p.id)
       && Date.parse(p.snippet.publishedAt) >= now.started - 5 * MINUTE)?.id || null;
   }
   async function settle(now) {
     const id = await lookFor(now);
     if (id) Object.assign(now, { id, uncertain: false });
-    else if (Date.now() - now.started < 2 * MINUTE) throw known('uncertain', 'YouTube did not confirm whether it created “' + now.name + '”, and does not list it yet. Wait two minutes, then look again.');
+    else if (Date.now() - now.started < 2 * MINUTE) throw known('uncertain',
+      'YouTube did not confirm whether it created “' + now.name + '”, and does not list it yet. Wait two minutes, then look again.');
     else now.uncertain = false;
     await persist();
     if (!id) throw known('absent', 'YouTube did not create “' + now.name + '”. Continue to create it now.');
@@ -147,7 +155,8 @@ function createSaving({ api, channel, getState, persist, wait, onProgress }) {
     Object.assign(now, { uncertain: true, started: Date.now(), asked: now.name, details: false });
     await persist(); // written before the request, so a crash cannot lead to a second playlist
     try {
-      const made = await api('playlists', { part: 'snippet,status' }, { body: { snippet: { title: now.name, description: NOTE }, status: { privacyStatus: now.privacy } } });
+      const made = await api('playlists', { part: 'snippet,status' },
+        { body: { snippet: { title: now.name, description: NOTE }, status: { privacyStatus: now.privacy } } });
       if (!made?.id) throw Object.assign(new Error(), { ambiguous: true });
       Object.assign(now, { id: made.id, uncertain: false });
       await persist();
@@ -162,12 +171,14 @@ function createSaving({ api, channel, getState, persist, wait, onProgress }) {
     const { items } = await patiently(now, () => api('playlists', { part: 'snippet', id: now.id }));
     if (!items?.length) return patiently(now, () => Promise.reject(Object.assign(new Error(), { reason: 'playlistNotFound' })));
     const snippet = { title: now.name, description: items[0].snippet?.description ?? NOTE };
-    await api('playlists', { part: 'snippet,status' }, { method: 'PUT', body: { id: now.id, snippet, status: { privacyStatus: now.privacy } } });
+    await api('playlists', { part: 'snippet,status' },
+      { method: 'PUT', body: { id: now.id, snippet, status: { privacyStatus: now.privacy } } });
     now.details = false;
     await persist();
   }
 
-  const spot = (now, video, position) => ({ playlistId: now.id, resourceId: { kind: 'youtube#video', videoId: video }, ...(now.unordered ? {} : { position }) });
+  const spot = (now, video, position) => ({ playlistId: now.id, resourceId: { kind: 'youtube#video', videoId: video },
+    ...(now.unordered ? {} : { position }) });
   /** Do one step at YouTube, and the same to our copy of the list. */
   async function carryOut(now, list, step) {
     if (step.add) {
@@ -175,11 +186,13 @@ function createSaving({ api, channel, getState, persist, wait, onProgress }) {
       list.splice(step.at, 0, { item: made?.id || null, video: step.add });
       if (!now.placed.includes(step.add)) now.placed.push(step.add);
     } else if (step.move) {
-      await api('playlistItems', { part: 'snippet' }, { method: 'PUT', body: { id: step.move.item, snippet: spot(now, step.move.video, step.at) } });
+      await api('playlistItems', { part: 'snippet' },
+        { method: 'PUT', body: { id: step.move.item, snippet: spot(now, step.move.video, step.at) } });
       list.splice(step.from, 1);
       list.splice(step.at, 0, step.move);
     } else {
-      await api('playlistItems', { id: step.remove.item }, { method: 'DELETE' }).catch((error) => { if (error.reason !== 'playlistItemNotFound') throw error; });
+      await api('playlistItems', { id: step.remove.item },
+        { method: 'DELETE' }).catch((error) => { if (error.reason !== 'playlistItemNotFound') throw error; });
       list.splice(step.from, 1);
       now.placed = now.placed.filter((id) => id !== step.remove.video);
     }
@@ -206,7 +219,8 @@ function createSaving({ api, channel, getState, persist, wait, onProgress }) {
         if (step.add) { worked = true; count(); }
         await persist();
       } catch (error) {
-        if (['manualSortRequired', 'invalidPlaylistItemPosition'].includes(error.reason) && !now.unordered) { now.unordered = true; await persist(); continue; }
+        if (['manualSortRequired', 'invalidPlaylistItemPosition'].includes(error.reason) && !now.unordered) { now.unordered = true;
+          await persist(); continue; }
         if (step.add && error.reason === 'videoAlreadyInPlaylist') { list.splice(step.at, 0, { item: null, video: step.add }); continue; }
         if (step.add && aboutVideo(error)) {
           // Leave this one out and carry on. If YouTube takes nothing at all, the videos are not the problem.
@@ -231,7 +245,8 @@ function createSaving({ api, channel, getState, persist, wait, onProgress }) {
     remember(now);
     delete getState().jobs[channel()];
     await persist();
-    return { url: address(now.id), count: now.ids.length, refused: now.refused, updated: now.update, mark: now.mark, name: now.name };
+    return { url: address(now.id), count: now.ids.length, refused: now.refused, updated: now.update, mark: now.mark, name: now.name,
+      ids: wanted(now) };
   }
 
   return { status, begin, run, setAside, pending: () => !!job() };
@@ -243,11 +258,13 @@ function tidy(state, now = Date.now()) {
   delete next.job; // one unfinished save, as kept before there was one per channel
   if (job && !job.complete) {
     const { id = null, name, privacy, ids, channel, uncertain, done = 0, skipped = [] } = job;
-    next.jobs[channel] ??= { id, name, privacy, ids, channel, uncertain, done, refused: skipped, placed: ids.slice(0, done), mark: null, update: false, started: 0 };
+    next.jobs[channel] ??= { id, name, privacy, ids, channel, uncertain, done, refused: skipped, placed: ids.slice(0, done), mark: null,
+      update: false, started: 0 };
   }
   // YouTube's rules: what it says about an account goes after 30 days unless asked for again, and a week after disconnecting.
   const { session } = next;
-  if (session?.channel && !(now - session.channel.at < 30 * DAY)) next.session = { ...session, channel: { id: session.channel.id, title: '' } };
+  if (session?.channel && !(now - session.channel.at < 30 * DAY)) next.session = { ...session,
+    channel: { id: session.channel.id, title: '' } };
   for (const [channel, since] of Object.entries(next.left)) {
     if (now - since < 7 * DAY) continue;
     delete next.left[channel]; delete next.jobs[channel];

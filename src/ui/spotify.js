@@ -6,7 +6,9 @@ const KEY = 'playlist-studio-spotify';
 const read = (key) => { try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; } };
 const write = (key, value) => (value === null ? sessionStorage.removeItem(key) : sessionStorage.setItem(key, JSON.stringify(value)));
 /** The browser version keeps its sign-in only for as long as the tab is open. */
-const tabStore = { load: () => read(KEY), save: (v) => write(KEY, v), clear: () => write(KEY, null), loadAccounts: () => read(KEY + '-accounts'), saveAccounts: (v) => write(KEY + '-accounts', v), loadPending: () => read(KEY + '-pending'), savePending: (v) => write(KEY + '-pending', v) };
+const tabStore = { load: () => read(KEY), save: (v) => write(KEY, v), clear: () => write(KEY, null),
+  loadAccounts: () => read(KEY + '-accounts'), saveAccounts: (v) => write(KEY + '-accounts', v), loadPending: () => read(KEY + '-pending'),
+  savePending: (v) => write(KEY + '-pending', v) };
 
 export function createSpotify({ desktop = globalThis.desktop, wait, onChange = () => {} } = {}) {
   const local = desktop ? null : createSpotifySession({ store: tabStore, open: (url) => location.assign(url), wait });
@@ -35,16 +37,20 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
     return true;
   }
   /** The desktop app reports the end of a sign-in here, without reloading the page. */
-  const onReturn = (listener) => desktop?.onSpotifyReturn((result) => { update(result.status); target = result.target || null; listener(result.ok ? null : new Error(result.error)); });
+  const onReturn = (listener) => desktop?.onSpotifyReturn((result) => { update(result.status); target = result.target || null;
+    listener(result.ok ? null : new Error(result.error)); });
 
   /** Find a link for every song: its own, then a careful search, then the free lookup. */
   async function match(tracks, { lookup, onProgress = () => {} } = {}) {
     const uris = [], missing = [];
     for (const [i, track] of tracks.entries()) {
       onProgress({ done: i, total: tracks.length });
-      let uri = isTrackUri(track.uri) && !track.unchecked ? track.uri : await call('find', { title: track.title, artist: track.artist, album: track.album, uri: track.uri, unchecked: track.unchecked, durationMs: track.durationMs });
+      let uri = isTrackUri(track.uri) && !track.unchecked ? track.uri
+        : await call('find', { title: track.title, artist: track.artist, album: track.album, uri: track.uri, unchecked: track.unchecked,
+        durationMs: track.durationMs });
       // The free lookup knows names, not versions, so Spotify has the last word on what it found.
-      if (!uri) { const other = await lookup?.(track).catch(() => null); if (other) uri = await call('find', { title: track.title, artist: track.artist, uri: other, unchecked: true }); }
+      if (!uri) { const other = await lookup?.(track).catch(() => null);
+        if (other) uri = await call('find', { title: track.title, artist: track.artist, uri: other, unchecked: true }); }
       if (uri) { track.uri = uri; delete track.unchecked; if (!uris.includes(uri)) uris.push(uri); } else missing.push(track);
     }
     return { uris, missing };
@@ -68,7 +74,8 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
     }
   }
   /** Give the playlist that is already there its new name. Null when it is gone. */
-  const reuse = (id, name, isPublic) => call('rename', { id, name, isPublic }).then(() => id, (error) => { if ([403, 404].includes(error.status)) return null; throw error; });
+  const reuse = (id, name, isPublic) => call('rename', { id, name, isPublic }).then(() => id,
+    (error) => { if ([403, 404].includes(error.status)) return null; throw error; });
   /**
    * Create, finish or change a playlist. `job` records what was created, so a retry continues the same one. A playlist that was
    * saved before is only changed with `mode` 'update' and only copied with 'new'; without a mode the error says what is `known`.
@@ -96,9 +103,12 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
     return { url: address(job.id), count: uris.length, already: false, updated: before === 'saved' };
   }
   return {
-    start, onReturn, match, save, earlier, near: ({ title, artist }) => call('near', { title, artist }), search: (query) => call('search', { query }), cover: ({ title, artist, uri, unchecked }) => call('cover', { title, artist, uri, unchecked }), defaultClient: DEFAULT_CLIENT,
+    start, onReturn, match, save, earlier, near: ({ title, artist }) => call('near', { title, artist }),
+      search: (query) => call('search', { query }),
+      cover: ({ title, artist, uri, unchecked }) => call('cover', { title, artist, uri, unchecked }), defaultClient: DEFAULT_CLIENT,
     connect: (options = {}) => call('begin', { clientId: localStorage.getItem(KEY + '-client') || undefined, ...options }),
-    disconnect: () => call('disconnect'), loadProfile: () => call('loadProfile'), accounts: () => call('accounts'), switchTo: (id) => call('switchTo', id), removeAccount: (id) => call('removeAccount', id),
+    disconnect: () => call('disconnect'), loadProfile: () => call('loadProfile'), accounts: () => call('accounts'),
+      switchTo: (id) => call('switchTo', id), removeAccount: (id) => call('removeAccount', id),
     client: () => localStorage.getItem(KEY + '-client') || DEFAULT_CLIENT,
     /** The playlist someone was sending when they left to sign in. */
     returnTo: () => target,

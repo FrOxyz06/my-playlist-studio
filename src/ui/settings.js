@@ -1,6 +1,6 @@
 import { button, confirmSheet, day, download, field, fill, h, icon, iconButton, link, number, pickFile, plural, segmented, toast, toggle } from './kit.js';
 import { ask, bus, changed, desktop, forgetSaves, online, recentStarts, setSummary, spotify, state, working } from './state.js';
-import { chooseClient, clientSteps, connectButton, youtube } from './send.js';
+import { chooseClient, connectButton, setupSteps, youtube } from './send.js';
 
 export function renderSettings(main, { importFiles, go }) {
   const sections = [accounts, youtubeSection, lookups, taste, history, look, about];
@@ -26,15 +26,15 @@ async function accounts(node) {
 
 async function youtubeSection(node) {
   if (!desktop) return fill(node, head('YouTube'), h('p', { class: 'hint' }, 'Available in the Windows app.'));
+  let missing = false; // YouTube is not switched on for the project yet
   const draw = async () => {
     const s = await youtube('status').catch(() => ({}));
     const load = (label) => button(label, async () => { try { if (await chooseClient()) draw(); } catch (e) { fail(e); } });
-    const step = (label, action, kind) => button(label, async (e) => { const b = e.currentTarget; b.disabled = true; try { await youtube(action); } catch (error) { fail(error); } draw(); }, { kind });
+    const step = (label, action, kind) => button(label, async (e) => { const b = e.currentTarget; b.disabled = true; missing = false; try { await youtube(action); } catch (error) { missing = !!error.off; fail(error); } draw(); }, { kind });
     fill(node, head('YouTube', s.connected ? 'Connected' : 'Not connected', s.connected),
-      h('p', { class: 'hint' }, s.connected ? `Playlists are saved to ${s.channel}. ${s.searchesLeft} of 100 searches left today.` : 'Free, using your own Google project. No payment details are needed.'),
-      !s.configured && clientSteps(),
-      h('div', { class: 'row' }, !s.configured ? load('Load the JSON file') : s.connected ? step('Disconnect', 'disconnect') : step('Connect YouTube', 'connect', 'primary'), s.configured && load('Replace the client file')),
-      s.connected && h('p', { class: 'hint' }, 'If your Google project is still in testing, Google ends the sign-in after seven days.'));
+      h('p', { class: 'hint' }, s.connected ? `Playlists are saved to ${s.channel || 'your channel'}. ${s.searchesLeft} of 100 searches left today.` : 'Free, with a key of your own from Google. No payment details are needed.'),
+      !s.connected && setupSteps({ configured: s.configured, project: s.project, off: missing, onLoaded: draw, onProblem: fail }),
+      s.configured && h('div', { class: 'row' }, s.connected ? step('Disconnect', 'disconnect') : step('Connect YouTube', 'connect', 'primary'), s.connected && load('Replace the key')));
   };
   await draw();
 }

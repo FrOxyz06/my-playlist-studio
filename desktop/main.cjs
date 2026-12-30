@@ -69,7 +69,7 @@ async function start() {
     store: { load: async () => (await store.load().catch(() => null)) || { config: await oldClient.load().catch(() => null) }, save: store.save },
     onProgress: (value) => { if (window && !window.isDestroyed()) window.webContents.send('youtube:progress', value); },
   });
-  const actions = ['status', 'configure', 'connect', 'cancel', 'disconnect', 'search', 'lookup', 'save', 'resume', 'abandon'];
+  const actions = ['status', 'configure', 'connect', 'cancel', 'disconnect', 'search', 'videos', 'lookup', 'save', 'resume', 'abandon'];
   handle('youtube', async (action, value) => {
     if (!actions.includes(action)) return { ok: false, error: 'Unknown YouTube step.' };
     try { return { ok: true, value: await youtube[action](value) }; } catch (error) { return { ok: false, error: error.message, quota: !!error.quota, unfinished: !!error.unfinished, gone: !!error.gone, known: error.known, off: !!error.off }; }

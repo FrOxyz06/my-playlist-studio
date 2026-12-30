@@ -1,5 +1,6 @@
 // The library lives here. The page sends questions and gets small answers, so importing years of history
 // or ranking thousands of songs never blocks a click.
+import { forgetOldDetails } from '../core/match.js';
 import { blend } from '../core/blend.js';
 import { alternatives, compose, preference, resolveSong } from '../core/compose.js';
 import { anchors, mergeCandidates } from '../core/discover.js';
@@ -292,6 +293,11 @@ const actions = {
   match: ({ artist, title }) => store.get('matches', songKey(artist, title)),
   saveMatch: ({ artist, title, match }) => store.put('matches', songKey(artist, title), match),
 };
+
+// YouTube's details may be kept for 30 days. Older ones go when the app starts, and while it stays open.
+const forgetOld = () => store.change('matches', (match) => forgetOldDetails(match)).catch(() => {});
+forgetOld();
+setInterval(forgetOld, 6 * 3600000);
 
 self.onmessage = async ({ data: { id, action, value } }) => {
   try { self.postMessage({ id, value: await actions[action](value || {}, (progress) => self.postMessage({ id, progress })) }); } catch (error) { self.postMessage({ id, error: error.message || 'Something went wrong.' }); }

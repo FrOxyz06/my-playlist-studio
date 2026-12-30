@@ -183,6 +183,11 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
     return (data.items || []).filter((v) => v.status?.privacyStatus === 'public' && v.status?.uploadStatus === 'processed')
       .map((v) => ({ id: v.id, title: v.snippet.title, channel: v.snippet.channelTitle, duration: v.contentDetails?.duration || '' }));
   }
+  /** What YouTube says now about videos that were matched before. Those that are gone are left out. Costs one unit. */
+  async function videos(ids) {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 50 || !ids.every((id) => typeof id === 'string' && VIDEO.test(id))) throw new Error('Invalid videos.');
+    return details(ids);
+  }
   /** Check a pasted link. Costs one unit of the general allowance, not a search. */
   async function lookup(link) {
     const id = String(link || '').trim().match(/(?:v=|youtu\.be\/|shorts\/|^)([\w-]{11})(?:[?&#]|$)/)?.[1];
@@ -220,7 +225,7 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
   /** Forget every playlist saved from here, for "Delete everything". The playlists themselves stay on YouTube. */
   async function forget() { await ready(); Object.assign(state, { jobs: {}, saved: {} }); await persist(); }
 
-  return { status, configure, connect, cancel: () => { cancelAuth?.(); return status(); }, disconnect, search, lookup, save, resume, abandon, forget };
+  return { status, configure, connect, cancel: () => { cancelAuth?.(); return status(); }, disconnect, search, videos, lookup, save, resume, abandon, forget };
 }
 function memoryStore() { let saved = null; return { load: async () => saved && JSON.parse(saved), save: async (value) => { saved = JSON.stringify(value); } }; }
 

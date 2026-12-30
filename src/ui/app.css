@@ -379,7 +379,39 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
 .match b { font-weight: 560; }
 .match small { color: var(--ink-3); font-size: 13px; }
 .match .doubt { color: var(--warn); }
-.match-actions { display: flex; }
+.match-actions { display: flex; justify-content: flex-end; min-width: 108px; }
+.match.out > :nth-child(2) b { color: var(--ink-3); font-weight: 420; }
+
+/* The end of a save, and what is missing */
+.sent { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 14px; align-items: center; }
+.sent-mark { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: color-mix(in oklab, var(--good) 18%, transparent); color: var(--good); }
+.sent b { display: block; font-size: 17px; font-weight: 640; font-stretch: 108%; overflow-wrap: anywhere; }
+.sent small { color: var(--ink-2); font-size: 14px; }
+.sent .sheet-actions { grid-column: 1 / -1; margin-top: 10px; }
+.missing { gap: 8px; padding-top: 18px; border-top: 1px solid var(--line); }
+.missing ul { list-style: none; padding: 0; }
+.missing li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.missing li:first-child { border-top: 0; }
+.missing .art { width: 44px; height: 44px; }
+.missing b, .missing small { display: block; overflow-wrap: anywhere; }
+.missing small { color: var(--ink-3); font-size: 13px; }
+.choices { display: grid; gap: 6px; margin-top: 8px; justify-items: start; }
+.choice { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 12px; border-radius: var(--radius-s); background: var(--raised); transition: background var(--quick); }
+.choice:hover:not(:disabled) { background: var(--hover); }
+.choice:disabled { opacity: .5; }
+.choice b { font-weight: 560; }
+
+/* Setup, one step after the other */
+.guide { list-style: none; counter-reset: step; padding: 0; display: grid; gap: 4px; }
+.guide li { counter-increment: step; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 64px; padding: 10px 12px; border-radius: var(--radius-m); }
+.guide li::before { content: counter(step); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--raised); color: var(--ink-3); font-weight: 640; }
+.guide li.now { background: var(--raised); }
+.guide li.now::before { background: var(--ink); color: var(--surface); }
+.guide li.done::before { content: '✓'; color: var(--good); }
+.guide li.done b { color: var(--ink-2); font-weight: 480; }
+.guide .button { text-decoration: none; }
+.guide a.button:not(.primary) { color: var(--ink); }
+.guide li.now .button:not(.primary) { background: var(--surface); }
 
 /* Narrow windows: the sidebar becomes a rail, then reasons move under titles. */
 @media (max-width: 960px) {
