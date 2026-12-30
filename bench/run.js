@@ -32,7 +32,8 @@ else {
   for (const name of names) {
     console.log(`\n=== ${name} ===`);
     const listener = open(name), folds = cutoffs(listener.library), shown = tuningOnly ? folds.slice(0, Math.floor(folds.length / 2)) : folds;
-    for (const task of only ? [only] : ['favorites', 'lately', 'forgotten', 'seeded']) report(task, shown.map((asOf, fold) => runFold(listener, task, asOf, fold)));
+    for (const task of only ? [only] : ['favorites', 'lately', 'forgotten', 'seeded']) report(task,
+      shown.map((asOf, fold) => runFold(listener, task, asOf, fold)));
   }
 }
 
@@ -49,14 +50,17 @@ function open(name) {
 
 /** One month: every recommender builds its lists from what came before, and the next 28 days judge them. */
 function runFold(listener, task, asOf, fold) {
-  const { library, signals } = listener, engine = { ...createEngine(library, { asOf }), clock: asOf, tuning }, { played, sittings } = future(library, signals, asOf);
-  const old = Old.summarize(listener.oldPlays.filter((p) => p.date < asOf)), month = { ...listener, engine, played, sittings, old, asOf, fold };
+  const { library, signals } = listener, engine = { ...createEngine(library, { asOf }), clock: asOf, tuning },
+    { played, sittings } = future(library, signals, asOf);
+  const old = Old.summarize(listener.oldPlays.filter((p) => p.date < asOf)),
+    month = { ...listener, engine, played, sittings, old, asOf, fold };
   return task === 'seeded' ? seeded(month) : flavored(month, task);
 }
 
 function flavored({ library, signals, toSongs, engine, played, old, asOf, fold }, task) {
   const { profile } = engine, random = randomFrom(fold + 1), mix = { favorites: 'balanced', lately: 'recent', forgotten: 'rediscover' }[task];
-  const good = (s) => played.has(s) && (task !== 'forgotten' || isDormant(profile, s)), share = (list) => list.filter(good).length / Math.max(1, list.length);
+  const good = (s) => played.has(s) && (task !== 'forgotten' || isDormant(profile, s)),
+    share = (list) => list.filter(good).length / Math.max(1, list.length);
   const build = (salt, avoid = []) => compose(engine, { flavor: task, length: K, perArtist: CAP, salt: fold * 100 + salt, avoid }).tracks;
   const lists = { ...simpleRules(library, signals, asOf, { task, amount: K, cap: CAP }) };
   for (const name of RULES) lists[name] = [lists[name]];
@@ -77,7 +81,8 @@ function flavored({ library, signals, toSongs, engine, played, old, asOf, fold }
 }
 
 function seeded({ library, toSongs, engine, sittings, old, fold }) {
-  const { profile } = engine, random = randomFrom(fold + 1), score = { '1.0.21': [], '2.0': [] }, lists = { '1.0.21': [], '2.0': [] }, seeds = [];
+  const { profile } = engine, random = randomFrom(fold + 1), score = { '1.0.21': [], '2.0': [] }, lists = { '1.0.21': [], '2.0': [] },
+    seeds = [];
   for (const [n, sitting] of sittings.entries()) {
     const seed = sitting.find((s) => profile.loved[s] > 0), rest = new Set(sitting.filter((s) => s !== seed && profile.loved[s] > 0));
     if (seed === undefined || rest.size < 4) continue;
@@ -91,7 +96,8 @@ function seeded({ library, toSongs, engine, sittings, old, fold }) {
       lists[name].push(list); score[name].push(list.filter((s) => rest.has(s)).length / Math.min(K, rest.size));
     }
   }
-  return { score: Object.fromEntries(Object.entries(score).map(([k, v]) => [k, mean(v)])), quality: Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, qualityOf(v, engine, seeds)])), turns: [] };
+  return { score: Object.fromEntries(Object.entries(score).map(([k, v]) => [k, mean(v)])),
+    quality: Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, qualityOf(v, engine, seeds)])), turns: [] };
 }
 
 /** What a list is like, apart from being right: how varied, how well neighbours fit, and how much a new one differs. */
@@ -102,17 +108,22 @@ function qualityOf(lists, engine, seeds = null) {
     clash: each((l) => l.slice(1).filter((s, i) => artistKey(artist(s)) === artistKey(artist(l[i]))).length),
     flow: each((l) => mean(l.slice(1).map((s, i) => similarity(engine.neighbors, l[i], s)))),
     own: seeds ? mean(lists.map((l, i) => l.filter((s) => artist(s) === seeds[i]).length / Math.max(1, l.length))) : NaN,
-    variety: seeds || lists.length < 2 ? NaN : mean(lists.slice(1).map((l, i) => 1 - l.filter((s) => lists[i].includes(s)).length / Math.max(1, l.length))),
+    variety: seeds || lists.length < 2 ? NaN : mean(lists.slice(1).map((l, i) =>
+      1 - l.filter((s) => lists[i].includes(s)).length / Math.max(1, l.length))),
   };
 }
 
 function report(task, rows) {
-  const half = tuningOnly ? rows.length : Math.floor(rows.length / 2), names = Object.keys(rows[0].score), column = (name, from, to) => mean(rows.slice(from, to).map((r) => r.score[name]));
+  const half = tuningOnly ? rows.length : Math.floor(rows.length / 2), names = Object.keys(rows[0].score),
+    column = (name, from, to) => mean(rows.slice(from, to).map((r) => r.score[name]));
   console.log(`\n${task} · ${rows.length} months · ${task === 'seeded' ? 'share of the rest of a real sitting recovered' : 'share of picks played in the next 28 days'}`);
   console.log(' '.repeat(23) + (tuningOnly ? 'tuning' : 'tuning  held-out   all'));
-  for (const name of names) console.log(name.padEnd(22), percent(column(name, 0, half)), tuningOnly ? '' : `   ${percent(column(name, half))}  ${percent(column(name, 0))}`);
-  const rules = names.filter((n) => RULES.includes(n)), best = rules.sort((a, b) => column(b, half % rows.length) - column(a, half % rows.length))[0];
-  for (const other of ['1.0.21', best].filter(Boolean)) compare(rows.map((r) => r.score['2.0'] - r.score[other]), other === best ? `the best simple rule, ${best}` : other);
+  for (const name of names) console.log(name.padEnd(22), percent(column(name, 0, half)),
+    tuningOnly ? '' : `   ${percent(column(name, half))}  ${percent(column(name, 0))}`);
+  const rules = names.filter((n) => RULES.includes(n)),
+    best = rules.sort((a, b) => column(b, half % rows.length) - column(a, half % rows.length))[0];
+  for (const other of ['1.0.21', best].filter(Boolean)) compare(rows.map((r) => r.score['2.0'] - r.score[other]),
+    other === best ? `the best simple rule, ${best}` : other);
   if (has('brief')) return;
   for (const name of names.filter((n) => rows[0].quality[n])) {
     const m = (key) => mean(rows.map((r) => r.quality[name][key]));
@@ -124,9 +135,11 @@ function report(task, rows) {
 
 /** Interval from a bootstrap over months, p from flipping the sign of each month. */
 function compare(diff, name) {
-  const random = randomFrom(99), boots = Array.from({ length: 4000 }, () => mean(diff.map(() => diff[Math.floor(random() * diff.length)]))).sort((a, b) => a - b);
+  const random = randomFrom(99), boots = Array.from({ length: 4000 },
+    () => mean(diff.map(() => diff[Math.floor(random() * diff.length)]))).sort((a, b) => a - b);
   let extreme = 0;
-  for (let bits = 0; bits < 1 << diff.length; bits++) if (Math.abs(mean(diff.map((d, i) => (bits >> i) & 1 ? -d : d))) >= Math.abs(mean(diff)) - 1e-12) extreme++;
+  for (let bits = 0; bits < 1 << diff.length; bits++)
+    if (Math.abs(mean(diff.map((d, i) => (bits >> i) & 1 ? -d : d))) >= Math.abs(mean(diff)) - 1e-12) extreme++;
   const points = (x) => (100 * x).toFixed(1);
   console.log(`2.0 against ${name}: ${points(mean(diff))} points, 95% interval ${points(boots[100])} to ${points(boots[3899])}, p = ${(extreme / (1 << diff.length)).toFixed(3)}`);
 }

@@ -24,7 +24,9 @@ export function anchors(engine, recipe, amount = 8) {
     // A single song gives a narrow pool. Add what this listener plays around it, at lower weight.
     for (const seed of recipe.seeds) {
       const s = seed.type === 'song' ? resolveSong(engine, seed) : undefined, near = s === undefined ? [] : closest(neighbors, s);
-      near.slice(0, 3).forEach(([n]) => { if (out.length < amount && !out.some((o) => o.key === library.tracks[n].key)) out.push(describe(n, 0.4)); });
+      near.slice(0, 3).forEach(([n]) => {
+        if (out.length < amount && !out.some((o) => o.key === library.tracks[n].key)) out.push(describe(n, 0.4));
+      });
     }
     return out.slice(0, amount);
   }
@@ -86,15 +88,19 @@ export function mergeCandidates(engine, lists) {
  */
 export async function songsBy(name, have, ask, amount = 10) {
   const me = artistKey(name), found = new Map(), taken = new Set(have.map((a) => a.key));
-  const isMe = (key) => key === me, mine = (t) => t?.title && t.artist && artistKey(leadOf(t.artist, isMe)) === me && !splitTitle(t.title).versions.length;
+  const isMe = (key) => key === me, mine = (t) => t?.title && t.artist && artistKey(leadOf(t.artist, isMe)) === me &&
+    !splitTitle(t.title).versions.length;
   const add = (t, worth) => {
     const key = songKey(name, t.title), entry = found.get(key) || { title: t.title, artist: t.artist, key, worth: 0 };
     if (!taken.has(key)) { entry.worth += worth; found.set(key, entry); }
   };
   if (have.length) {
     const near = (await ask.similar(have[0]).catch(() => [])).flat().filter((t) => t?.title && t.artist).slice(0, 2);
-    for (const lists of await Promise.all(near.map((t) => ask.similar(t).catch(() => [])))) for (const list of lists) list.forEach((t, rank) => { if (mine(t)) add(t, 1 / (10 + rank)); });
+    for (const lists of await Promise.all(near.map((t) => ask.similar(t).catch(() => [])))) for (const list of lists) {
+      list.forEach((t, rank) => { if (mine(t)) add(t, 1 / (10 + rank)); });
+    }
   }
   if (have.length + found.size < 3) for (const t of (await ask.search(name).catch(() => [])).filter(mine)) add(t, 0.001);
-  return [...found.values()].sort((a, b) => b.worth - a.worth).slice(0, amount).map(({ worth: _worth, ...t }) => ({ ...t, weight: 0.6, unheard: true }));
+  return [...found.values()].sort((a, b) => b.worth - a.worth).slice(0, amount)
+    .map(({ worth: _worth, ...t }) => ({ ...t, weight: 0.6, unheard: true }));
 }

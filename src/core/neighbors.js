@@ -13,7 +13,8 @@ export function buildNeighbors(library, signals, { end = library.song.length } =
   let made = null;
   const get = () => (made ??= learn(library, signals, end));
   return {
-    get from() { return get().from; }, get ids() { return get().ids; }, get values() { return get().values; }, get norms() { return get().norms; },
+    get from() { return get().from; }, get ids() { return get().ids; }, get values() { return get().values; },
+    get norms() { return get().norms; },
   };
 }
 
@@ -23,7 +24,10 @@ function gather({ song }, signals, session, end, count) {
   let one = new Int32Array(size), other = new Int32Array(size), sitting = new Int32Array(size), weight = new Float32Array(size);
   const seen = new Float64Array(count), met = new Int32Array(count).fill(-1), run = [];
   const note = (a, b, id, w) => {
-    if (n === size) { size *= 2; [one, other, sitting, weight] = [one, other, sitting, weight].map((old) => { const more = new old.constructor(size); more.set(old); return more; }); }
+    if (n === size) { size *= 2;
+      const grown = (old) => { const more = new old.constructor(size); more.set(old); return more; };
+      [one, other, sitting, weight] = [one, other, sitting, weight].map(grown);
+    }
     one[n] = a; other[n] = b; sitting[n] = id; weight[n++] = w;
   };
   for (let i = 0; i < end; i++) {
@@ -115,7 +119,8 @@ export function related({ from, ids, values, norms }, seed) {
   let strongest = 0;
   for (let i = from[seed]; i < from[seed + 1]; i++) {
     strongest = Math.max(strongest, values[i]);
-    for (let j = from[ids[i]]; j < from[ids[i] + 1]; j++) if (ids[j] !== seed) out.set(ids[j], (out.get(ids[j]) || 0) + values[i] * values[j]);
+    for (let j = from[ids[i]]; j < from[ids[i] + 1]; j++)
+      if (ids[j] !== seed) out.set(ids[j], (out.get(ids[j]) || 0) + values[i] * values[j]);
   }
   for (const [s, dot] of out) out.set(s, dot / (norms[seed] * norms[s]));
   for (let i = from[seed]; i < from[seed + 1]; i++) out.set(ids[i], (out.get(ids[i]) || 0) + values[i] / strongest);

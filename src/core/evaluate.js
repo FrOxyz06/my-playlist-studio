@@ -33,7 +33,8 @@ export function backtests(library, flavors, { length = 25, max = 6 } = {}) {
   for (const asOf of cutoffs(library, { max })) {
     const engine = { ...createEngine(library, { asOf }), clock: asOf }, { played } = future(library, signals, asOf), { profile } = engine;
     for (const flavor of flavors) {
-      const { tracks } = compose(engine, { flavor, length, order: 'ranked' }), hits = tracks.filter((t) => played.has(engine.index.get(t.key))).length;
+      const { tracks } = compose(engine, { flavor, length, order: 'ranked' }),
+        hits = tracks.filter((t) => played.has(engine.index.get(t.key))).length;
       let pool = 0, returned = 0;
       for (let s = 0; s < profile.count; s++) {
         if (!profile.loved[s] || (flavor === 'forgotten' && profile.now - profile.last[s] <= DORMANT_DAYS * DAY)) continue;

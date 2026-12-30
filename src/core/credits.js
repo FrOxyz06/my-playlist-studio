@@ -55,7 +55,9 @@ export function everyone(artist, title = '') {
   let names = cache.get(artist);
   if (!names) {
     names = [artistKey(artist)];
-    if (ANY.test(artist)) for (const group of artist.split(GUEST)) for (const name of pieces(cleaned(group), nobody)) names.push(artistKey(name));
+    if (ANY.test(artist)) for (const group of artist.split(GUEST)) {
+      for (const name of pieces(cleaned(group), nobody)) names.push(artistKey(name));
+    }
     names = [...new Set(names)].filter(Boolean);
     if (cache.size > 60000) cache.clear();
     cache.set(artist, names);
@@ -93,5 +95,6 @@ export function alreadyPlayed({ index, profile }, artist, title) {
 
 /** Nobody on the "never suggest" list may appear, whichever place they have in the credit. */
 export function unwanted(never, track) {
-  return never.songs.has(track.key) || (never.artists.size > 0 && everyone(track.artist, track.title).some((name) => never.artists.has(name)));
+  return never.songs.has(track.key) || (never.artists.size > 0 &&
+    everyone(track.artist, track.title).some((name) => never.artists.has(name)));
 }

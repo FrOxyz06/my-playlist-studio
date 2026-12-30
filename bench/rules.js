@@ -8,7 +8,8 @@ const DAY = 86400000, FADES = { 'fading over 6 weeks': 42, 'fading over 6 months
 
 /** For each rule the best `amount` songs before `asOf`, at most `cap` per artist, exactly as many as the app is asked for. */
 export function simpleRules(library, signals, asOf, { task, amount, cap }) {
-  const count = library.tracks.length, last = new Float64Array(count), scores = Object.fromEntries(Object.keys(FADES).map((name) => [name, new Float64Array(count)]));
+  const count = library.tracks.length, last = new Float64Array(count),
+    scores = Object.fromEntries(Object.keys(FADES).map((name) => [name, new Float64Array(count)]));
   for (let i = 0; i < library.song.length && library.date[i] < asOf; i++) {
     if (!signals.value[i]) continue;
     const s = library.song[i];

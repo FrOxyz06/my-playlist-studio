@@ -253,9 +253,11 @@ export function compose(engine, options = {}, pool = []) {
     return chosen;
   };
   // "Mostly artists you know" is a promise about numbers. The rest introduces as many new artists as it can, one song each.
-  const ofKnown = fresh.filter((c) => c.track.knownArtist), wantKnown = ofKnown.length ? Math.round(wantNew * knownShare(recipe.adventure)) : 0;
+  const ofKnown = fresh.filter((c) => c.track.knownArtist),
+    wantKnown = ofKnown.length ? Math.round(wantNew * knownShare(recipe.adventure)) : 0;
   const picks = rotate(ofKnown, wantKnown, unheard, cap), byKnown = picks.length;
-  for (const limit of [1, Math.min(cap, 2)]) picks.push(...rotate(fresh.filter((c) => !c.track.knownArtist), wantNew - picks.length, unheard, limit));
+  const strangers = fresh.filter((c) => !c.track.knownArtist);
+  for (const limit of [1, Math.min(cap, 2)]) picks.push(...rotate(strangers, wantNew - picks.length, unheard, limit));
   picks.push(...rotate(fresh, wantNew - picks.length, unheard, Math.min(cap, 2)));
   const gotNew = picks.length;
   if (wantKnown > byKnown + 1) notes.push({ kind: 'few-known', wanted: wantKnown, got: byKnown });

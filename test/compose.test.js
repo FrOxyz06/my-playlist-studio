@@ -49,7 +49,8 @@ test('Different songs replaces every song on screen, and locked songs stay', () 
 test('after many presses the songs are still good ones', () => {
   const lib = sampleLibrary({ end: NOW }).library, signals = engagement(lib), shares = [], chance = [];
   for (const asOf of cutoffs(lib).slice(0, 5)) {
-    const then = { ...createEngine(lib, { asOf }), clock: asOf }, { played } = future(lib, signals, asOf), known = [...then.profile.loved.keys()].filter((s) => then.profile.loved[s]);
+    const then = { ...createEngine(lib, { asOf }), clock: asOf }, { played } = future(lib, signals, asOf),
+      known = [...then.profile.loved.keys()].filter((s) => then.profile.loved[s]);
     chance.push(known.filter((s) => played.has(s)).length / known.length);
     for (let press = 0, avoid = []; press <= 6; press++) {
       const { tracks } = compose(then, { salt: press + 1, avoid });
@@ -57,7 +58,8 @@ test('after many presses the songs are still good ones', () => {
       avoid = remembering(avoid, tracks);
     }
   }
-  for (const [n, list] of shares.entries()) assert.ok(mean(list) > mean(chance) + 0.1, `press ${n + 1}: ${mean(list)} against ${mean(chance)}`);
+  for (const [n, list] of shares.entries()) assert.ok(mean(list) > mean(chance) + 0.1,
+    `press ${n + 1}: ${mean(list)} against ${mean(chance)}`);
 });
 test('a history too small for other songs repeats the longest unseen first, and says so', () => {
   const small = build(Array.from({ length: 12 }, (_, i) => ['Band ' + i, 'Song ' + i, i + 1])), first = compose(small, { length: 5 }), second = compose(small, { length: 5, salt: 2, avoid: remembering([], first.tracks) });
@@ -273,17 +275,23 @@ test('with no history, one chosen song still makes a playlist', () => {
   assert.equal(tracks.length, 12); assert.equal(tracks[0].title, 'Yellow'); assert.equal(notes.length, 0); assert.ok(tracks.slice(1).every((t) => t.isNew));
 });
 test('new songs come from known artists as often as promised', () => {
-  const e = build(Array.from({ length: 20 }, (_, i) => ['Known ' + i, 'Played', i + 1])), song = (artist, n) => ({ artist, title: 'New ' + n, act: artistKey(artist), key: songKey(artist, 'New ' + n), score: 1 - n / 100 });
-  const pool = Array.from({ length: 60 }, (_, n) => [{ ...song('Stranger ' + n, n) }, { ...song('Known ' + (n % 20), n), knownArtist: true, score: 0.1 }]).flat();
+  const e = build(Array.from({ length: 20 }, (_, i) => ['Known ' + i, 'Played', i + 1])),
+    song = (artist, n) => ({ artist, title: 'New ' + n, act: artistKey(artist), key: songKey(artist, 'New ' + n), score: 1 - n / 100 });
+  const pool = Array.from({ length: 60 }, (_, n) => [{ ...song('Stranger ' + n, n) },
+    { ...song('Known ' + (n % 20), n), knownArtist: true, score: 0.1 }]).flat();
   for (const [adventure, share] of [[0.15, 0.75], [0.5, 0.5], [0.9, 0.1]]) {
-    const { tracks, notes } = compose(e, { newness: 1, adventure, length: 40 }, pool), known = tracks.filter((t) => t.artist.startsWith('Known')).length / 40;
+    const { tracks, notes } = compose(e, { newness: 1, adventure, length: 40 }, pool),
+      known = tracks.filter((t) => t.artist.startsWith('Known')).length / 40;
     assert.ok(Math.abs(known - share) <= 0.03, `${adventure}: ${known}`); assert.deepEqual(notes, []);
   }
   const few = compose(e, { newness: 1, adventure: 0.15, length: 20 }, pool.filter((t) => !t.knownArtist || t.artist === 'Known 1'));
-  assert.equal(few.tracks.filter((t) => t.isNew).length, 20); assert.ok(few.notes.some((n) => n.kind === 'few-known'), 'and it says so when there are too few');
+  assert.equal(few.tracks.filter((t) => t.isNew).length, 20);
+  assert.ok(few.notes.some((n) => n.kind === 'few-known'), 'and it says so when there are too few');
 });
 test('a new artist brings one song before anyone brings two; unseen new songs come first', () => {
-  const pool = Array.from({ length: 90 }, (_, i) => ({ artist: 'N' + (i % 30), title: 'S' + i, act: 'n' + (i % 30), key: `n${i % 30}|s${i}`, score: 1 / (1 + i) })), e = build([['A', 'One', 1]]), seen = new Set();
+  const pool = Array.from({ length: 90 },
+    (_, i) => ({ artist: 'N' + (i % 30), title: 'S' + i, act: 'n' + (i % 30), key: `n${i % 30}|s${i}`, score: 1 / (1 + i) })),
+    e = build([['A', 'One', 1]]), seen = new Set();
   let avoid = [];
   for (let salt = 1; salt <= 3; salt++) {
     const { tracks } = compose(e, { newness: 1, length: 25, salt, avoid }, pool), fresh = tracks.filter((t) => t.isNew);
@@ -294,15 +302,19 @@ test('a new artist brings one song before anyone brings two; unseen new songs co
 test('an artist played once is started from songs they are known for', async () => {
   const lists = { [songKey('Beyoncé', 'Halo')]: [[{ artist: 'Rihanna', title: 'Umbrella' }, { artist: 'Adele', title: 'Hello' }]],
     [songKey('Rihanna', 'Umbrella')]: [[{ artist: 'Beyoncé feat. Jay-Z', title: 'Crazy in Love' }, { artist: 'Beyoncé', title: 'Halo' }]],
-    [songKey('Adele', 'Hello')]: [[{ artist: 'Beyoncé', title: 'Formation (Live)' }, { artist: 'Beyoncé', title: 'Irreplaceable' }, { artist: 'Jay-Z & Beyoncé', title: 'Bonnie' }]] };
+    [songKey('Adele', 'Hello')]: [[{ artist: 'Beyoncé', title: 'Formation (Live)' }, { artist: 'Beyoncé', title: 'Irreplaceable' },
+      { artist: 'Jay-Z & Beyoncé', title: 'Bonnie' }]] };
   const ask = { similar: async (t) => lists[songKey(t.artist, t.title)] || [], search: async () => { throw new Error('offline'); } };
   const have = [{ artist: 'Beyoncé', title: 'Halo', key: songKey('Beyoncé', 'Halo') }];
   assert.deepEqual((await songsBy('Beyoncé', have, ask)).map((t) => t.title), ['Crazy in Love', 'Irreplaceable']);
   const e = build([['Beyoncé', 'Halo', 1]]), more = await songsBy('Beyoncé', have, ask);
-  const pool = mergeCandidates(e, [{ anchor: { artist: 'Beyoncé', title: null, key: null, weight: 0.8 }, tracks: more }, { anchor: more[0], tracks: lists[songKey('Beyoncé', 'Halo')][0] }]);
+  const pool = mergeCandidates(e, [{ anchor: { artist: 'Beyoncé', title: null, key: null, weight: 0.8 }, tracks: more },
+    { anchor: more[0], tracks: lists[songKey('Beyoncé', 'Halo')][0] }]);
   const { tracks } = compose(e, { newness: 1, length: 4, seeds: [{ type: 'artist', name: 'Beyoncé' }] }, pool);
   assert.ok(tracks.some((t) => t.isNew && t.title === 'Crazy in Love' && t.reason.text === 'New to you'), 'and those songs are offered too');
-  const stranger = await songsBy('SZA', [], { similar: ask.similar, search: async () => [{ artist: 'SZA', title: 'Good Days' }, { artist: 'Tede', title: 'Sza' }, { artist: 'Isaiah Rashad feat. SZA', title: 'Ronnie Drake' }] });
+  const stranger = await songsBy('SZA', [],
+    { similar: ask.similar, search: async () => [{ artist: 'SZA', title: 'Good Days' }, { artist: 'Tede', title: 'Sza' },
+    { artist: 'Isaiah Rashad feat. SZA', title: 'Ronnie Drake' }] });
   assert.deepEqual(stranger.map((t) => t.title), ['Good Days']);
   assert.deepEqual(await songsBy('Nobody', [], ask), [], 'a failed search is not an error');
 });

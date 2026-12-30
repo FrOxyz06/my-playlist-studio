@@ -79,7 +79,8 @@ async function discover(engine, recipe, report) {
   const mine = epoch, answers = new Map(), lists = [], queue = starts.filter((a) => a.title);
   let done = 0, reached = false, total = queue.length;
   const similar = (song) => {
-    if (!answers.has(song.key)) answers.set(song.key, api('similar', song, mine).then((answer) => { reached ||= answer.reached; return answer.lists; }));
+    if (!answers.has(song.key)) answers.set(song.key,
+      api('similar', song, mine).then((answer) => { reached ||= answer.reached; return answer.lists; }));
     return answers.get(song.key);
   };
   const ask = {
@@ -93,12 +94,14 @@ async function discover(engine, recipe, report) {
       const have = queue.filter((a) => artistKey(a.artist) === artistKey(name));
       if (have.length >= 3) return;
       const songs = await songsBy(name, have, ask), more = songs.slice(0, 3 - have.length);
-      if (songs.length) lists.push({ anchor: { artist: name, title: null, key: null, weight: 0.8 }, tracks: songs }); // and they are new themselves
+      // They are new themselves, so they may be offered too.
+      if (songs.length) lists.push({ anchor: { artist: name, title: null, key: null, weight: 0.8 }, tracks: songs });
       queue.push(...more); total += more.length;
     }));
     await Promise.all(Array.from({ length: 3 }, async () => {
       for (let anchor; (anchor = queue.shift()); ) {
-        try { for (const tracks of await similar(anchor)) lists.push({ anchor, tracks }); } catch { /* one missing list only makes the pool smaller */ }
+        try { for (const tracks of await similar(anchor)) lists.push({ anchor, tracks }); }
+        catch { /* one missing list only makes the pool smaller */ }
         report({ done: ++done, total });
       }
     }));
@@ -207,12 +210,14 @@ const actions = {
     if (result.added || result.duplicates) library = result.library;
     let learned;
     // Save only what has been read back successfully, so no file can leave a library that will not open.
-    try { learn(); learned = remembered(); if (library !== old) await saveLibrary(); } catch (error) { ({ library, genres, taste, autoGenres, sample } = shown); learn(); throw error; }
+    try { learn(); learned = remembered(); if (library !== old) await saveLibrary(); }
+    catch (error) { ({ library, genres, taste, autoGenres, sample } = shown); learn(); throw error; }
     pools.clear();
     before = result.added && old.song.length ? old : null;
     return { ...learned, canUndo: !!before, added: result.added, duplicates: result.duplicates, notes, read };
   },
-  async undoImport() { if (!before || sample) return summary(); library = before; before = null; epoch++; pools.clear(); learn(); await saveLibrary(); return remembered(); },
+  async undoImport() { if (!before || sample) return summary(); library = before; before = null; epoch++; pools.clear(); learn();
+    await saveLibrary(); return remembered(); },
   sample() { before = null; ({ library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 })); sample = true; epoch++; taste = blankTaste(); autoGenres = table(); pools.clear(); learn(); return summary(); },
   async clear() {
     epoch++; before = null;
@@ -275,7 +280,8 @@ const actions = {
   suspects: () => (engine ? suspects(engine) : []),
   backtest: () => testMonths(library),
   /** Favorites to start from, one per artist. `skip` moves on to the next ones, and starts again after the last. */
-  starters: ({ skip = 0 } = {}) => { if (!engine) { const at = skip % WELL_KNOWN.length; return WELL_KNOWN.slice(at, at + 6); } const score = wanted(engine, 'favorites'), seen = new Set(), out = [];
+  starters: ({ skip = 0 } = {}) => { if (!engine) { const at = skip % WELL_KNOWN.length; return WELL_KNOWN.slice(at, at + 6); }
+    const score = wanted(engine, 'favorites'), seen = new Set(), out = [];
     for (const s of [...score.keys()].sort((a, b) => score[b] - score[a])) { const a = engine.profile.artistOf[s]; if (seen.has(a) || !score[s]) continue; seen.add(a); out.push({ ...library.tracks[s], plays: engine.profile.counted[s] }); if (out.length === 60) break; }
     const at = out.length ? skip % out.length : 0;
     return out.slice(at, at + 6); },
@@ -337,5 +343,6 @@ async function run(id, action, value) {
 self.onmessage = async ({ data: { id, action, value } }) => {
   const answer = run(id, action, value);
   if (action === 'load') loaded = answer.catch(() => {});
-  try { self.postMessage({ id, value: await answer }); } catch (error) { self.postMessage({ id, error: error.message || 'Something went wrong.' }); }
+  try { self.postMessage({ id, value: await answer }); }
+  catch (error) { self.postMessage({ id, error: error.message || 'Something went wrong.' }); }
 };

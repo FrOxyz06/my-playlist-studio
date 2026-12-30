@@ -17,12 +17,15 @@ function world(seed, days) {
     clock = Math.max(clock + 2000, start + day * DAY + hour * HOUR);
     clock += Math.round(song.length * part);
     const cut = part < 0.99, skip = cut ? FLAG.skip.yes : FLAG.skip.no, end = cut ? FLAG.end.left : FLAG.end.finished;
-    plays.push({ title: song.title, artist: song.artist, album: song.album || null, uri: null, ms: Math.round(song.length * part), date: clock,
+    plays.push({ title: song.title, artist: song.artist, album: song.album || null, uri: null, ms: Math.round(song.length * part),
+      date: clock,
       flags: (skip << FLAG.skip.shift) | (end << FLAG.end.shift) });
   };
   const song = (artist, title, more) => ({ artist, title, length: 140000 + int(160000), ...more });
-  const mix = (list) => { const out = [...list]; for (let i = out.length - 1; i > 0; i--) { const j = int(i + 1); [out[i], out[j]] = [out[j], out[i]]; } return out; };
-  return { random, int, pick, play, song, mix, plays, weekday: (day) => new Date(start + day * DAY).getUTCDay(), month: (day) => new Date(start + day * DAY).getUTCMonth() };
+  const mix = (list) => { const out = [...list];
+    for (let i = out.length - 1; i > 0; i--) { const j = int(i + 1); [out[i], out[j]] = [out[j], out[i]]; } return out; };
+  return { random, int, pick, play, song, mix, plays, weekday: (day) => new Date(start + day * DAY).getUTCDay(),
+    month: (day) => new Date(start + day * DAY).getUTCMonth() };
 }
 
 /**
@@ -66,7 +69,8 @@ export function loops({ seed = 22, days = 600 } = {}) {
     for (let n = 0; n < 2 + w.int(7); n++) w.play(crush, day, hour);
     if (revival && revival.left-- > 0) for (let n = 0; n < 2 + w.int(3); n++) w.play(revival.song, day, hour);
     for (let n = 0; n < 4 + w.int(14); n++) {
-      const song = w.random() < 0.7 ? w.song('Radio Artist ' + w.int(400), 'Radio ' + radio++) : w.song('Radio Artist ' + w.int(12), 'Rotation ' + (Math.floor(day / 30) * 10 + w.int(30)));
+      const song = w.random() < 0.7 ? w.song('Radio Artist ' + w.int(400), 'Radio ' + radio++)
+        : w.song('Radio Artist ' + w.int(12), 'Rotation ' + (Math.floor(day / 30) * 10 + w.int(30)));
       w.play(song, day, hour, w.random() < 0.35 ? 0.05 + 0.3 * w.random() : 1);
     }
   }
@@ -82,11 +86,16 @@ export function routines({ seed = 23, days = 600 } = {}) {
   let made = 0;
   const add = (name) => w.song(`${name} Artist ${w.int(30)}`, `${name} ${made++}`);
   const list = (name, size) => ({ name, songs: Array.from({ length: size }, () => add(name)) });
-  const commute = list('Commute', 40), work = list('Work', 120), gym = list('Gym', 30), sunday = list('Sunday', 60), december = list('December', 35), beach = list('Beach', 50);
-  const session = (from, count, day, hour) => { for (const song of w.mix(from.songs).slice(0, count)) w.play(song, day, hour, w.random() < 0.12 ? 0.1 : 1); };
+  const commute = list('Commute', 40), work = list('Work', 120), gym = list('Gym', 30), sunday = list('Sunday', 60),
+    december = list('December', 35), beach = list('Beach', 50);
+  const session = (from, count, day, hour) => {
+    for (const song of w.mix(from.songs).slice(0, count)) w.play(song, day, hour, w.random() < 0.12 ? 0.1 : 1);
+  };
   let away = 0;
   for (let day = 0; day < days; day++) {
-    for (const p of [commute, work, gym, sunday]) if (w.random() < 0.04) for (let n = 0; n < 3; n++) p.songs[w.int(p.songs.length)] = add(p.name);
+    for (const p of [commute, work, gym, sunday]) if (w.random() < 0.04) {
+      for (let n = 0; n < 3; n++) p.songs[w.int(p.songs.length)] = add(p.name);
+    }
     if (away > 0) { away--; session(beach, 12, day, 11); continue; }
     if (w.random() < 0.006) away = 12;
     const weekday = w.weekday(day), working = weekday > 0 && weekday < 6;
@@ -112,8 +121,10 @@ export function explorer({ seed = 24, days = 600 } = {}) {
       keepers.push(...w.mix(songs).slice(0, 2 + w.int(4)));
     }
     if (w.random() < 0.15) continue;
-    if (w.random() < 0.3) { const at = w.int(keepers.length); for (let n = 0; n < Math.min(14, keepers.length); n++) w.play(keepers[(at + n) % keepers.length], day, 21); continue; }
-    for (let n = 0; n < 6 + w.int(16); n++) { const song = w.pick(songs), mine = keepers.includes(song); w.play(song, day, 16, !mine && w.random() < 0.3 ? 0.15 : 1); }
+    if (w.random() < 0.3) { const at = w.int(keepers.length);
+      for (let n = 0; n < Math.min(14, keepers.length); n++) w.play(keepers[(at + n) % keepers.length], day, 21); continue; }
+    for (let n = 0; n < 6 + w.int(16); n++) { const song = w.pick(songs), mine = keepers.includes(song);
+      w.play(song, day, 16, !mine && w.random() < 0.3 ? 0.15 : 1); }
   }
   return w.plays;
 }
