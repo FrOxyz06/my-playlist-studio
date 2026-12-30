@@ -29,7 +29,7 @@ export function sleeve(colorOf, onTone) {
       shown = now;
       const mine = ++run, wanted = () => mine === run && root.isConnected;
       if (!root.querySelector('img')) onTone(plain); // a cover on show keeps its colour until the next one is here
-      const found = await leadingCover(tracks, wanted);
+      const found = await leadingCover(tracks, wanted, true);
       if (wanted()) place(found?.track, found?.image, plain);
     },
   };

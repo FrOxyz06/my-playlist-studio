@@ -1,8 +1,8 @@
 import { artistKey } from '../core/text.js';
-import { createTurns } from '../core/turns.js';
-import { inTurn, loadImage, newCover, place, whenSeen } from './covers.js';
+import { loadImage, newCover, pictures, place, whenSeen } from './covers.js';
 import { isInvented } from './drawn.js';
 import { h } from './kit.js';
+import { createQueue } from './queue.js';
 import { go } from './route.js';
 import { colorOf, online } from './state.js';
 
@@ -11,6 +11,7 @@ import { colorOf, online } from './state.js';
 const AT_ONCE = 2; // photo questions at one time, so slow answers always leave a turn to the covers
 const PATIENCE = 500; // how long to hope for a photo before showing a cover in the meantime
 const GIVE_UP = 20000; // a question without an answer must not hold up the others for ever
+const AGAIN = [5000, 20000]; // pauses before a failed question is put again
 const FORGET = 5 * 60000; // when a failed question may be asked again. "There is no photo" is final for the session
 
 /**
@@ -30,7 +31,7 @@ async function load(box, artist, onPhoto, isNew) {
   const show = (image, kind) => { box.className = 'face ' + kind; place(box, image); };
   const quick = asked && await Promise.race([asked, new Promise((r) => setTimeout(r, PATIENCE))]);
   if (!quick) coverFor(artist, isNew, wanted).then((cover) => { if (cover && !box.classList.contains('photo')) show(cover, 'cover'); });
-  const about = await asked, image = about && wanted() && await inTurn(() => loadImage(about.image));
+  const about = await asked, image = about && await pictures(() => loadImage(about.image), wanted);
   if (!image || !wanted()) return;
   // Spotify wants its pictures whole. In a tall photo the face is nearer the top.
   const tall = image.naturalHeight > image.naturalWidth * 1.15;
@@ -40,23 +41,34 @@ async function load(box, artist, onPhoto, isNew) {
 const coverFor = async ({ best, more = [] }, isNew, wanted) =>
   await newCover([best, ...more], isNew, wanted) || newCover([best], isNew, wanted, true);
 
-const photos = new Map(), photoTurn = createTurns(AT_ONCE);
-/** What the app's own service knows about a photo: { image, author, licence, licenceUrl, page, source }, or null. Asked once per artist. */
+const photos = new Map(), questions = createQueue(AT_ONCE);
+/** What the app's own service knows about a photo: { image, author, licence, licenceUrl, page, source }, or null. One question per artist. */
 function photoOf({ key, best }, wanted) {
   let photo = photos.get(key);
-  if (!photo) {
-    const forget = () => { photos.delete(key); return null; }, later = () => { setTimeout(forget, FORGET); return null; };
-    const about = new URLSearchParams({ artist: best.artist, title: best.title });
-    photo = { wanted: [] };
+  if (photo) photo.wanted.push(wanted);
+  else {
+    photo = { wanted: [wanted] };
     photos.set(key, photo);
-    photo.answer = photoTurn(() => inTurn(() => {
-      if (!photo.wanted.some((w) => w())) return forget(); // everyone who asked has left the page
-      return fetch('/api/artist-photo?' + about, { signal: AbortSignal.timeout(GIVE_UP) })
-        .then((r) => ([204, 404].includes(r.status) ? null : r.ok ? r.json() : later())).catch(later);
-    })).then((found) => (String(found?.image).startsWith('/api/') ? found : null));
+    photo.answer = find(best, () => online.photos() && photo.wanted.some((w) => w())).then((found) => {
+      if (found === LEFT) photos.delete(key);
+      if (found === FAILED) setTimeout(() => photos.delete(key), FORGET);
+      return String(found?.image).startsWith('/api/') ? found : null;
+    });
   }
-  photo.wanted.push(wanted);
   return photo.answer;
+}
+const LEFT = 'left', FAILED = 'failed';
+/** A slow source answers "not yet", so the question is put again while someone still looks at the artist. */
+async function find({ artist, title }, wanted) {
+  const about = '/api/artist-photo?' + new URLSearchParams({ artist, title });
+  const question = () => fetch(about, { signal: AbortSignal.timeout(GIVE_UP) })
+    .then((r) => ([204, 404].includes(r.status) ? { none: true } : r.ok ? r.json() : FAILED)).catch(() => FAILED);
+  for (const pause of [0, ...AGAIN]) {
+    if (pause) await new Promise((r) => setTimeout(r, pause));
+    const found = await questions(() => pictures(question, wanted), wanted) || LEFT; // no answer at all: everyone left first
+    if (found !== FAILED) return found;
+  }
+  return FAILED;
 }
 
 /** Artists met outside the listening history: their page only knows what the song that led there says. */

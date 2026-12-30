@@ -1,4 +1,5 @@
 import { button, h, icon, sheet } from './kit.js';
+import { repeating } from './repeat.js';
 import { ask, bus, online, state } from './state.js';
 
 /* The question whether anything may be looked up online, and the quiet search for genres that follows a yes. */
@@ -16,7 +17,7 @@ export function askOnline(then) {
       button('Turn on lookups', async () => { await online.set(true); s.close(); then?.(); }, { kind: 'primary' }))]);
 }
 
-let running = null, progress = null;
+let progress = null, later = 0;
 /**
  * How far the search for genres is: { done, total, failed, ended }, or null when there is nothing to say. It stays after a search
  * that could not reach everything. Every change is announced on the bus as 'genres', with the same facts as its detail.
@@ -24,15 +25,21 @@ let running = null, progress = null;
 export const genreProgress = () => progress;
 function tell(now) { progress = now; bus.dispatchEvent(new CustomEvent('genres', { detail: now })); }
 
-/** Genres arrive quietly in the background; nothing waits for them. */
-export const enrich = () => (running ??= findGenres().finally(() => { running = null; }));
-async function findGenres() {
-  if (!online.on() || !state.summary.ready) return;
-  let failed = 0;
+/**
+ * Genres arrive quietly in the background; nothing waits for them. `enrich(true)`: do not wait for services that rested before.
+ * What could not be reached is asked for again by itself, also when the connection comes back.
+ */
+export const enrich = repeating(findGenres);
+addEventListener('online', () => enrich(true));
+async function findGenres(fresh) {
+  clearTimeout(later);
+  if (!online.on() || !state.summary.ready) return tell(null);
+  let failed = 1;
   try {
-    const { genresFailed = 0, ...found } = await ask('findGenres', { amount: 80 }, (now) => tell(now));
+    const { genresFailed = 0, genresAgain = 0, ...found } = await ask('findGenres', { fresh }, (now) => tell(now));
     state.summary = { ...state.summary, ...found };
     failed = genresFailed;
-  } catch { failed = 1; }
+    if (genresAgain) later = setTimeout(enrich, genresAgain * 1000);
+  } catch { /* tried again at the next start */ }
   tell(failed ? { done: 0, total: 0, ...progress, failed, ended: true } : null);
 }

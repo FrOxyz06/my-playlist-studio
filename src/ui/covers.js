@@ -1,13 +1,13 @@
 import { artistKey } from '../core/text.js';
-import { createTurns } from '../core/turns.js';
 import { drawnCover, isInvented } from './drawn.js';
 import { h } from './kit.js';
+import { createQueue } from './queue.js';
 import { catalog, colorOf, online } from './state.js';
 
 /* Pictures of songs: where they come from, the colour they are remembered by, and the small square that shows one. */
 
-/** Everything that waits for the app's own service to fetch a picture takes its turn here. */
-export const inTurn = createTurns(3);
+/** Everything that waits for the app's own service to fetch a picture stands in this line: covers, and pictures of artists. */
+export const pictures = createQueue(3);
 const TRIED = 4; // songs of a playlist that may lend it their cover
 
 /** A loaded picture, or null. */
@@ -31,12 +31,13 @@ const observer = new IntersectionObserver((entries) => {
 /**
  * A loaded picture for a song, or null. The quick source answers first. With `patient`, the connected Spotify and the slow
  * archive fill in what it lacks, one song at a time. Nothing is asked once it is no longer `wanted`.
+ * `ahead` is for the leading cover of a page.
  */
-const archiveLine = createTurns(1);
-export async function coverOf(track, wanted = () => true, patient = true) {
+const archiveLine = createQueue(1);
+export async function coverOf(track, wanted = () => true, patient = true, ahead = false) {
   if (isInvented(track)) return loadImage(drawnCover(track));
-  const { artist, title, uri } = track, artwork = (more) => inTurn(() =>
-    (wanted() ? loadImage('/api/artwork?' + new URLSearchParams({ artist, title, ...more })) : null));
+  const { artist, title, uri } = track, artwork = (more) =>
+    pictures(() => loadImage('/api/artwork?' + new URLSearchParams({ artist, title, ...more })), wanted, { ahead });
   if (!catalog.hasCover(track)) {
     if (!online.on()) return null;
     const quick = await artwork(uri ? { uri } : {});
@@ -44,12 +45,12 @@ export async function coverOf(track, wanted = () => true, patient = true) {
   }
   const url = await catalog.cover(track), own = url && wanted() && await loadImage(url);
   if (own || !online.on() || !wanted()) return own || null;
-  return archiveLine(() => (wanted() && online.on() ? artwork({ from: 'archive' }) : null));
+  return archiveLine(() => artwork({ from: 'archive' }), () => wanted() && online.on());
 }
 /** The first song of a playlist that has a cover, with that cover: { track, image }, or null. */
-export async function leadingCover(tracks, wanted) {
+export async function leadingCover(tracks, wanted, ahead) {
   for (const patient of [false, true]) for (const track of tracks.slice(0, TRIED)) {
-    const image = await coverOf(track, wanted, patient);
+    const image = await coverOf(track, wanted, patient, ahead);
     if (!wanted()) return null;
     if (image) return { track, image };
   }

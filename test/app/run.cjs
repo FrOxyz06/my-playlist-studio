@@ -18,10 +18,10 @@ const artistOf = {}, colour = (text) => { const [a, b, c] = require('node:crypto
 const picture = (name = '') => new Response(require('electron').nativeImage.createFromBitmap(colour(name), { width: 1, height: 1 }).toPNG(), { headers: { 'Content-Type': 'image/png' } });
 globalThis.fetch = async (url, options) => {
   const u = new URL(url); lookups.push(u.href); await sleep(120);
-  if (u.pathname.includes('acr-lookup')) {
-    const release = id('cover' + u.searchParams.get('artist_credit_name')); artistOf[release] = u.searchParams.get('artist_credit_name');
-    return Response.json([{ recording_mbid: id(u.search), artist_mbids: [id('a')], release_mbid: u.searchParams.get('recording_name') === coverless ? null : release }]);
-  }
+  if (u.pathname.includes('acr-lookup')) return Response.json(JSON.parse(options.body).map((q, index) => {
+    const release = id('cover' + q.artist_credit_name); artistOf[release] = q.artist_credit_name;
+    return { index, recording_mbid: id(q.artist_credit_name + q.recording_name), artist_mbids: [id('a')], artist_credit_name: q.artist_credit_name, release_name: 'Record', release_mbid: q.recording_name === coverless ? null : release };
+  }));
   if (u.hostname === 'coverartarchive.org' || u.hostname === 'image-cdn-ak.spotifycdn.com') return picture(artistOf[u.pathname.split('/')[2]]);
   if (options?.method === 'POST' && u.pathname.includes('spotify-id-from-metadata')) return Response.json(JSON.parse(options.body).map((t) => {
     const track = id(t.track_name).replaceAll('-', '').slice(0, 22); artistOf[track] = t.artist_name;
