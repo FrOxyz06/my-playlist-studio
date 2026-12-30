@@ -174,6 +174,8 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
 
   const nameOf = (id) => crypto.createHash('sha1').update(id.toLowerCase()).digest('hex');
   const file = (kind, id, extension) => path.join(cacheDir, kind, nameOf(id) + extension);
+  /** An answer kept on disk, or null. Asks nobody and waits for nobody. */
+  const known = (kind, id) => fs.readFile(file(kind, id, '.json'), 'utf8').then((text) => JSON.parse(text).value ?? null).catch(() => null);
   /** Remember successful answers, including "nothing exists". Failures are not remembered, nor what `keep` turns down. */
   function cached(kind, id, load, keep = () => true) {
     const key = kind + '\n' + id;
@@ -235,7 +237,7 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
     const map = await rests();
     if (map.delete(host)) await fs.writeFile(restFile, JSON.stringify(Object.fromEntries(map))).catch(() => {});
   }
-  return { begin, polite, json, patiently, cached, together, file, stop, agree, clear, wake };
+  return { begin, polite, json, patiently, cached, known, together, file, stop, agree, clear, wake };
 }
 
 /** A question in a JSON body. */

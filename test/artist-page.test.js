@@ -55,6 +55,19 @@ test('artist page: text with its licence, albums in order, close artists and off
   await s.artistPage('Prince', { titles: ['Kiss'] });
   assert.equal(count(''), before, 'all of it is remembered');
 });
+test('artist page: albums that hold the songs sent are marked, from what is known already', async () => {
+  const record = (name, group) => ({ n: 0, mb: PRINCE, r: 'Q' + group, name, date: '1984-01-01', born: '1984-01-01', group: mbid(group) });
+  let found = [record('Purple Rain', 33)];
+  const { s, count } = world({ records: () => rows(found) }), page = () => s.artistPage('Prince', { titles: ['Kiss', 'Obia'] });
+  const marked = async () => (await page()).albums.filter((a) => 'heard' in a).map((a) => [a.title, a.heard]);
+  assert.deepEqual(await marked(), [], 'nothing is known about the songs yet'); assert.equal(count('born'), 0, 'and nobody is asked for this');
+  await s.artwork('Prince', 'Kiss');
+  const before = count('');
+  assert.deepEqual(await marked(), [['Purple Rain', true]]); assert.equal(count(''), before);
+  found = [record('For You', 99)];
+  await s.artwork('Prince', 'Obia');
+  assert.deepEqual(await marked(), [['Purple Rain', true]], 'another record of the same name is not this one');
+});
 test('artist page: a slow or failing service costs only its own part, which is named', async () => {
   let up = false;
   const { s } = world({

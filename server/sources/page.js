@@ -47,7 +47,7 @@ const LABEL = {
 };
 
 /** Everything the page of one artist shows. Each part comes from its own service, and the page never waits for all of them. */
-export function createPage({ begin, json, patiently, cached, together }, { whoSoon, factsOf }, { spotifyFace }) {
+export function createPage({ begin, json, patiently, cached, together }, { whoSoon, factsOf }, { spotifyFace }, { recordsKnown }) {
   const askText = together(async (titles) => {
     const data = await json('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({
       action: 'query', titles: titles.join('|'), prop: 'extracts|pageprops', ppprop: 'disambiguation',
@@ -160,6 +160,9 @@ export function createPage({ begin, json, patiently, cached, together }, { whoSo
     const answers = await Promise.all(Object.values(parts).map((part) => soon(part(who, name))));
     for (const [i, part] of Object.keys(parts).entries()) if (missing(answers[i])) page.pending.push(part); else page[part] = answers[i];
     if (page.pending.includes('albums')) page.albums = await within(0, early);
+    // `heard`: it holds one of the songs. Left out when that is not known.
+    const heard = new Set((await Promise.all(titles.map((title) => recordsKnown(name, title)))).flat());
+    page.albums &&= page.albums.map((a) => (heard.has(a.id) ? { ...a, heard: true } : a));
     if (page.pending.length) page.again = Math.min(...answers.filter(missing).map(wait));
     return page;
   }

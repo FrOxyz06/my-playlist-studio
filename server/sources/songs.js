@@ -14,7 +14,7 @@ const ARCHIVE = 'coverartarchive.org';
 const ALBUM_PATIENCE = 3000, ARCHIVE_PATIENCE = 4000, RECORD_PATIENCE = 3000, HEAD_START = 1500;
 
 /** Which song is meant, which one it is on Spotify, and its cover. */
-export function createSongs({ begin, polite, json, patiently, cached, together, file }) {
+export function createSongs({ begin, polite, json, patiently, cached, known, together, file }) {
   const images = new Map(), firstRecordOf = createRecords({ json, cached, together });
 
   /** What the databases know about up to 50 songs. Covers on screen have a line of their own, ahead of background work. */
@@ -196,6 +196,12 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     }, () => keep);
   }
 
+  /** The records known to hold a song, by the ids MusicBrainz gives to all editions of one together. Only from what was found before. */
+  async function recordsKnown(artist, title) {
+    const [record, cover] = await Promise.all([known('first-record', artist + '\n' + plainTitle(title)), known('cover-of', artist + '\n' + title)]);
+    return [...(record?.groups || []), ...(cover?.startsWith?.('group:') ? [cover.slice(6)] : [])];
+  }
+
   /** The cover of a release from the free archive. It may be kept on disk. */
   async function archived(release) {
     const target = file('covers', release, '.jpg');
@@ -237,7 +243,7 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
   }
 
   return {
-    identify, alsoFiledAs, card, picture,
+    identify, alsoFiledAs, card, picture, recordsKnown,
     /** Which song this is, for a search: what someone typed leaves no trace, so nothing is written down. */
     recognise: (artist, title) => lines.search([artist, plainTitle(title)]),
     albumCover: begin((id) => albumCover(id)),

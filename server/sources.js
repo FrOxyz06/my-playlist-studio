@@ -14,7 +14,7 @@ import { createSongs } from './sources/songs.js';
 export function createSources({ loadLastfmKey = async () => null, ...options }) {
   const net = createNet(options), songs = createSongs(net), artists = createArtists(net, songs), photos = createPhotos(net, songs, artists);
   const { similar } = createDiscovery(net, { ...songs, loadLastfmKey }), { search } = createSearch(net, songs);
-  const { artistPage } = createPage(net, artists, photos);
+  const { artistPage } = createPage(net, artists, photos, songs);
   return {
     artistPage, albumCover: songs.albumCover,
     search, similar, genres: artists.genres, areas: artists.areas, spotifyUri: songs.spotifyUri, prepare: songs.prepare,
