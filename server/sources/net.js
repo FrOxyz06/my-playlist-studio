@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readJson } from '../read.js';
-import { needsYes, notAgreed } from './consent.js';
+import { guarded, needsYes, notAgreed } from './consent.js';
 
 export const LABS = 'https://labs.api.listenbrainz.org/', LISTENS = 'https://api.listenbrainz.org/1/';
 export const LASTFM = 'https://ws.audioscrobbler.com/2.0/', MUSICBRAINZ = 'https://musicbrainz.org/ws/2/';
@@ -116,8 +116,9 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
    * One request, in its turn. `lane` is for what someone is looking at right now: it goes ahead of background work. A connection
    * that drops is tried once more. A host that says "slow down" or "no" is left alone, for as long as it asks.
    */
-  async function polite(url, { lane = '', limit = 10000, typed = false, ...options } = {}) {
-    const { hostname: host } = new URL(url), signal = scope.getStore(), map = await rests(), more = needsYes(url, options.body, typed);
+  async function polite(url, { lane = '', limit = 10000, what = null, ...options } = {}) {
+    const { hostname: host } = new URL(url), signal = scope.getStore(), map = await rests(), more = needsYes(url, options.body, what);
+    if (guarded(url)) options.redirect = 'error';
     const check = () => {
       signal.throwIfAborted();
       if (more && !agreed) throw notAgreed();

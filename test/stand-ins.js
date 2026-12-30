@@ -21,7 +21,7 @@ export function sources(answer, options = {}) {
   const calls = [], cacheDir = options.cacheDir || folder();
   const s = createSources({ cacheDir, pace: options.pace || PACE, fetch: async (url, init) => {
     const u = new URL(url), call = { url, host: u.hostname, path: u.pathname, query: init.body instanceof URLSearchParams ? init.body : u.searchParams,
-      body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined, signal: init.signal };
+      body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined, signal: init.signal, redirect: init.redirect };
     calls.push(call);
     const value = await answer(call);
     return value instanceof Response ? value : Response.json(value ?? []);

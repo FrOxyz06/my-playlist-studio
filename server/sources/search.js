@@ -75,8 +75,8 @@ export function createSearch({ begin, json }, { recognise }) {
       title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined, recording: r.recording_mbid,
     })).filter(named);
   /** Songs that encyclopedias know. A song with several performers goes to the best known of them, unless one was typed. */
-  async function byFame(query, text = query, slips = false) {
-    const rows = (await askWikidata(json, SONGS_CALLED(words(text), slips), { lane, limit, typed: text === query })).filter(named);
+  async function byFame(query, what, text = query, slips = false) {
+    const rows = (await askWikidata(json, SONGS_CALLED(words(text), slips), { lane, limit, what: text === query ? what : null })).filter(named);
     const songs = new Map(), typed = words(query);
     const weight = (r) => (words(r.artist).every((w) => typed.includes(w)) ? 1e6 : 0) + Number(r.weight || 0);
     for (const r of rows) if (!songs.has(r.item) || weight(r) > weight(songs.get(r.item))) songs.set(r.item, r);
@@ -99,19 +99,19 @@ export function createSearch({ begin, json }, { recognise }) {
    * Famous songs for a query with a slip in it. Only the search by name forgives every typing error, so the title it understood is
    * looked for. When it understood nothing better, the slip may be the title of an unknown song. Then near words are looked for.
    */
-  function nearly(query, plain) {
+  function nearly(query, what, plain) {
     const [best] = rank(query, plain), read = best ? words(best.title + ' ' + best.artist) : [];
     const corrected = best && words(query).some((word) => !read.includes(word)) ? core(best.title) : null;
-    const asTyped = () => byFame(query, query, true);
-    return corrected ? byFame(query, corrected).catch((error) => unasked(error) ?? asTyped()) : asTyped();
+    const asTyped = () => byFame(query, what, query, true);
+    return corrected ? byFame(query, null, corrected).catch((error) => unasked(error) ?? asTyped()) : asTyped();
   }
   return {
-    /** Songs by name, from all music. What was typed is never written to disk. */
-    search: begin(async (query) => {
+    /** Songs by name, from all music. `what` is "typed" or "artist", see consent.js. What was typed is never written to disk. */
+    search: begin(async (query, what = null) => {
       if (!words(query).length) return [];
       const until = Date.now() + PATIENCE, left = () => until - Date.now();
       const soon = (task) => within(left(), task.catch(() => null));
-      const naming = soon(byName(query)), knowing = soon(byFame(query)), late = {};
+      const naming = soon(byName(query)), knowing = soon(byFame(query, what)), late = {};
       const plain = await naming;
       let famous = await within(Math.max(0, left() - (PATIENCE - FIRST)), knowing, late), heard = null;
       if (famous === late) {
@@ -119,7 +119,7 @@ export function createSearch({ begin, json }, { recognise }) {
         [famous, heard] = await Promise.all([knowing, soon(withListeners(rank(query, plain || []).slice(0, COMPARED)))]);
       }
       if (!plain && !famous) throw new Error('No service answered.');
-      const again = famous && !famous.length && left() > 500 ? await soon(nearly(query, plain || [])) : null;
+      const again = famous && !famous.length && left() > 500 ? await soon(nearly(query, what, plain || [])) : null;
       const all = [...(plain || []), ...(famous || []), ...(again || [])], first = rank(query, all);
       // Only the ones at the top are compared; the rest keep their place.
       if (!heard && first.length > 1 && left() > 300) heard = await soon(withListeners(first.slice(0, COMPARED)));

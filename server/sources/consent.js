@@ -16,11 +16,16 @@ function onlyIds(query) {
   const texts = [...query.matchAll(/"([^"]*)"(@?)/g)], rest = query.replace(/"[^"]*"/g, '').replaceAll('<https://en.wikipedia.org/>', '');
   return texts.every(([, text, language]) => !language && (OURS.has(text) || MBID.test(text))) && !/["'#]|<\w+:/.test(rest);
 }
-/** Whether a request may only go out after a yes to the second text. `typed`: it holds what someone typed in a search, and no other name. */
-export function needsYes(url, body, typed) {
-  const { hostname: host, pathname, searchParams } = new URL(url), at = (name) => host === name || host.endsWith('.' + name);
-  if (at('wikipedia.org')) return true;
-  if (!at('wikidata.org') || typed) return false;
+/** What the first text already named: words typed in a search, and names of artists. Whoever asks has to say which of them it is. */
+const BEFORE = new Set(['typed', 'artist']);
+const at = (url, name) => ('.' + new URL(url).hostname).endsWith('.' + name);
+/** Whether a service is only asked for what was agreed to. It may not send a question on, because the new address was never looked at. */
+export const guarded = (url) => at(url, 'wikipedia.org') || at(url, 'wikidata.org');
+/** Whether a request may only go out after a yes to the second text. `what` says which words it holds; without that they may be a song. */
+export function needsYes(url, body, what) {
+  if (at(url, 'wikipedia.org')) return true;
+  if (!guarded(url) || BEFORE.has(what)) return false;
+  const { pathname, searchParams } = new URL(url);
   const query = (body instanceof URLSearchParams ? body : searchParams).get('query');
   return pathname !== '/sparql' || !query || !onlyIds(query);
 }

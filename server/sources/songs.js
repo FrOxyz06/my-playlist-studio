@@ -33,13 +33,14 @@ export function createSongs({ begin, polite, json, patiently, cached, known, tog
   const identify = (artist, title, lane = '') => (
     cached('song', artist + '\n' + plainTitle(title), () => lines[lane]([artist, plainTitle(title)])));
 
-  /** Spotify's numbers for a song, on one record if it is named. */
-  const spotifyIds = together(async (songs) => {
+  const askSpotifyIds = together(async (songs) => {
     const asked = songs.map(([artist, title, album = '']) => ({ artist_name: artist, release_name: album, track_name: title }));
     const rows = (await json(LABS + 'spotify-id-from-metadata/json', { lane: 'covers', ...post(asked) })) || [];
     const answer = (q) => rows.find((r) => Object.keys(q).every((k) => (r[k] ?? '') === q[k]))?.spotify_track_ids;
     return asked.map((q) => answer(q)?.filter((x) => SPOTIFY_ID.test(x)));
   }, { most: TOGETHER, wait: 30 });
+  /** Spotify's numbers for a song, on one record if it is named. Kept for themselves, because a cover made from them may not be. */
+  const spotifyIds = (song) => cached('spotify-ids', song.join('\n'), () => askSpotifyIds(song));
   const firstId = async (songs) => (await Promise.all(songs.map(spotifyIds))).find((ids) => ids?.length)?.[0];
 
   /**
