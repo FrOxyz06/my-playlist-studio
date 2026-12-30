@@ -10,7 +10,7 @@ if (!/playlist-studio-test-/.test(profile) || !step) { console.error('Run this w
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 shell.openExternal = async () => {};
 // Every outside service is so slow that no answer arrives while a step runs, and nothing reaches the network.
-globalThis.fetch = () => new Promise(() => {});
+globalThis.fetch = (_url, { signal } = {}) => new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
 app.whenReady().then(() => require('electron').session.defaultSession.protocol.handle('https', () => new Response('', { status: 503 })));
 require('../../desktop/main.cjs');
 
@@ -98,7 +98,7 @@ const steps = [
   ['“Different songs” is kept when the window closes before they arrive', async () => {
     await until(() => document.querySelector('.track'), 'playlist'); const { salt, avoid } = await recipe();
     assert.equal(salt, noted()); assert.ok(avoid.length > 0);
-    await goOnline(false); await typeName('Typed, not finished'); await sleep(700); return pullThePlug;
+    await typeName('Typed, not finished'); await sleep(700); return pullThePlug;
   }],
   ['a name is saved while it is typed, even when the program is cut off', async () => {
     await until(() => document.querySelector('.track'), 'playlist'); assert.equal(await name(), 'Typed, not finished');

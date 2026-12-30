@@ -281,8 +281,20 @@ app.whenReady().then(async () => {
   });
   await check('the playlist shows a real cover once allowed, from the first song that has one', async () => {
     const [first, second] = await titles(), pictures = () => run(() => document.querySelectorAll('.sleeve img').length); coverless = first; assert.equal(await pictures(), 0);
-    const count = lookups.length; await click('Show covers'); await until(() => document.querySelector('dialog.sheet'), 'question'); assert.equal(lookups.length, count, 'nothing is sent before a yes'); await click('Turn on lookups');
-    await until(() => document.querySelectorAll('.sleeve img').length === 1, 'cover'); assert.match(await run(() => document.querySelector('.studio').style.getPropertyValue('--tone')), /^rgb/, 'the page takes the colour of the cover'); assert.ok((await run(() => document.querySelector('.sleeve-face').title)).startsWith(second + ' by ')); assert.match(await run(() => document.querySelector('.sleeve-face').href), /^https:\/\/open\.spotify\.com\//, 'the cover leads to the song'); assert.ok(lookups.some((u) => u.includes('/oembed')));
+    const count = lookups.length; await click('Show covers'); await until(() => document.querySelector('dialog.sheet'), 'question'); assert.equal(lookups.length, count, 'nothing is sent before a yes');
+    await run(() => { // counts the covers that are being loaded at the same time
+      const { set, get } = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src'); let now = 0; window.atOnce = { quick: 0, asked: 0 };
+      Object.defineProperty(HTMLImageElement.prototype, 'src', { configurable: true, get, set(url) {
+        if (/\/api\/artwork/.test(url) && !/from=archive/.test(url)) {
+          atOnce.asked++; atOnce.quick = Math.max(atOnce.quick, ++now);
+          for (const end of ['load', 'error']) this.addEventListener(end, () => { now--; }, { once: true, capture: true }); // before the page starts the next one
+        }
+        set.call(this, url);
+      } });
+    });
+    await click('Turn on lookups');
+    await until(() => document.querySelectorAll('.sleeve img').length === 1, 'cover'); await until(() => atOnce.asked > 5, 'covers in the list');
+    assert.equal(await run(() => atOnce.quick), 3, 'three covers at a time, so searching always finds a free line'); assert.match(await run(() => document.querySelector('.studio').style.getPropertyValue('--tone')), /^rgb/, 'the page takes the colour of the cover'); assert.ok((await run(() => document.querySelector('.sleeve-face').title)).startsWith(second + ' by ')); assert.match(await run(() => document.querySelector('.sleeve-face').href), /^https:\/\/open\.spotify\.com\//, 'the cover leads to the song'); assert.ok(lookups.some((u) => u.includes('/oembed')));
     assert.ok(!(await run(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Show covers'))), 'the offer is gone');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await click('Different songs'); await until(() => !document.querySelector('.sleeve img'), 'no covers when offline');
   });
@@ -291,7 +303,8 @@ app.whenReady().then(async () => {
     await run(() => { const r = document.querySelector('input[type=range]'); r.value = 2; r.dispatchEvent(new Event('change')); }); await until(() => document.querySelector('.loading'), 'searching');
     const [first] = await titles(); await run(() => document.querySelector('.track').focus()); await key('Delete');
     await click('Settings'); await sleep(200); await click('Make a playlist');
-    await within(200, () => document.querySelectorAll('.track-new').length > 3 && !document.querySelector('.loading'), 'new music'); // the app asks each free service about once a second assert.ok(!(await titles()).includes(first), 'the removed song stays removed');
+    await within(200, () => document.querySelectorAll('.track-new').length > 3 && !document.querySelector('.loading'), 'new music'); // the app asks each free service about once a second
+    assert.ok(!(await titles()).includes(first), 'the removed song stays removed');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await sleep(300); const count = lookups.length; await sleep(1500); assert.equal(lookups.length, count, 'nothing is looked up after turning it off');
   });
   await check('a new version found at startup is shown in the title bar', async () => {
