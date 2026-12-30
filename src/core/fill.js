@@ -44,10 +44,12 @@ export async function fillGenres({ next, ask, found, report, pause, now = Date.n
     if (entries.length) await found(entries);
   }
   /** Who stepped aside and may be asked again now, those with the fewest failures first, so a hopeless case blocks nobody. */
-  const due = (deep, amount) => [...aside.values()].filter((a) => a.deep === deep && a.at <= now()).sort((a, b) => a.tries - b.tries).slice(0, amount).map((a) => a.artist);
+  const due = (deep, amount) => [...aside.values()].filter((a) => a.deep === deep && a.at <= now())
+    .sort((a, b) => a.tries - b.tries).slice(0, amount).map((a) => a.artist);
 
   while (await pause(0)) {
-    const back = due(false, GROUP), quick = [...back, ...next(GROUP - back.length, skip())], group = quick.length ? quick : due(true, SLOW_GROUP);
+    const back = due(false, GROUP), quick = [...back, ...next(GROUP - back.length, skip())];
+    const group = quick.length ? quick : due(true, SLOW_GROUP);
     if (group.length) {
       await settle(group, !quick.length);
       tell();
