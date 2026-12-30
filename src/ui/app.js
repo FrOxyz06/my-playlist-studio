@@ -131,7 +131,7 @@ let enriching = null;
 export const enrich = () => (enriching ??= findGenres().finally(() => { enriching = null; }));
 async function findGenres() {
   if (!online.on() || !state.summary.ready) return;
-  try { state.summary = { ...state.summary, ...(await ask('findGenres', { amount: 80 })) }; } catch { /* tried again next start */ }
+  try { state.summary = { ...state.summary, ...(await ask('findGenres', {}, (progress) => bus.dispatchEvent(new CustomEvent('genres', { detail: progress })))) }; } catch { /* tried again next start */ }
 }
 
 /* Search and commands */

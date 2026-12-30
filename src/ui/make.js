@@ -1,6 +1,7 @@
 import { MOMENTS } from '../core/compose.js';
 import { encodePlaylist, spotifyUrl, toCsv, toLinks } from '../core/share.js';
 import { artistKey, fold, songKey } from '../core/text.js';
+import { createTurns } from '../core/turns.js';
 import { button, clock, download, duration, h, icon, iconButton, keepFocus, menu, plural, popover, segmented, select, field, toast } from './kit.js';
 import { addPlaylist, ask, catalog, colorOf, keep, nameFor, newRecipe, online, periodName, periodSelect, recentStarts, removePlaylist, saveSoon, state } from './state.js';
 import { sleeve } from './sleeve.js';
@@ -20,7 +21,7 @@ const isDraft = () => current()?.id === 'draft';
 export function renderMake(main, playlist = null) {
   history.length = 0;
   const own = playlist || (state.draft ??= { id: 'draft', name: '', recipe: newRecipe(), tracks: [], sent: {} });
-  page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), sleeve: sleeve(colorOf, coverOf, (tone) => page.root?.style.setProperty('--tone', tone)), name: nameField(own), find: findField(), tools: h('div', { class: 'tools' }), notes: h('div', {}), foot: h('div', { class: 'list-end' }), root: null, run: 0 };
+  page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), sleeve: sleeve(colorOf, (track, wanted, patient) => coverOf(track, wanted, patient, true), (tone) => page.root?.style.setProperty('--tone', tone)), name: nameField(own), find: findField(), tools: h('div', { class: 'tools' }), notes: h('div', {}), foot: h('div', { class: 'list-end' }), root: null, run: 0 };
   page.start = playlist ? null : startField();
   page.root = h('div', { class: 'studio' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), h('section', { class: 'pane', 'aria-label': 'The playlist' }, page.head), playlist ? null : recipeBar(), h('div', { class: 'songs' }, page.tools, page.notes, page.list, page.foot));
   wireList(page.list);
@@ -285,8 +286,15 @@ export const onNavigate = (go) => { if (page) page.go = go; };
  * archive fill in what it lacks, one song at a time. Nothing is asked once it is no longer `wanted`.
  */
 let archiveLine = Promise.resolve();
-async function coverOf(track, wanted = () => true, patient = true) {
-  const get = (src) => new Promise((done) => { const image = new Image(); image.decoding = 'async'; image.alt = ''; image.onload = () => done(image); image.onerror = () => done(null); image.src = src; });
+const inTurn = createTurns(3);
+async function coverOf(track, wanted = () => true, patient = true, ahead = false) {
+  const load = (src) => new Promise((done) => {
+    const image = new Image();
+    image.decoding = 'async'; image.alt = '';
+    image.onload = () => done(image); image.onerror = () => done(null);
+    image.src = src;
+  });
+  const get = (src) => inTurn(() => (wanted() ? load(src) : null), { ahead });
   if (!catalog.hasCover(track)) {
     if (!online.on()) return null;
     const quick = await get('/api/artwork?' + new URLSearchParams({ artist: track.artist, title: track.title, ...(track.uri && { uri: track.uri }) }));

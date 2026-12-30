@@ -195,6 +195,10 @@ test('covers: the record a song first came out on, not the first of many collect
   assert.equal((await s.artwork('Eagles', 'Hotel California')).toString(), 'archive', 'when Spotify’s list does not know the record, the archive does');
   assert.equal((await s.artwork('Lorde', 'Royals', 'spotify:track:' + hits)).toString(), hits, 'a song that says which one it is keeps its own cover');
 });
+test('the leading picture does not queue behind the small ones', async () => {
+  const turn = createTurns(1), order = [], go = (name, options) => turn(async () => { order.push(name); }, options);
+  await Promise.all([go('a'), go('b'), go('c'), go('big', { ahead: true })]); assert.deepEqual(order, ['a', 'big', 'b', 'c']);
+});
 test('pictures take turns, and one that fails lets the next one go', async () => {
   const turn = createTurns(3); let now = 0, most = 0;
   const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => turn(async () => { most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 2)); now--; if (i === 4) throw new Error('x'); return i; })));
