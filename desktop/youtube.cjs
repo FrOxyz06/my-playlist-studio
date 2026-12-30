@@ -84,7 +84,8 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
     const message = quota ? 'YouTube has reached its daily limit for this Google project. It resets at midnight Pacific time. Your matches and progress are saved.'
       : response.status === 401 ? 'YouTube needs you to connect again. Your progress is saved.'
       : reason === 'youtubeSignupRequired' ? 'This Google account has no YouTube channel yet. Create one on YouTube, then connect again.'
-      : 'YouTube refused the request' + (reason ? ' (' + reason + ')' : '') + '.';
+      : response.status >= 500 ? 'YouTube is having trouble (error ' + response.status + '). Wait a minute, then try again. Your progress is saved.'
+      : 'YouTube refused the request' + (reason ? ' (' + reason + ')' : '') + '. Try again, or connect YouTube again in Settings.';
     throw Object.assign(new Error(message), { status: response.status, reason, quota, ambiguous: response.status >= 500 || (response.status === 409 && /unavailable|aborted/i.test(reason || '')) });
   }
 
@@ -146,12 +147,14 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
     return status();
   }
 
+  /** When YouTube says the searches are used up, believe it over the count kept here: the project may be used elsewhere too. */
+  const searchApi = (params) => api('search', params).catch(async (error) => { if (error.quota && error.reason !== 'RESOURCE_EXHAUSTED') { state.usage = { day: quotaDay(), searches: SEARCHES_PER_DAY }; await persist(); } throw error; });
   /** Candidate videos for one song. Scoring happens in src/core/match.js so it can be tested and explained. */
   async function search(song) {
     await ready();
     if (!song || typeof song.title !== 'string' || typeof song.artist !== 'string' || song.title.length > 500 || song.artist.length > 500) throw new Error('Invalid song.');
     if (usage() >= SEARCHES_PER_DAY) throw Object.assign(new Error('Today’s 100 YouTube searches are used. They reset at midnight Pacific time. Songs already matched are saved.'), { quota: true });
-    const found = await api('search', { part: 'snippet', type: 'video', maxResults: '8', videoCategoryId: '10', q: song.artist + ' ' + song.title });
+    const found = await searchApi({ part: 'snippet', type: 'video', maxResults: '8', videoCategoryId: '10', q: song.artist + ' ' + song.title });
     state.usage = { day: quotaDay(), searches: usage() + 1 };
     await persist();
     const ids = (found.items || []).map((t) => t.id?.videoId).filter((id) => VIDEO.test(id));

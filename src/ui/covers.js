@@ -32,7 +32,7 @@ const observer = new IntersectionObserver((entries) => {
  * A loaded picture for a song, or null. The quick source answers first. With `patient`, the connected Spotify and the slow
  * archive fill in what it lacks, one song at a time. Nothing is asked once it is no longer `wanted`.
  */
-let archiveLine = Promise.resolve();
+const archiveLine = createTurns(1);
 export async function coverOf(track, wanted = () => true, patient = true) {
   if (isInvented(track)) return loadImage(drawnCover(track));
   const { artist, title, uri } = track, artwork = (more) => inTurn(() =>
@@ -44,9 +44,7 @@ export async function coverOf(track, wanted = () => true, patient = true) {
   }
   const url = await catalog.cover(track), own = url && wanted() && await loadImage(url);
   if (own || !online.on() || !wanted()) return own || null;
-  const answer = archiveLine.then(() => (wanted() && online.on() ? artwork({ from: 'archive' }) : null));
-  archiveLine = answer;
-  return answer;
+  return archiveLine(() => (wanted() && online.on() ? artwork({ from: 'archive' }) : null));
 }
 /** The first song of a playlist that has a cover, with that cover: { track, image }, or null. */
 export async function leadingCover(tracks, wanted) {

@@ -6,14 +6,25 @@ The shared record of the work on 2.0. Decisions and their reasons are in [DECISI
 
 Above 9 out of 10, honestly, in every category an independent reviewer rates. Something not verified live does not pass.
 
-## Round 1
+## Work
 
-| Task | Who | State |
-| --- | --- | --- |
-| Technical audit; sources for artist pictures and genres | Engineering lead | Running |
-| Visual audit, research, design direction and prototype | Design lead | Running |
-| Real use of the app, all scenarios | Testing lead | Running |
-| Baseline ratings | Independent reviewer | Done |
+| Task | State |
+| --- | --- |
+| Baseline: engineering, design, testing, independent ratings | Done |
+| Home, artist pages, Artists and genres | Built, rejected by review (7 important problems), being fixed |
+| Reliability and editing | Approved in the second review, merged |
+| Lookups: genres, artist pictures, discovery, search, right covers | Running |
+| Recommendations: guests, simple baselines, discovery test, fast reopening | Running |
+| Saving to Spotify and YouTube | Running |
+| Settings, search, *Your listening* and *Make* after the design specification | Next |
+| Combining, full test, second rating | Later |
+
+## Decisions of this round
+
+- Artist pictures come from Spotify's public card, found through Wikidata, then from Wikimedia Commons with credit. They are square, because Spotify does not allow cropping.
+- People who already allowed lookups are asked once before artist names go to Wikidata.
+- ListenBrainz's popularity service is no longer used. It started refusing programs without an account.
+- The stack of coloured genre bands from the first prototype was rejected in favour of rows of pictures.
 
 ## Confirmed problems
 
@@ -33,6 +44,7 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 
 ## Waiting for the owner
 
+- Whether the app may name this public repository when it asks MusicBrainz and Wikimedia, as both request
 - Uploading the new main page and cover fix to the 2.0 branch
 - YouTube sign-in with a real account
 - Signed updates: own offline key, or SignPath, which needs an open-source license

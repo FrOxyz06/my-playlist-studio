@@ -1,4 +1,5 @@
 import { genreTitle } from '../core/portrait.js';
+import { arrange } from '../core/search.js';
 import { importHistory, openShared, shortcuts, switchTheme } from './app.js';
 import { art, playlistArt } from './covers.js';
 import { face, visit } from './face.js';
@@ -59,15 +60,18 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
     if (mine !== run) return;
     const again = () => openSearch({ title, songsOnly, pick, query: input.value.trim() });
     const more = everywhere(query, found.songs, late, again);
-    draw(query, found, ['', more.offer ? [more.offer] : []], more.waiting);
+    draw(query, found, ['', more.offer ? [more.offer] : []], more.waiting, !!more.offer);
     mark(items.length ? 0 : -1);
     const { found: others, problem } = await more.result;
     if (mine !== run || !more.waiting) return;
+    const chosen = active > 0 && items[active]; // moved to on purpose, so it stays chosen where it lands
     draw(query, found, [more.title, others.map((t) => songResult(t, () => (songsOnly ? pick(t) : from(songItem(t).seed))))], problem);
-    mark(items.length ? Math.max(0, Math.min(active, items.length - 1)) : -1);
+    const same = (x) => chosen && ['title', 'detail', 'glyph'].every((k) => x[k] === chosen[k]);
+    mark(items.length ? Math.max(0, items.findIndex(same)) : -1);
   }
-  function draw(query, found, outside, message) {
-    const groups = songsOnly ? [['', found.songs.map((t) => songResult(t, () => pick(t)))], outside] : everything(query, found, outside);
+  function draw(query, found, outside, message, isOffer = false) {
+    const groups = songsOnly ? placed(query, [['', found.songs.map((t) => songResult(t, () => pick(t)))]], outside, isOffer)
+      : everything(query, found, outside, isOffer);
     items = groups.flatMap(([, group]) => group);
     let n = 0;
     list.replaceChildren(...groups.filter(([, group]) => group.length).flatMap(([name, group]) =>
@@ -91,13 +95,23 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
 }
 
 const from = (seed) => startWith({ seeds: [seed] });
-const songResult = (t, run) => ({ title: t.title, detail: t.artist, plays: t.plays, picture: () => art(t, { wait: 400 }), run });
+const songResult = (t, run) => ({ title: t.title, detail: t.artist, plays: t.plays, near: t.near, picture: () => art(t, { wait: 400 }), run });
 const result = (item, id, choose) => h('div', { class: 'result', role: 'option', id, onClick: () => choose(item) },
   item.picture?.() || icon(item.glyph), h('span', {}, h('b', {}, item.title), item.detail && h('small', {}, item.detail)),
   item.plays ? h('em', { class: 'figures' }, plural(item.plays, 'play')) : item.keys ? h('kbd', {}, item.keys) : h('span', {}));
 
+/**
+ * The groups of what was found, then what a music service has. Answers that only fit with a typing mistake come after every exact one,
+ * also after an exact one from outside. An offer to look online stays below everything found.
+ */
+function placed(query, groups, outside, isOffer) {
+  const close = ['Close to what you typed', groups.flatMap(([, items]) => items.filter((x) => x.near))];
+  const exact = groups.map(([name, items]) => [name, items.filter((x) => !x.near)]);
+  const outsideFits = !isOffer && arrange(query, close, outside).length > 2;
+  return [...exact, ...(outsideFits ? [outside, close] : [close, outside])];
+}
 /** Everything that matches, in groups. A command someone is clearly typing the name of comes before the music. */
-function everything(query, { songs, artists, genres }, outside) {
+function everything(query, { songs, artists, genres }, outside, isOffer) {
   const typed = query.toLowerCase().split(/\s+/).filter(Boolean);
   const fits = (text) => { const words = text.toLowerCase().split(/\s+/); return typed.every((t) => words.some((w) => w.startsWith(t))); };
   const todo = [...PAGES, ...COMMANDS].filter((c) => fits(c.title + ' ' + c.also));
@@ -108,14 +122,13 @@ function everything(query, { songs, artists, genres }, outside) {
   const actions = ['Commands', todo];
   return [
     ...(named ? [actions] : []),
-    ['Artists', artists.map((a) => ({ title: a.name, detail: 'Artist', plays: a.plays, picture: () => face(a), run: () => visit(a) }))],
+    ...placed(query, [['Artists', artists.map((a) => ({ title: a.name, detail: 'Artist', plays: a.plays, near: a.near, picture: () => face(a), run: () => visit(a) }))],
     ['Genres', genres.map((g) => ({ title: genreTitle(g), detail: 'Genre', glyph: 'tag', run: () => go('genres', g) }))],
     ['Make a playlist from', [
-      ...artists.slice(0, 2).map((a) => (
+      ...artists.filter((a) => !a.near).slice(0, 2).map((a) => (
         { title: a.name, detail: 'Artist', glyph: 'make', run: () => from({ type: 'artist', key: a.key, name: a.name }) })),
       ...songs.slice(0, 6).map((t) => songResult(t, () => from(songItem(t).seed))),
-      ...genres.map((g) => ({ title: genreTitle(g), detail: 'Genre', glyph: 'make', run: () => from({ type: 'genre', name: g }) }))]],
-    outside,
+      ...genres.map((g) => ({ title: genreTitle(g), detail: 'Genre', glyph: 'make', run: () => from({ type: 'genre', name: g }) }))]]], outside, isOffer),
     ['Kept playlists', kept],
     ...(named ? [] : [actions]),
   ];

@@ -1,6 +1,6 @@
 import { decodePlaylist } from '../core/share.js';
 import { button, confirmSheet, day, empty, h, icon, iconButton, menu, number, pickFile, plural, sheet, toast } from './kit.js';
-import { addPlaylist, ask, bus, changed, desktop, keep, loadPlaylists, newRecipe, online, lookupsReady, persist, removePlaylist, setSummary, spotify, state, working } from './state.js';
+import { addPlaylist, ask, bus, changed, desktop, forgetSent, keep, loadPlaylists, newRecipe, online, lookupsReady, persist, removePlaylist, setSummary, spotify, state, working } from './state.js';
 import { focusFind, hasEditor, redraw, renderMake, startWith, undo } from './make.js';
 import { playlistArt } from './covers.js';
 import { renderArtist } from './artist.js';
@@ -90,7 +90,7 @@ async function accountMenu(anchor) {
   const change = (task) => working(task).catch((error) => toast(error.message)).finally(() => changed('accounts'));
   menu(anchor, [
     ...others.map((a) => ({ label: 'Use ' + a.display_name, glyph: 'swap', run: () => change(() => spotify.switchTo(a.id)) })),
-    { label: 'Disconnect Spotify', glyph: 'close', run: () => change(() => spotify.disconnect()) },
+    { label: 'Disconnect Spotify', glyph: 'close', run: () => change(async () => { await spotify.disconnect(); await forgetSent(); }) },
     '-',
     { label: 'Accounts', glyph: 'settings', run: () => go('settings', 'accounts') },
   ], { align: 'end', label: 'Spotify account' });
@@ -134,7 +134,9 @@ async function importFiles(files) {
   try {
     const result = await ask('import', { files }, (p) => { label.textContent = p.stage === 'learning' ? 'Learning what you finish, skip and return to' : 'Reading ' + p.name; if (p.plays) count.textContent = number(p.plays) + ' plays so far'; });
     importing = false; s.close();
-    if (!result.ready || (!result.added && !result.duplicates)) { if (state.summary.sample) { setSummary(result); state.draft = null; await loadPlaylists(); startOver('home'); } problemSheet('No listening history found', result.notes); return; }
+    if (!result.ready || (!result.added && !result.duplicates)) {
+      return void problemSheet('No listening history found', result.notes); // what was here, sample or history, stays
+    }
     const first = !state.summary.ready || state.summary.sample;
     setSummary(result);
     if (first) {
@@ -234,5 +236,5 @@ async function welcomeBack(problem, signedIn) {
   changed('accounts');
   if (state.view === 'settings' && signedIn) refresh();
 }
-spotify.onReturn((problem) => welcomeBack(problem, !problem));
+spotify.onReturn((problem) => { changed('returned'); welcomeBack(problem, !problem); });
 start();

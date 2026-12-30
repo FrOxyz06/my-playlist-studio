@@ -16,10 +16,21 @@ worker.onmessage = ({ data }) => {
   'error' in data ? call.reject(new Error(data.error)) : call.resolve(data.value);
 };
 worker.onerror = () => { for (const call of waiting.values()) call.reject(new Error('Playlist Studio’s engine stopped. Restart the app.')); waiting.clear(); };
-export const ask = (action, value, onProgress) => new Promise((resolve, reject) => { const id = ++nextId; waiting.set(id, { resolve, reject, onProgress }); worker.postMessage({ id, action, value }); });
+// Requests that store something. The window waits for these before it closes; anything else may be cut short.
+const WRITES = new Set(['savePlaylist', 'deletePlaylist', 'shown', 'feedback', 'taste', 'setGenres', 'importGenres', 'saveMatch',
+  'import', 'undoImport', 'clear']), writing = new Set();
+export function ask(action, value, onProgress) {
+  const answer = new Promise((resolve, reject) => {
+    const id = ++nextId;
+    waiting.set(id, { resolve, reject, onProgress });
+    worker.postMessage({ id, action, value });
+  });
+  if (WRITES.has(action)) { const ended = answer.then(() => {}, () => {}).then(() => writing.delete(ended)); writing.add(ended); }
+  return answer;
+}
 
 export const desktop = globalThis.desktop;
-export const spotify = createSpotify({ desktop });
+export const spotify = createSpotify({ desktop, onChange: () => changed('accounts') });
 export const state = { summary: { ready: false }, view: 'home', playlists: [], draft: null, openId: null, busy: 0 };
 export const bus = new EventTarget();
 export const changed = (name) => bus.dispatchEvent(new Event(name));
@@ -153,7 +164,17 @@ function flush(id) {
   persist(playlist).then(() => { if (id !== 'draft') changed('playlists'); }, (error) => onError?.(error));
 }
 export const forgetSaves = (ids = [...waitingToSave.keys()]) => { for (const id of ids) { clearTimeout(waitingToSave.get(id)?.timer); waitingToSave.delete(id); } };
-addEventListener('pagehide', () => [...waitingToSave.keys()].forEach(flush));
+const flushAll = () => [...waitingToSave.keys()].forEach(flush);
+addEventListener('pagehide', flushAll);
+if (desktop?.close) globalThis.close = () => { desktop.close(); }; // the page's own close would skip the step below
+/** The window is closing: finish what is being typed, then wait until everything is stored. */
+desktop?.onClosing?.(async () => {
+  try {
+    document.activeElement?.blur?.(); // a field reports its text when it is left
+    flushAll();
+    while (writing.size) await Promise.all(writing);
+  } finally { desktop.saved(); }
+});
 
 export async function loadPlaylists() {
   const all = await ask('playlists'), open = new Map(state.playlists.map((p) => [p.id, p])), { sample } = state.summary;
@@ -172,6 +193,20 @@ export async function removePlaylist(id) {
   await ask('deletePlaylist', { id });
   state.playlists = state.playlists.filter((p) => p.id !== id);
   changed('playlists');
+}
+/**
+ * Forget what was sent to Spotify with accounts that are no longer here. It holds the account's name, and Spotify asks
+ * for personal data to go when someone disconnects.
+ */
+export async function forgetSent() {
+  const here = (await spotify.accounts()).map((a) => a.id), open = state.summary.sample ? [] : [state.draft, ...state.playlists].filter(Boolean);
+  const all = new Map([...(await ask('playlists')), ...open].map((p) => [p.id, p])); // what is open is the newest copy
+  for (const playlist of all.values()) {
+    const { print } = playlist.sent?.spotify || {};
+    if (!print || here.some((id) => print.startsWith(JSON.stringify([id]).slice(0, -1) + ','))) continue;
+    playlist.sent = { ...playlist.sent, spotify: null };
+    await ask('savePlaylist', { playlist: { ...playlist, tracks: playlist.tracks.map(strip) } });
+  }
 }
 export async function keep(playlist) {
   const saved = { ...playlist, id: crypto.randomUUID(), created: Date.now(), stale: false, sample: !!state.summary.sample };

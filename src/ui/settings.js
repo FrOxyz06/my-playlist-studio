@@ -4,7 +4,7 @@ import {
   button, confirmSheet, day, download, field, fill, h, icon, iconButton, link, menu, number, pickFile, plural, segmented, sheet, toast, toggle,
 } from './kit.js';
 import { chooseClient, clientSteps, connectButton, youtube } from './send.js';
-import { ask, bus, changed, desktop, forgetSaves, online, recentStarts, setSummary, spotify, state, working } from './state.js';
+import { ask, bus, changed, desktop, forgetSaves, forgetSent, online, recentStarts, setSummary, spotify, state, working } from './state.js';
 
 const SECTIONS = [['accounts', 'Accounts', accounts], ['lookups', 'Online lookups', lookups], ['history', 'Your history', history],
   ['taste', 'Your taste', taste], ['appearance', 'Appearance', appearance], ['about', 'About', about], ['delete', 'Start over', removal]];
@@ -65,6 +65,10 @@ function service({ picture, glyph, name, state: now, on, about, action, more }) 
         { 'aria-haspopup': 'menu' })));
 }
 const done = () => changed('accounts');
+/** Signing out also forgets what was sent with that account. True when it worked. */
+async function leave(step) {
+  try { await step; await forgetSent(); return true; } catch (error) { fail(error); } finally { done(); }
+}
 async function spotifyAccounts() {
   const list = await spotify.accounts().catch(() => []), me = spotify.connected() && spotify.profile(),
     connect = (options) => spotify.connect(options).catch(fail);
@@ -73,9 +77,11 @@ async function spotifyAccounts() {
   return [service({
     glyph: 'song', picture: me?.images?.at(-1)?.url, name: spotifyMark(), on: spotify.connected(),
     state: me ? me.display_name : spotify.connected() ? 'Connected' : 'Not connected',
-    about: spotify.connected() ? 'Your playlists are saved here. Spotify asks you to sign in again every 30 days.'
+    about: spotify.connected() ? 'Your playlists are saved here. Spotify asks you to sign in again every six months.'
       : 'Save playlists to your account, and search all of Spotify.',
-    action: spotify.connected() ? button('Disconnect', async () => { await spotify.disconnect().catch(fail); done(); })
+    action: spotify.connected() ? button('Disconnect', async () => {
+      if (await leave(spotify.disconnect())) toast('Disconnected. The sign-in was removed from this computer.');
+    }, { title: 'Signs out and forgets this account here. Your Spotify playlists stay.' })
       : connectButton('Connect Spotify', fail, { another: list.length > 0 }, 'primary'),
     more: [spotify.connected() && { label: 'Add another account', glyph: 'plus', run: () => connect({ another: true }) },
       ownApp].filter(Boolean),
@@ -83,7 +89,7 @@ async function spotifyAccounts() {
     a.images.length ? h('img', { class: 'avatar', src: a.images.at(-1).url, alt: '' }) : icon('artist'), h('span', {}, a.display_name),
     a.expired ? connectButton('Sign in again', fail, { another: true }, 'plain')
       : button('Use', async () => { await working(() => spotify.switchTo(a.id)).catch(fail); done(); }),
-    iconButton('Remove ' + a.display_name, 'close', async () => { await spotify.removeAccount(a.id).catch(fail); done(); }))))];
+    iconButton('Forget ' + a.display_name, 'close', () => leave(spotify.removeAccount(a.id))))))];
 }
 function ownClient() {
   const id = h('input', { type: 'text', value: spotify.client() === spotify.defaultClient ? '' : spotify.client(),

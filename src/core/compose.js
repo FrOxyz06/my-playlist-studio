@@ -14,6 +14,7 @@ export const DORMANT_DAYS = 60;
 export const DEFAULT_RECIPE = {
   seeds: [], flavor: 'favorites', newness: 0, period: null, moment: null,
   length: 25, perArtist: 3, order: 'flow', salt: 1, locked: [], exclude: [], onlySeeds: false,
+  avoid: [], // songs shown by earlier versions of this playlist, oldest first: see byTurn
 };
 
 // How strongly a second song by the same artist is held back, and how much regenerating shuffles the ranking.
@@ -146,6 +147,30 @@ export function placeLocked(slots, locked, claim) {
   for (const track of late.reverse()) { const free = slots.lastIndexOf(null); if (free < 0) break; slots[free] = { ...track, locked: true }; claim(track); }
 }
 
+/** Remember what a playlist showed, so *Different songs* can bring others. Songs shown again move to the end. */
+export function remembering(avoid, tracks) {
+  const now = new Set(tracks.map((t) => t.key));
+  return [...(avoid || []).filter((key) => !now.has(key)), ...now].slice(-2000);
+}
+const GOOD_ENOUGH = 0.6; // of the score of the last song an ordinary playlist would hold, set by benchmark (docs/BENCHMARKS.md)
+
+/**
+ * Candidates in the order their turn comes: good songs not shown yet, then earlier ones starting with the longest ago,
+ * then weaker songs not shown yet, and last the songs on screen now.
+ */
+function byTurn(candidates, avoid, length, keyOf) {
+  if (!avoid.length) return [candidates];
+  const shown = new Map(avoid.map((key, i) => [key, i])), turns = Math.ceil(avoid.length / length);
+  const scores = candidates.map((c) => c.score).sort((a, b) => b - a), good = GOOD_ENOUGH * (scores[Math.min(length, scores.length) - 1] || 0);
+  const lists = Array.from({ length: turns + 2 }, () => []);
+  for (const c of candidates) {
+    const i = shown.get(keyOf(c)), ago = i === undefined ? null : Math.floor((avoid.length - 1 - i) / length);
+    c.again = ago !== null;
+    lists[ago === null ? (c.score >= good ? 0 : turns) : ago ? turns - ago : turns + 1].push(c);
+  }
+  return lists.filter((list) => list.length);
+}
+
 /**
  * Build a playlist. `engine` is { library, signals, profile, neighbors, index, genres, feedback, never }.
  * `pool` holds unheard candidates from discover.js. Returns { tracks, notes }.
@@ -206,15 +231,27 @@ export function compose(engine, options = {}, pool = []) {
 
   const wantNew = only ? 0 : Math.round(open * Math.max(0, Math.min(1, recipe.newness)));
   const newArtistCap = Math.min(cap, 2);
-  const picks = [...take(fresh, wantNew, (c) => c.track, newArtistCap)];
+  const known = (c) => library.tracks[c.s], unheard = (c) => c.track, avoid = recipe.avoid || [];
+  /** Fill from the songs whose turn it is, and only then from the next. `firstTurn` never repeats a song. */
+  const rotate = (candidates, amount, trackOf, limit, firstTurn = false) => {
+    const chosen = [];
+    for (const list of byTurn(candidates, avoid, length, (c) => trackOf(c).key)) {
+      if (chosen.length >= amount) break;
+      chosen.push(...take(firstTurn ? list.filter((c) => !c.again) : list, amount - chosen.length, trackOf, limit));
+    }
+    return chosen;
+  };
+  const picks = rotate(fresh, wantNew, unheard, newArtistCap);
   const gotNew = picks.length;
   // An artist someone picked should lead the playlist, not merely influence it: two songs in five are theirs.
-  if (chosenArtists.size) picks.push(...take(familiar.filter((c) => c.own), only ? open : Math.ceil((open - gotNew) * 0.4), (c) => library.tracks[c.s], Infinity));
-  if (ownShare && !recipe.beside) picks.push(...take(familiar.filter((c) => c.songArtist && !c.done), Math.min(open - picks.length, Math.round((open - gotNew) * ownShare)), (c) => library.tracks[c.s], cap));
-  if (!only) picks.push(...take(familiar.filter((c) => !c.done), open - picks.length, (c) => library.tracks[c.s], cap));
+  if (chosenArtists.size) picks.push(...rotate(familiar.filter((c) => c.own), only ? open : Math.ceil((open - gotNew) * 0.4), known, Infinity));
+  if (ownShare && !recipe.beside) picks.push(...rotate(familiar.filter((c) => c.songArtist && !c.done), Math.min(open - picks.length, Math.round((open - gotNew) * ownShare)), known, cap, true));
+  if (!only) picks.push(...rotate(familiar.filter((c) => !c.done), open - picks.length, known, cap));
   if (wantNew > gotNew) notes.push({ kind: 'few-new', wanted: wantNew, got: gotNew });
-  if (!only && picks.length < open && !familiar.length && fresh.length) picks.push(...take(fresh, open - picks.length, (c) => c.track, cap));
-  if (picks.length < open) notes.push({ kind: 'short', wanted: length, got: length - open + picks.length });
+  if (!only && picks.length < open && !familiar.length && fresh.length) picks.push(...rotate(fresh.filter((c) => !c.done), open - picks.length, unheard, cap));
+  if (picks.length < open) notes.push({ kind: 'short', wanted: length, got: length - open + picks.length, capped: familiar.some((c) => !c.done) });
+  const repeats = picks.filter((c) => c.again).length;
+  if (repeats) notes.push({ kind: 'repeats', count: repeats, total: picks.length });
 
   function take(candidates, amount, trackOf, limit) {
     const chosen = [], list = candidates.sort((a, b) => b.score - a.score);

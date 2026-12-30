@@ -68,7 +68,7 @@ test('searches are counted against the daily 100 and stop before YouTube refuses
   const h = harness(), s = await h.connect(); await s.search({ title: 'S', artist: 'A' }); assert.equal((await s.status()).searchesLeft, 99);
   const state = JSON.parse(h.saved); state.usage.searches = 100; h.saved = JSON.stringify(state); h.start(); const before = h.calls.length;
   await assert.rejects(h.service.search({ title: 'S', artist: 'A' }), (e) => e.quota && /100 YouTube searches/.test(e.message)); assert.equal(h.calls.length, before);
-  const q = harness({ search: () => no(403, 'quotaExceeded') }); await assert.rejects((await q.connect()).search({ title: 'S', artist: 'A' }), (e) => e.quota && /saved/.test(e.message));
+  const q = harness({ search: () => no(403, 'quotaExceeded') }); await assert.rejects((await q.connect()).search({ title: 'S', artist: 'A' }), (e) => e.quota && /saved/.test(e.message)); assert.equal((await q.service.status()).searchesLeft, 0, 'YouTube knows better than the count kept here');
 });
 test('a pasted link is checked, and unavailable videos are refused', async () => {
   const s = await harness().connect();
@@ -88,7 +88,8 @@ test('a lost reply mid-save resumes after a restart with no repeats and no secon
 test('SERVICE_UNAVAILABLE is waited out, checking what arrived before sending again', async () => {
   const h = harness({ insert: (n) => (n === 2 || n === 3 ? no(409, 'SERVICE_UNAVAILABLE') : null) }); await (await h.connect()).save(plan);
   assert.deepEqual(h.stored, plan.ids); assert.equal(h.reads, 2); assert.equal(h.creates, 1);
-  const down = harness({ insert: () => no(503, 'backendError') }), s = await down.connect(); await assert.rejects(s.save(plan)); assert.equal(down.inserts, 4, 'retries are bounded'); assert.equal((await s.status()).unfinished.done, 0);
+  const down = harness({ insert: () => no(503, 'backendError') }), s = await down.connect();
+  await assert.rejects(s.save(plan), /YouTube is having trouble \(error 503\)\. Wait a minute, then try again/); assert.equal(down.inserts, 4, 'retries are bounded'); assert.equal((await s.status()).unfinished.done, 0);
 });
 test('a new playlist YouTube cannot see yet is retried, never replaced', async () => {
   const h = harness({ insert: (n) => (n <= 2 ? no(404, 'playlistNotFound') : null) }); await (await h.connect()).save(plan); assert.deepEqual(h.stored, plan.ids); assert.equal(h.creates, 1);
