@@ -1,41 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { createRequire } from 'node:module';
 import { test } from 'node:test';
-const { createYouTube, parseConfig } = createRequire(import.meta.url)('../desktop/youtube.cjs');
-
-const CONFIG = { installed: { client_id: '123-example.apps.googleusercontent.com', client_secret: 'test-only' } }, A = 'abcdefghijk', B = 'zyxwvutsrqp', C = 'aaaaabbbbbb';
-const ok = (data) => ({ ok: true, status: 200, json: async () => data }), no = (status, reason) => ({ ok: false, status, json: async () => ({ error: { errors: [{ reason }] } }) });
-
-/** A tiny YouTube. `insert`, `read` and `create` may return a failure for the nth call, before or after storing. */
-function harness({ channel = () => 'channel', respond, insert, read, create, search, token, store } = {}) {
-  const h = { stored: [], calls: [], waits: [], creates: 0, inserts: 0, reads: 0, saved: null }; let handler, open = true;
-  const server = { once() { return this; }, listen(_p, _h, cb) { open = true; cb(); return this; }, address: () => (open ? { port: 41234 } : null), close() { open = false; } };
-  h.hit = (state, more = {}) => { const res = { setHeader() {}, writeHead(s) { this.status = s; }, end() {} }; handler({ method: 'GET', headers: { host: '127.0.0.1:41234' }, url: '/callback?' + new URLSearchParams({ state, code: 'the-code', ...more }) }, res); return res; };
-  const memory = store || { load: async () => h.saved && JSON.parse(h.saved), save: async (v) => { h.saved = JSON.stringify(v); } };
-  h.start = () => (h.service = createYouTube({
-    store: memory, wait: async (ms) => h.waits.push(ms), makeServer: (fn) => { handler = fn; return server; },
-    openExternal: async (url) => { h.auth = new URL(url); const state = h.auth.searchParams.get('state'); respond ? respond(h, state) : h.hit(state); },
-    fetch: async (url, options) => {
-      h.calls.push({ url, method: options.method, body: options.body, headers: options.headers });
-      if (url.startsWith('https://oauth2')) { h.tokenBody = options.body; return token?.(options.body) || ok({ access_token: 'secret-access', refresh_token: 'secret-refresh', expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube' }); }
-      const u = new URL(url), what = u.pathname.split('/').pop(), body = options.body && JSON.parse(options.body);
-      if (what === 'channels') return ok({ items: [{ id: channel(), snippet: { title: 'My channel' } }] });
-      if (what === 'search') return search?.() || ok({ items: [{ id: { videoId: A } }] });
-      if (what === 'videos') return ok({ items: u.searchParams.get('id').split(',').map((id) => ({ id, snippet: { title: 'T', channelTitle: 'C' }, contentDetails: { duration: 'PT3M' }, status: { privacyStatus: id === B ? 'private' : 'public', uploadStatus: 'processed' } })) });
-      if (what === 'playlists') { h.creates++; h.created = body; return create?.() || ok({ id: 'PL' + h.creates }); }
-      if (options.method === 'GET') { h.reads++; return read?.(h.reads) || ok({ items: h.stored.map((id) => ({ contentDetails: { videoId: id } })) }); }
-      const id = body.snippet.resourceId.videoId, bad = insert?.((h.inserts += 1), id);
-      if (bad?.after) { h.stored.push(id); throw new Error('lost'); }
-      if (bad) return bad;
-      h.stored.push(id); return ok({ id: 'item' });
-    },
-  }));
-  h.start();
-  h.connect = async () => { await h.service.configure(CONFIG); await h.service.connect(); return h.service; };
-  return h;
-}
-const plan = { name: 'For a friend', privacy: 'unlisted', ids: [A, B, C] };
+import { A, B, C, CONFIG, harness, no, ok, parseConfig, plan } from './youtube-stand-in.js';
 
 test('only a Desktop client file is accepted and its extra fields are dropped', () => {
   assert.throws(() => parseConfig({ web: CONFIG.installed })); assert.throws(() => parseConfig({ installed: { client_id: 'bad', client_secret: 'x' } })); assert.throws(() => parseConfig(null));
@@ -82,7 +48,7 @@ test('a lost reply mid-save resumes after a restart with no repeats and no secon
   const h = harness({ insert: (n) => (n === 2 ? { after: true } : null) }), s = await h.connect();
   await assert.rejects(s.save(plan), /could not be reached/);
   await assert.rejects(s.save({ ...plan, name: 'Other' }), (e) => e.unfinished);
-  h.start(); assert.deepEqual((await h.service.status()).unfinished, { name: plan.name, done: 1, total: 3, uncertain: false });
+  h.start(); assert.deepEqual((await h.service.status()).unfinished, { name: plan.name, done: 1, total: 3, uncertain: false, mark: null, update: false });
   await h.service.resume(); assert.deepEqual(h.stored, plan.ids); assert.equal(h.creates, 1); assert.equal((await h.service.status()).unfinished, null);
 });
 test('SERVICE_UNAVAILABLE is waited out, checking what arrived before sending again', async () => {
@@ -99,12 +65,13 @@ test('a playlist missing during a check is never treated as empty', async () => 
 });
 test('unconfirmed creation blocks a second playlist until it is set aside', async () => {
   const h = harness({ create: () => { throw new Error('network'); } }), s = await h.connect();
-  await assert.rejects(s.save(plan), /did not confirm/); await assert.rejects(s.resume(), /did not confirm/); assert.equal(h.creates, 1); assert.equal((await s.status()).unfinished.uncertain, true);
+  await assert.rejects(s.save(plan), /did not confirm/); await assert.rejects(s.resume(), (e) => e.known === 'uncertain'); await assert.rejects(s.save(plan), /did not confirm/); assert.equal(h.creates, 1); assert.equal((await s.status()).unfinished.uncertain, true);
   await s.abandon(); assert.equal((await s.status()).unfinished, null);
 });
-test('videos that vanished are skipped and counted; a changed playlist is left alone', async () => {
-  const h = harness({ insert: (_n, id) => (id === B ? no(404, 'videoNotFound') : null) }), r = await (await h.connect()).save(plan); assert.deepEqual(h.stored, [A, C]); assert.deepEqual([r.count, r.unavailable], [2, 1]);
-  const x = harness({ insert: (n) => (n === 2 ? { after: true } : null) }), s = await x.connect(); await assert.rejects(s.save(plan)); x.stored.reverse(); await assert.rejects(s.resume(), /was changed/); assert.equal(x.stored.length, 2);
+test('videos that vanished are skipped and listed; an interrupted save goes on in a playlist someone changed', async () => {
+  const h = harness({ insert: (_n, id) => (id === B ? no(404, 'videoNotFound') : null) }), r = await (await h.connect()).save(plan); assert.deepEqual(h.stored, [A, C]); assert.deepEqual([r.count, r.refused], [2, [B]]);
+  const x = harness({ insert: (n) => (n === 2 ? { after: true } : null) }), s = await x.connect(); await assert.rejects(s.save(plan)); x.items.reverse(); x.put('theirownone', 0); await s.resume();
+  assert.deepEqual(x.stored.filter((id) => plan.ids.includes(id)), plan.ids, 'complete, in order, no repeats'); assert.ok(x.stored.includes('theirownone'), 'and what they added is still there');
 });
 test('quota on insert stops at once and keeps progress; bad input never reaches YouTube', async () => {
   const h = harness({ insert: (n) => (n === 2 ? no(403, 'quotaExceeded') : null) }), s = await h.connect(); await assert.rejects(s.save(plan), (e) => e.quota); assert.equal(h.inserts, 2); assert.equal((await s.status()).unfinished.done, 1);
@@ -112,7 +79,7 @@ test('quota on insert stops at once and keeps progress; bad input never reaches 
 });
 test('a first song whose reply was lost is not added twice', async () => {
   const h = harness({ insert: (n) => (n === 1 ? { after: true } : null) }), s = await h.connect(); await assert.rejects(s.save(plan)); assert.deepEqual(h.stored, [A]);
-  const saved = JSON.parse(h.saved); saved.job.check = false; h.saved = JSON.stringify(saved); h.start(); // as if the app was closed before it could note the doubt
+  h.start(); // as if the app was closed right after
   await h.service.resume(); assert.deepEqual(h.stored, plan.ids);
 });
 test('an unfinished save waits while another channel is connected', async () => {
