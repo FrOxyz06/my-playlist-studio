@@ -169,8 +169,22 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     });
     return found ? fs.readFile(target).catch(() => null) : null;
   }
-  async function archivePicture(what) {
-    const response = await polite('https://' + ARCHIVE + '/' + what + '/front-250', { lane: 'covers' });
+  /** The cover of an album, by the id MusicBrainz gives to all its editions together. In the background: songs on screen go first. */
+  async function albumCover(id) {
+    if (!MBID.test(id)) throw new Error('Not an id');
+    const target = file('covers', 'album ' + id, '.jpg');
+    try { return await fs.readFile(target); } catch { /* not cached yet */ }
+    const bytes = await cached('album-cover', id, async () => {
+      const found = await archivePicture('release-group/' + id, '');
+      if (!found) return null;
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, found);
+      return true;
+    });
+    return bytes ? fs.readFile(target).catch(() => null) : null;
+  }
+  async function archivePicture(what, lane = 'covers') {
+    const response = await polite('https://' + ARCHIVE + '/' + what + '/front-250', { lane });
     if (response.status === 404) return null;
     if (!response.ok || !/^image\/(jpeg|png)/.test(response.headers.get('Content-Type') || '')) throw new Error('No image');
     return readBytes(response, 2_000_000);
@@ -180,6 +194,7 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     identify, alsoFiledAs, card, picture,
     /** Which song this is, for a search: what someone typed leaves no trace, so nothing is written down. */
     recognise: (artist, title) => lines.search([artist, plainTitle(title)]),
+    albumCover: begin(albumCover),
     spotifyUri: begin(spotifyUri),
     /** Finds out about a whole list at once, because its covers are then asked for only a few at a time. Asks nothing of Spotify. */
     prepare: begin((songs) => Promise.allSettled(songs.map(async ([artist, title]) => {

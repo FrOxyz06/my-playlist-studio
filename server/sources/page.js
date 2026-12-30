@@ -1,0 +1,139 @@
+import { genreName } from './artists.js';
+import { SIMILAR_ARTISTS } from './discovery.js';
+import { LABS, MBID, MUSICBRAINZ, within } from './net.js';
+import { askWikidata, LIKENESS, LINKS, SPOTIFY_ID } from './wikidata.js';
+
+const PATIENCE = 5000; // milliseconds. What is not here by then is named, and arrives in the background
+const SOON = 5, LATER = 30; // seconds until it makes sense to ask again
+const CLOSE = 12, COMPARED = 49; // artists shown, and artists looked at to find them
+const FAINT = 0.25; // of the closest artist's score. Below this, "like this one" would be a guess
+const TEXT = 450; // letters
+const HIDDEN = new Set(['Compilation', 'Live', 'Remix', 'DJ-mix', 'Interview', 'Audiobook', 'Audio drama', 'Spokenword', 'Demo']);
+const LICENCE = { licence: 'CC BY-SA 4.0', licenceUrl: 'https://creativecommons.org/licenses/by-sa/4.0/' };
+
+/** The beginning of an article, up to the end of a sentence: { text, shortened }, or null. */
+export function shorten(article) {
+  // Sounds and symbols are lost when an article becomes plain text, which leaves holes such as "( ; born 1970)".
+  const whole = String(article || '').replace(/\(\s*[;,]\s*/g, '(').replace(/\s*\(\s*\)/g, '').replace(/ +([,.;)])/g, '$1').trim();
+  if (!whole) return null;
+  const first = whole.split('\n')[0].replace(/\s+/g, ' ').trim();
+  let text = '';
+  for (const { segment } of new Intl.Segmenter('en', { granularity: 'sentence' }).segment(first)) {
+    if (text && (text + segment).trimEnd().length > TEXT) break;
+    text += segment;
+  }
+  text = text.trim();
+  if (text.length > TEXT * 2) text = text.slice(0, TEXT).replace(/\s+\S*$/, '') + ' …';
+  return { text, shortened: text !== whole };
+}
+
+const ADDRESS = {
+  website: (v) => (/^https?:\/\/[^\s"<>]+$/.test(v) ? v : null),
+  youtube: (v) => (/^UC[\w-]{22}$/.test(v) ? 'https://www.youtube.com/channel/' + v : null),
+  instagram: (v) => (/^[\w.]{1,30}$/.test(v) ? `https://www.instagram.com/${v}/` : null),
+  bandcamp: (v) => (/^[a-z0-9-]+$/i.test(v) ? `https://${v}.bandcamp.com/` : null),
+  wikipedia: (v) => 'https://en.wikipedia.org/wiki/' + encodeURIComponent(v.replace(/ /g, '_')).replace(/%2C/g, ',').replace(/%3A/g, ':'),
+};
+const LABEL = { website: 'Official website', spotify: 'Spotify', youtube: 'YouTube', instagram: 'Instagram', bandcamp: 'Bandcamp', wikipedia: 'Wikipedia' };
+
+/** Everything the page of one artist shows. Each part comes from its own service, and the page never waits for all of them. */
+export function createPage({ begin, json, patiently, cached, together }, { whoIs, slowlyWho, factsOf }, { spotifyFace }) {
+  const askLinks = together(async (ids) => {
+    const found = await askWikidata(json, LINKS([...new Set(ids)]));
+    return ids.map((mb) => {
+      const mine = found.filter((r) => r.mb === mb);
+      if (new Set(mine.map((r) => r.item)).size !== 1) return null; // none, or two entries and no way to tell which is right
+      const known = {};
+      for (const { what, value } of mine) known[what] ??= value;
+      return known;
+    });
+  }, { most: 25, wait: 60 });
+  const linksOf = (id) => cached('artist-links', id, () => askLinks(id));
+
+  const askText = together(async (titles) => {
+    const data = await json('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({
+      action: 'query', titles: titles.join('|'), prop: 'extracts|pageprops', ppprop: 'disambiguation', exintro: '1', explaintext: '1', exlimit: '20',
+      format: 'json', formatversion: '2',
+    }));
+    if (!Array.isArray(data?.query?.pages)) throw new Error('No answer from Wikipedia.');
+    const page = (title) => data.query.pages.find((p) => p.title === title && !p.pageprops);
+    return titles.map((title) => page(title)?.extract || null);
+  }, { most: 20, wait: 60 });
+  async function about(id) {
+    const title = (await linksOf(id))?.wikipedia;
+    const found = title && shorten(await cached('wikipedia', title, () => askText(title)));
+    return found ? { text: found.text, page: ADDRESS.wikipedia(title), source: 'Wikipedia', shortened: found.shortened, ...LICENCE } : null;
+  }
+
+  /** Albums, oldest first. EPs only for an artist without one. */
+  const albumsOf = (id) => cached('artist-records', id, async () => {
+    const question = { artist: id, type: 'album|ep', 'release-group-status': 'website-default', limit: '100', fmt: 'json' }, all = [];
+    for (let offset = 0, count = 1; offset < count && offset < 300; offset += 100) {
+      const found = await patiently(MUSICBRAINZ + 'release-group?' + new URLSearchParams({ ...question, offset: String(offset) }));
+      if (!Array.isArray(found?.['release-groups'])) throw new Error('No answer from MusicBrainz.');
+      all.push(...found['release-groups']);
+      count = found['release-group-count'] || 0;
+    }
+    const own = all.filter((g) => MBID.test(g.id) && typeof g.title === 'string' && !(g['secondary-types'] || []).some((kind) => HIDDEN.has(kind)));
+    const of = (kind) => own.filter((g) => g['primary-type'] === kind);
+    const date = (g) => g['first-release-date'] || '9999';
+    return (of('Album').length ? of('Album') : of('EP')).sort((a, b) => date(a).localeCompare(date(b)))
+      .map((g) => ({ id: g.id, title: g.title, year: Number(date(g).slice(0, 4)) % 9999 || null, kind: g['primary-type'] }));
+  });
+  async function albums(id) {
+    const found = await albumsOf(id);
+    return found.length ? found.map((a) => (
+      { ...a, image: '/api/album-cover?id=' + a.id, page: 'https://musicbrainz.org/release-group/' + a.id })) : null;
+  }
+
+  /**
+   * Artists like this one. ListenBrainz knows who is played together, but the most popular ones are played with everybody, and it lists
+   * the members of a band beside the band. So only those who share a genre count, a rare genre more than a common one, and no member of a
+   * band that is on the list.
+   */
+  const similarTo = (id) => cached('artists-like', id, async () => {
+    const question = new URLSearchParams({ artist_mbids: id, algorithm: SIMILAR_ARTISTS });
+    const near = ((await json(LABS + 'similar-artists/json?' + question)) || [])
+      .filter((a) => MBID.test(a.artist_mbid || '') && a.artist_mbid !== id && typeof a.name === 'string').slice(0, COMPARED);
+    if (!near.length) return [];
+    const found = await askWikidata(json, LIKENESS([id, ...near.map((a) => a.artist_mbid)]));
+    const all = (mb, what) => new Set(found.filter((r) => r.mb === mb && r.what === what).map((r) => (what === 'genre' ? genreName(r.value) : r.value)));
+    const me = all(id, 'genre'), listed = new Set([id, ...near.map((a) => a.artist_mbid)]), common = new Map();
+    const people = near.map((a) => ({ id: a.artist_mbid, name: a.name, score: Number(a.score) || 0, genres: all(a.artist_mbid, 'genre') }));
+    for (const { genres } of people) for (const genre of genres) common.set(genre, (common.get(genre) || 0) + 1);
+    const size = (genres) => [...genres].reduce((sum, genre) => sum + Math.log((people.length + 2) / ((common.get(genre) || 0) + 1)) ** 2, 0);
+    const closeness = ({ genres, score }) => (
+      Math.sqrt(score) * size([...genres].filter((genre) => me.has(genre))) / Math.sqrt(size(genres) * size(me) || 1));
+    const close = people.filter((a) => ![...all(a.id, 'band')].some((band) => listed.has(band)))
+      .map((a) => ({ id: a.id, name: a.name, close: closeness(a) })).sort((a, b) => b.close - a.close);
+    return close.filter((a) => a.close > 0 && a.close >= FAINT * close[0].close).slice(0, CLOSE).map(({ id: mb, name }) => ({ id: mb, name }));
+  });
+  const similar = async (id) => { const found = await similarTo(id); return found.length ? found : null; };
+
+  async function links(id, name) {
+    const known = await linksOf(id);
+    if (!known) return null;
+    const names = [name, ...((await factsOf(id))?.names || [])], face = SPOTIFY_ID.test(known.spotify || '') && await spotifyFace([known.spotify], names);
+    const url = (kind) => (kind === 'spotify' ? face?.page : known[kind] && ADDRESS[kind](known[kind]));
+    const list = Object.keys(LABEL).filter(url).map((kind) => ({ kind, label: LABEL[kind], url: url(kind) }));
+    return list.length ? list : null;
+  }
+
+  const LATE = {};
+  /** `titles` are songs that tell who is meant, or `id` says so. Null when nobody can tell. */
+  async function artistPage(name, { titles = [], id = null, patience = PATIENCE }) {
+    const until = Date.now() + patience, soon = (task) => within(Math.max(0, until - Date.now()), task.catch((error) => ({ error })), LATE);
+    const missing = (answer) => answer === LATE || !!answer?.error;
+    const wait = (answer) => (answer === LATE ? SOON : Math.max(SOON, Math.ceil(answer.error.wait || LATER)));
+    const parts = { about, albums, similar, links }, page = { id, name, about: null, albums: null, similar: null, links: null, pending: [], again: null };
+    const who = id || await soon((async () => (await whoIs(name, titles)) || slowlyWho(name, titles[0]))());
+    if (!who) return null;
+    if (missing(who)) return { ...page, pending: Object.keys(parts), again: wait(who) };
+    page.id = who;
+    const answers = await Promise.all(Object.values(parts).map((part) => soon(part(who, name))));
+    for (const [i, part] of Object.keys(parts).entries()) if (missing(answers[i])) page.pending.push(part); else page[part] = answers[i];
+    if (page.pending.length) page.again = Math.min(...answers.filter(missing).map(wait));
+    return page;
+  }
+  return { artistPage: begin(artistPage) };
+}

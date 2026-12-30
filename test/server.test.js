@@ -12,7 +12,8 @@ let cleared = 0, stopped = 0, dir, server, callbacks = [], upstream;
 const HOST = '127.0.0.1:8791', ORIGIN = 'http://' + HOST, KEY = 'a'.repeat(32);
 before(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-server-'));
-  const sources = { similar: async () => ({ reached: true, lists: [] }), genres: async (artists) => artists.map(() => ({ genres: ['jazz'] })), spotifyUri: async () => null, clearCache: async () => { cleared++; }, prepare: async (songs) => { prepared.push(...songs); }, artistPhoto: async (artist) => (artist === 'Known' ? { image: '/api/artist-image?x', source: 'commons' } : null), artistImage: async () => Buffer.from([0x89, 1]), stop: () => { stopped++; }, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
+  const artistPage = async (name, { titles, id }) => (name === 'Known' ? { name, titles, id } : null), albumCover = async () => Buffer.from('jpeg');
+  const sources = { artistPage, albumCover, similar: async () => ({ reached: true, lists: [] }), genres: async (artists) => artists.map(() => ({ genres: ['jazz'] })), spotifyUri: async () => null, clearCache: async () => { cleared++; }, prepare: async (songs) => { prepared.push(...songs); }, artistPhoto: async (artist) => (artist === 'Known' ? { image: '/api/artist-image?x', source: 'commons' } : null), artistImage: async () => Buffer.from([0x89, 1]), stop: () => { stopped++; }, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
   server = createServer({ dataDir: dir, sources, onCallback: (q) => (/state=mine/.test(q) ? callbacks.push(q) : false), fetch: (...a) => upstream(...a) });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
 });
@@ -71,6 +72,20 @@ test('pictures: none is an empty answer, not an error, and only the two known so
   assert.deepEqual(JSON.parse((await call('/api/artist-photo?artist=Known&title=B')).text), { image: '/api/artist-image?x', source: 'commons' });
   const image = await call('/api/artist-image?artist=Known&title=B&from=commons'); assert.equal(image.status, 200); assert.equal(image.headers['content-type'], 'image/png');
   assert.equal((await call('/api/artist-image?artist=Known&title=B&from=elsewhere')).status, 400);
+});
+test('artist page: asked by songs or by an id, only after a yes, and nothing when nobody can tell who is meant', async () => {
+  const id = '070d193a-845c-479f-980e-bef15710653e';
+  await lookups(false);
+  assert.equal((await call('/api/artist?artist=A&title=B')).status, 403); assert.equal((await call('/api/album-cover?id=' + id)).status, 403);
+  await lookups(true);
+  assert.deepEqual(JSON.parse((await call('/api/artist?artist=Known&title=B&title=C')).text), { name: 'Known', titles: ['B', 'C'], id: null });
+  assert.deepEqual(JSON.parse((await call('/api/artist?artist=Known&id=' + id)).text), { name: 'Known', titles: [], id });
+  assert.equal((await call('/api/artist?artist=A&title=B')).status, 204);
+  const bad = ['artist=A', 'title=B', 'artist=A&id=x', 'artist=A' + '&title=B'.repeat(4), 'artist=A&title=' + 'x'.repeat(301)];
+  for (const question of bad) assert.equal((await call('/api/artist?' + question)).status, 400, question);
+  assert.equal((await call('/api/album-cover?id=' + id)).headers['content-type'], 'image/jpeg');
+  assert.equal((await call('/api/album-cover?id=../x')).status, 400);
+  assert.equal((await call('/api/artist-photo?artist=Known&id=' + id)).status, 200);
 });
 test('the sign-in return is passed on once and shows nothing sensitive', async () => { const r = await call('/callback?code=abc&state=mine', { headers: { 'Sec-Fetch-Site': 'cross-site' } }); assert.equal(r.status, 200); assert.ok(!/abc/.test(r.text)); assert.deepEqual(callbacks, ['?code=abc&state=mine']); });
 test('a Last.fm key is checked, stored, never returned, and only accepted from this app', async () => {

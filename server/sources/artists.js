@@ -6,7 +6,7 @@ import { askWikidata, FACTS, PERFORMERS, SPOTIFY_ID } from './wikidata.js';
 const TOP = 4; // genres kept per artist
 /** Wikidata's names for genres, written the way MusicBrainz and listeners write them. */
 const SPELLED = { 'hip-hop': 'hip hop', 'rhythm and blues': 'r&b', 'popular music': 'pop', 'electronic dance music': 'edm' };
-function genreName(name) {
+export function genreName(name) {
   const whole = name.toLowerCase(), plain = whole.replace(/ music$/, '');
   return SPELLED[plain] || SPELLED[whole] || plain;
 }

@@ -22,6 +22,11 @@ globalThis.fetch = async (url, options) => {
   if (options?.method === 'POST' && u.pathname.includes('spotify-id-from-metadata')) return Response.json(JSON.parse(options.body).map((t) => ({ ...t, spotify_track_ids: t.track_name === coverless ? [] : [id(t.track_name).replaceAll('-', '').slice(0, 22)] })));
   if (u.pathname === '/oembed') return Response.json({ thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' });
   if (u.pathname.includes('recording-search')) return Response.json([{ recording_name: 'Outside (Someone cover)', artist_credit_name: 'Someone' }, { recording_name: 'Outside', artist_credit_name: 'Elsewhere' }]);
+  if (u.pathname.includes('similar-artists')) return Response.json([['Artist 1', 'k1', 9], ['Newcomer 0', 'k2', 8]].map(([name, key, score]) => ({ name, score, artist_mbid: id(key) })));
+  if (u.pathname === '/sparql' && u.searchParams.get('query').includes('P463')) {
+    const genre = (key) => ({ mb: { value: id(key) }, what: { value: 'genre' }, value: { value: 'soul' } });
+    return Response.json({ results: { bindings: ['a', 'k1', 'k2'].map(genre) } });
+  }
   if (u.pathname.includes('similar-recordings')) return Response.json(Array.from({ length: 30 }, (_, i) => ({ recording_name: 'Fresh ' + i, artist_credit_name: 'Newcomer ' + i, score: 100 - i, recording_mbid: id('r' + i) })));
   return Response.json([]);
 };
@@ -307,6 +312,16 @@ app.whenReady().then(async () => {
     await within(200, () => document.querySelectorAll('.track-new').length > 3 && !document.querySelector('.loading'), 'new music'); // the app asks each free service about once a second
     assert.ok(!(await titles()).includes(first), 'the removed song stays removed');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await sleep(300); const count = lookups.length; await sleep(1500); assert.equal(lookups.length, count, 'nothing is looked up after turning it off');
+  });
+  await check('the data for an artist page marks who is new to the listener, and stays off when lookups are off', async () => {
+    const page = () => run(async () => (await import('/src/ui/state.js')).ask('artist', { name: 'Artist 3' }).catch((e) => e.message));
+    assert.equal(await page(), 'Lookups are off.');
+    await run(async () => (await import('/src/ui/state.js')).online.set(true)); await sleep(100);
+    const { name, similar, pending } = await page();
+    assert.equal(name, 'Artist 3');
+    assert.deepEqual(similar.map((a) => [a.name, a.new]), [['Artist 1', false], ['Newcomer 0', true]]);
+    assert.ok(pending.includes('albums'), 'a service that gave no proper answer is named, not taken for "nothing"');
+    await run(async () => (await import('/src/ui/state.js')).online.set(false));
   });
   await check('a new version found at startup is shown in the title bar', async () => {
     require('electron-updater').autoUpdater.emit('update-available', { version: '9.9.9' }); await sleep(100); assert.ok(!(await run(() => document.querySelector('dialog.sheet'))), 'without interrupting');
