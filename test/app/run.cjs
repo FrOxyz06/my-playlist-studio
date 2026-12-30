@@ -41,7 +41,8 @@ globalThis.fetch = async (url, options) => {
   const u = new URL(url);
   if (u.hostname.endsWith('googleapis.com')) return google(u, options);
   lookups.push(u.href); await sleep(120);
-  if (u.pathname.includes('acr-lookup')) return Response.json([{ recording_mbid: id(u.search), artist_mbids: [id('a')], release_mbid: u.searchParams.get('recording_name') === coverless ? null : id('cover') }]);
+  if (u.pathname.includes('acr-lookup')) return Response.json(JSON.parse(options.body).map((q, index) => ({ index, recording_mbid: id(q.artist_credit_name + q.recording_name), artist_mbids: [id('a')],
+    artist_credit_name: q.artist_credit_name, release_name: 'Record', release_mbid: q.recording_name === coverless ? null : id('cover') })));
   if (u.hostname === 'coverartarchive.org' || u.hostname === 'image-cdn-ak.spotifycdn.com') return picture();
   if (options?.method === 'POST' && u.pathname.includes('spotify-id-from-metadata')) return Response.json(JSON.parse(options.body).map((t) => ({ ...t, spotify_track_ids: t.track_name === coverless ? [] : [id(t.track_name).replaceAll('-', '').slice(0, 22)] })));
   if (u.pathname === '/oembed') return Response.json({ thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' });

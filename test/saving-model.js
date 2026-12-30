@@ -93,9 +93,10 @@ function spotify(d) {
     l.list = [...(method === 'PUT' ? [] : l.list), ...body.uris.map(w.item)]; return {};
   };
   const fetch = async (url, { method = 'GET', body } = {}) => {
-    const u = new URL(url);
+    // The one gap that is left: Spotify cannot tie a replacement to the state that was just looked at.
+    const u = new URL(url), checked = w.checked; w.checked = u.searchParams.get('fields') === 'snapshot_id';
     try { return reply(w.request(method !== 'GET', () => answer(u.pathname.slice(3), u.searchParams, method, body && JSON.parse(body)),
-      method === 'PUT') ?? {}); }
+      method === 'PUT' && checked) ?? {}); }
     catch (error) { if (error.kind === 'refused') return reply({}, 400); throw error; }
   };
   const session = async (me) => {
