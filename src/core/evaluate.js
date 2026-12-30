@@ -28,18 +28,21 @@ export function future(library, signals, from, horizon = 28) {
  * The in-app honesty check. For each past month: build a playlist from only what was known then, and count
  * how many of its songs the listener went on to play. `chance` is the same count for a random familiar song.
  */
-export function backtest(library, { flavor = 'favorites', length = 25, max = 6, genres } = {}) {
-  const signals = engagement(library);
-  return cutoffs(library, { max }).map((asOf) => {
-    const engine = createEngine(library, { asOf, genres }), { played } = future(library, signals, asOf), { profile } = engine;
-    const tracks = compose({ ...engine, clock: asOf }, { flavor, length, order: 'ranked' }).tracks;
-    const hits = tracks.filter((t) => played.has(engine.index.get(t.key))).length;
-    let pool = 0, returned = 0;
-    for (let s = 0; s < profile.count; s++) {
-      if (!profile.loved[s] || (flavor === 'forgotten' && profile.now - profile.last[s] <= DORMANT_DAYS * DAY)) continue;
-      pool++;
-      if (played.has(s)) returned++;
+export function backtests(library, flavors, { length = 25, max = 6 } = {}) {
+  const signals = engagement(library), out = Object.fromEntries(flavors.map((flavor) => [flavor, []]));
+  for (const asOf of cutoffs(library, { max })) {
+    const engine = { ...createEngine(library, { asOf }), clock: asOf }, { played } = future(library, signals, asOf), { profile } = engine;
+    for (const flavor of flavors) {
+      const { tracks } = compose(engine, { flavor, length, order: 'ranked' }), hits = tracks.filter((t) => played.has(engine.index.get(t.key))).length;
+      let pool = 0, returned = 0;
+      for (let s = 0; s < profile.count; s++) {
+        if (!profile.loved[s] || (flavor === 'forgotten' && profile.now - profile.last[s] <= DORMANT_DAYS * DAY)) continue;
+        pool++;
+        if (played.has(s)) returned++;
+      }
+      out[flavor].push({ asOf, hits, length: tracks.length, chance: pool ? returned / pool : 0 });
     }
-    return { asOf, hits, length: tracks.length, chance: pool ? returned / pool : 0 };
-  });
+  }
+  return out;
 }
+export const backtest = (library, { flavor = 'favorites', ...options } = {}) => backtests(library, [flavor], options)[flavor];

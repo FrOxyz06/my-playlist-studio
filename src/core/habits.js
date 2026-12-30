@@ -77,9 +77,16 @@ function best(score, allowed, artistOf, amount) {
 }
 
 /**
- * Scores for every song, one list per kind of playlist, around 1 for a song that belongs in it. Uses nothing after `profile.now`.
+ * Scores for every song, one list per kind of playlist, around 1 for a song that belongs in it. Uses nothing after `profile.now`,
+ * and is worked out when the first playlist asks, so opening the app does not wait for it.
  */
-export function learnHabits(library, signals, profile) {
+export function habitsOf(library, signals, profile) {
+  let made = null;
+  const get = (kind) => (made ??= learnHabits(library, signals, profile))[kind];
+  return { get favorites() { return get('favorites'); }, get lately() { return get('lately'); }, get forgotten() { return get('forgotten'); } };
+}
+
+function learnHabits(library, signals, profile) {
   const { now, end, count, artistOf } = profile, { song, date } = library, counts = counter(count), { ways, last } = counts;
   const allowedAt = (kind, at) => (s) => last[s] > 0 && KINDS[kind].allowed((at - last[s]) / DAY);
   const months = [];

@@ -342,11 +342,11 @@ export function sequence(engine, slots, tracks, order, random = Math.random, ope
     }
     return d;
   };
-  const flow = order === 'flow' ? 1 : 0, movable = list.flatMap((t, i) => (t.locked || t.isSeed ? [] : [i]));
+  const flow = order === 'flow', movable = list.flatMap((t, i) => (t.locked || t.isSeed ? [] : [i]));
   const place = list.map((_, i) => i);
   const cost = (i) => {
     let sum = 0;
-    if (i > 0) sum += flow * distance(place[i - 1], place[i]);
+    if (flow && i > 0) sum += distance(place[i - 1], place[i]);
     for (let gap = 1; gap <= 3 && i - gap >= 0; gap++) if (artists[place[i]] === artists[place[i - gap]]) sum += 4 / gap;
     if (i > 0 && list[place[i]].isNew && list[place[i - 1]].isNew) sum += 0.6;
     if (i === 0 && list[place[0]].isNew) sum += 2;
