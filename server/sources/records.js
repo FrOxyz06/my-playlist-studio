@@ -1,7 +1,7 @@
 import { squash } from '../../src/core/text.js';
 import { plainTitle } from './names.js';
 import { MBID } from './net.js';
-import { askWikidata, kindOf, RECORDS, SPOTIFY_ID } from './wikidata.js';
+import { askWikidata, kindOf, RECORDS, SPOTIFY_ID, STUDIO } from './wikidata.js';
 
 /* The record a song first came out on, as Wikidata knows it. It answers for a whole page at once, and does not need ListenBrainz. */
 
@@ -9,7 +9,7 @@ export const COLLECTION = new RegExp('\\b(hits|best of|greatest|essentials?|ulti
   + 'soundtrack|now that|vol)\\b', 'i');
 const SOON = 2; // years after the song in which its album may come out. A later record is a collection, whatever it is called
 
-/** One entry for each record among the rows: { mb, name, year, kind, ids, groups }. */
+/** One entry for each record among the rows: { mb, name, year, kind, studio, ids, groups }. */
 export function recordsIn(rows) {
   const all = new Map();
   for (const r of rows) {
@@ -20,13 +20,15 @@ export function recordsIn(rows) {
     if (SPOTIFY_ID.test(r.id || '') && !record.ids.includes(r.id)) record.ids.push(r.id);
     if (MBID.test(r.group || '') && !record.groups.includes(r.group)) record.groups.push(r.group);
   }
-  return [...all.values()].map(({ kinds, ...record }) => ({ ...record, kind: kindOf(kinds) }));
+  return [...all.values()].map(({ kinds, ...record }) => ({ ...record, kind: kindOf(kinds), studio: kinds.includes(STUDIO) }));
 }
 const yearOf = (date) => Number(/^\d{4}/.exec(date || '')?.[0]) || Infinity;
 /** The first record of the one song these rows are about: { name, albums: Spotify's ids, groups: MusicBrainz' ids }, or null when unsure. */
 export function firstRecord(rows) {
   const born = Math.min(...rows.map((r) => yearOf(r.born)));
-  const fit = recordsIn(rows).filter((r) => r.name && r.year < Infinity && r.year <= born + SOON && r.kind !== 'other' && !COLLECTION.test(r.name)
+  // Collections are often filed as plain albums, and only the date of the song tells. Without one, only a studio album is certain.
+  const inTime = (r) => (born < Infinity ? r.year <= born + SOON : r.studio);
+  const fit = recordsIn(rows).filter((r) => r.name && r.year < Infinity && inTime(r) && r.kind !== 'other' && !COLLECTION.test(r.name)
     && r.ids.length + r.groups.length);
   const firsts = [...new Set(rows.map((r) => r.mb))].map((mb) => {
     const own = fit.filter((r) => r.mb === mb), albums = own.filter((r) => r.kind !== 'single');

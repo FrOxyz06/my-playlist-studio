@@ -107,12 +107,14 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     if (albums === late) throw late;
     return onSpotify(name, (albums || []).filter((a) => squash(a.name) === name).map((a) => a.id));
   }
-  /** The first of these records whose card bears the name. */
+  /** The first of these records whose card bears the name. A card that could not be read is an error, unless another one fits. */
   async function onSpotify(name, ids) {
+    let failure = null;
     for (const id of ids.slice(0, 3)) {
-      const found = await card('album:' + id).catch(() => null);
+      const found = await card('album:' + id).catch((error) => { failure = error; return null; });
       if (found && squash(found.title).startsWith(name)) { picture('album:' + id, found.image).catch(() => {}); return 'album:' + id; }
     }
+    if (failure) throw failure;
     return null;
   }
   /**
@@ -140,7 +142,7 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
       if (song?.album && song.release) {
         // The same songs with and without the record's name: Spotify's list does not know the record, and its first song may be on
         // any collection.
-        const [on, any] = await Promise.all([song.album, ''].map((album) => spotifyIds([artist, plainTitle(title), album]))).catch(() => []);
+        const [on, any] = await Promise.all([song.album, ''].map((album) => spotifyIds([artist, plainTitle(title), album]))).catch(() => { sure = false; return []; });
         if (any?.length > 1 && on?.join() === any.join()) {
           // The original is known and only its picture is late. Better none now than a collection's: the page asks again. But when the
           // archive will not give it for a long time, Spotify's card stands in, and the archive is asked again another day.
@@ -158,9 +160,11 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
   async function byRecord(artist, title) {
     const record = await firstRecordOf(artist, title);
     if (!record) return null;
-    const found = await onSpotify(squash(record.name), record.albums);
+    let failure = null;
+    const found = await onSpotify(squash(record.name), record.albums).catch((error) => { failure = error; return null; });
     if (found) return found;
     for (const id of record.groups.slice(0, 2)) if (await albumCover(id, 'covers')) return 'group:' + id;
+    if (failure) throw failure;
     return null;
   }
   /**
@@ -168,21 +172,25 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
    * what it does not know, or when it is late. The first to name a record is enough.
    */
   function coverOf(artist, title) {
-    let done = false, keep = true;
+    let done = false, keep = false; // only an answer that no failure had a part in is remembered
     return cached('cover-of', artist + '\n' + title, async () => {
-      const record = byRecord(artist, title), quick = record.catch(() => null);
-      const listens = within(HEAD_START, quick).then((known) => (known || done ? { what: null } : byListens(artist, title, () => !done)));
+      let complete = false; // whether Wikidata's side came to an end without an error
+      const record = byRecord(artist, title), quick = record.then((what) => { complete = true; return what; }, () => null);
+      const listens = within(HEAD_START, quick).then((known) => (known || done ? { what: null, sure: true } : byListens(artist, title, () => !done)));
       const nothing = () => Promise.reject(new Error('nothing'));
-      const one = quick.then((what) => what || nothing()), other = listens.then(async ({ what, sure }) => {
+      const one = quick.then((what) => (what ? { what, sure: true } : nothing())), other = listens.then(async ({ what, sure }) => {
         // Spotify's card of a song may belong to any collection, so it waits a moment for a real record.
-        const real = what?.startsWith('track:') && await within(RECORD_PATIENCE, quick);
-        if (real || !what) return real || nothing();
+        const card = what?.startsWith('track:'), real = card && await within(RECORD_PATIENCE, quick);
+        if (real) return { what: real, sure: true };
+        return what ? { what, sure: sure && (!card || complete) } : nothing();
+      });
+      try {
+        const { what, sure } = await Promise.any([one, other]);
         keep = sure;
         return what;
-      });
-      try { return await Promise.any([one, other]); } catch {
-        await listens; // nobody could tell: then this throws, and the page asks again
-        await record.catch(() => { keep = false; });
+      } catch {
+        const { sure } = await listens; // nobody could tell: then this throws, and the page asks again
+        keep = sure && complete;
         return null;
       } finally { done = true; }
     }, () => keep);

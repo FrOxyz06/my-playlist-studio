@@ -1,3 +1,4 @@
+import { website } from '../../src/core/links.js';
 import { artistKey, songKey } from '../../src/core/text.js';
 import { LISTENS, MBID, MUSICBRAINZ, within } from './net.js';
 import { leads, plainTitle } from './names.js';
@@ -114,7 +115,9 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
       facts.genres = byVotes(all('genre').filter((tag) => common.has(tag)).map((tag) => ({ tag, count: common.get(tag) }))).map((g) => g.tag);
       // Two entries for one artist, and no way to tell which is right: then neither its article nor its addresses are used.
       const links = {}, sure = new Set(rows.filter((r) => r.mb === mb && r.item).map((r) => r.item)).size === 1;
-      if (sure) for (const what of ['wikipedia', 'website', 'youtube', 'instagram', 'bandcamp']) links[what] = all(what)[0] || null;
+      if (sure) for (const what of ['wikipedia', 'website', 'youtube', 'instagram', 'bandcamp']) {
+        links[what] = all(what).find((value) => what !== 'website' || website(value)) || null;
+      }
       facts.links = sure ? links : null;
       return facts.names.length ? facts : null;
     });

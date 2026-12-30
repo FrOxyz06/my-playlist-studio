@@ -16,7 +16,7 @@ const by = (n, name, date, type, more = {}) => ({ mb: PRINCE, r: 'Q' + name, nam
 const SOON = [by(33, 'Purple Rain', '1984-06-25T00:00:00Z', 'Q208569'), by(41, 'Only There', '1979-01-01T00:00:00Z', 'Q482994'), by(42, 'The Hits', '1993-01-01T00:00:00Z', 'Q482994'),
   by(43, 'On Stage', '1985-01-01T00:00:00Z', 'Q482994'), by(43, 'On Stage', '1985-01-01T00:00:00Z', 'Q209939'), by(44, 'Kiss', '1986-01-01T00:00:00Z', 'Q134556'),
   by(45, 'Purple Rain', '1984-07-01T00:00:00Z', 'Q482994', { r: 'Q2' })];
-const LINKS = [['name', 'Prince'], ['website', 'https://www.prince.com/'], ['youtube', 'UC' + 'a'.repeat(22)], ['instagram', 'prince'], ['spotify', spotifyId('prince')],
+const LINKS = [['name', 'Prince'], ['website', 'http://old.prince.com/'], ['website', 'https://www.prince.com/'], ['youtube', 'UC' + 'a'.repeat(22)], ['instagram', 'prince'], ['spotify', spotifyId('prince')],
   ['bandcamp', 'bad name"><'], ['wikipedia', 'Prince (musician)']];
 /** `over` replaces the answer of one service: a function per kind of question. */
 const world = (over = {}, options) => sources((call) => {

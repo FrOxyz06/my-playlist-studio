@@ -151,6 +151,7 @@ test('covers come from Spotify in one request for the whole list, and from the f
     if (url.includes('spotify-id-from-metadata')) return reply(JSON.parse(options.body).map((t) => ({ ...t, spotify_track_ids: t.track_name === 'Rare' ? [] : [ID(t.track_name)] })).reverse());
     if (url.includes('/oembed')) return reply({ thumbnail_url: host + new URL(url).searchParams.get('url').slice(-22) });
     if (url.includes('recording-search')) return reply([]);
+    if (url.includes('/sparql')) return reply({ results: { bindings: [] } });
     if (url.includes('acr-lookup')) return reply(JSON.parse(options.body).map((_, index) => ({ index, recording_mbid: MBID, artist_mbids: [MBID], release_mbid: MBID })));
     return picture(url.includes('coverartarchive') ? 'archive' : url.slice(-22));
   } });

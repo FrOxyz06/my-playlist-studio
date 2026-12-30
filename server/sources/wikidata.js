@@ -67,7 +67,8 @@ export const RECORDS = (songs) => `SELECT DISTINCT ?n ?mb ?r ?name ?date ?born ?
   OPTIONAL { ?r wdt:P2205 ?id } OPTIONAL { ?r wdt:P436 ?group } OPTIONAL { ?r wdt:P31 ?type } OPTIONAL { ?r wdt:P7937 ?form } }`;
 /** Compilation, compilation EP, live, remix and video album. A record of these kinds is "other", whatever else it is. */
 const OTHER = ['Q222910', 'Q125807882', 'Q209939', 'Q963099', 'Q10590726'];
-const ALBUM = ['Q482994', 'Q208569']; // album, studio album
+export const STUDIO = 'Q208569';
+const ALBUM = ['Q482994', STUDIO];
 /** What a record is, by the kinds Wikidata gives it. One without a known kind is "record". */
 export const kindOf = (kinds) => {
   const is = (list) => kinds.some((k) => list.includes(k));
