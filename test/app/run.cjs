@@ -184,6 +184,21 @@ app.whenReady().then(async () => {
     await run((text) => { document.querySelector('.length input:not(:checked)').click(); const data = new DataTransfer(); data.items.add(new File([text], 'two.playlist.json', { type: 'application/json' })); dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); }, JSON.stringify({ format: 'playlist-studio', version: 1, name: 'From Kim', tracks: [{ title: 'Y', artist: 'Q' }, { title: 'B', artist: 'R' }] }));
     await until(() => document.querySelector('.name')?.value === 'From Kim', 'second shared'); await sleep(500); assert.deepEqual(await titles(), ['Y', 'B'], 'a shared playlist is never filled up');
   });
+  await check('a menu acts on its own song, even when the list or the page changes under it', async () => {
+    const share = (name) => JSON.stringify({ format: 'playlist-studio', version: 1, name, tracks: [1, 2, 3, 4].map((n) => ({ title: name + ' ' + n, artist: 'Singer ' + n })) });
+    const open = async (name) => { await drop(name + '.playlist.json', share(name)); await until((n) => document.querySelector('.name')?.value === n, 'shared', name); };
+    const menuOf = (i) => run((n) => document.querySelectorAll('.track')[n].querySelector('.track-actions > :last-child').click(), i);
+    await open('Second'); await open('First'); await menuOf(1);
+    await run(() => { [...document.querySelectorAll('.menu button')].find((b) => /^Never suggest this song/.test(b.textContent)).click(); [...document.querySelectorAll('.shelf-item')].find((b) => /Second/.test(b.textContent)).click(); });
+    await until(() => /will not be suggested again/.test(document.getElementById('toasts').innerText), 'answer after the page changed');
+    assert.deepEqual(await titles(), ['Second 1', 'Second 2', 'Second 3', 'Second 4'], 'another playlist loses nothing');
+    // The list moves while the menu is open: the menu still means the song it was opened on.
+    await menuOf(1); await run(async () => { const { state } = await import('/src/ui/state.js'), p = state.playlists.find((x) => x.name === 'Second'); p.tracks.unshift(p.tracks.pop()); });
+    await click('RemoveDel'); assert.deepEqual(await titles(), ['Second 4', 'Second 1', 'Second 3']);
+    await click('Undo'); assert.equal((await titles()).length, 4);
+    await run(async () => { const { state, ask, setSummary } = await import('/src/ui/state.js'); for (const s of state.summary.never.songs) setSummary(await ask('taste', { group: 'never', type: 'songs', key: s.key, on: false })); });
+    for (const name of ['First', 'Second']) { await run((n) => [...document.querySelectorAll('.shelf-item')].find((b) => b.textContent.includes(n)).click(), name); await sleep(100); await click('More'); await sleep(100); await click('Delete playlist'); await sleep(200); }
+  });
   await check('the listening page, its time menu, chart and self test work', async () => {
     await click('Your listening'); await until(() => /You listened/.test(document.querySelector('.sentence')?.innerText || ''), 'overview');
     await run(() => document.querySelector('.strata-handle').focus()); for (let i = 0; i < 4; i++) await key('Right'); await until(() => document.querySelector('.when select').value !== '', 'period'); await key('Escape'); await until(() => document.querySelector('.when select').value === '', 'everything');
