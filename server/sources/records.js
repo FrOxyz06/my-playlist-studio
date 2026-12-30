@@ -10,7 +10,7 @@ export const COLLECTION = new RegExp('\\b(hits|best of|greatest|essentials?|ulti
 const SOON = 2; // years after the song in which its album may come out. A later record is a collection, whatever it is called
 
 /** One entry for each record among the rows: { mb, name, year, kind, ids, groups }. */
-function recordsIn(rows) {
+export function recordsIn(rows) {
   const all = new Map();
   for (const r of rows) {
     const key = r.mb + r.r, record = all.get(key) || { mb: r.mb, name: r.name, year: Infinity, kinds: [], ids: [], groups: [] };
@@ -29,12 +29,12 @@ export function firstRecord(rows) {
   const fit = recordsIn(rows).filter((r) => r.name && r.year < Infinity && r.year <= born + SOON && r.kind !== 'other' && !COLLECTION.test(r.name)
     && r.ids.length + r.groups.length);
   const firsts = [...new Set(rows.map((r) => r.mb))].map((mb) => {
-    const own = fit.filter((r) => r.mb === mb), albums = own.filter((r) => r.kind === 'album');
+    const own = fit.filter((r) => r.mb === mb), albums = own.filter((r) => r.kind !== 'single');
     return (albums.length ? albums : own).sort((a, b) => a.year - b.year)[0];
   });
   // When two artists of one name each have a song of this name, nobody can tell which is meant.
   if (!firsts[0] || firsts.some((r) => !r || squash(r.name) !== squash(firsts[0].name))) return null;
-  const { name, kind } = firsts[0], same = fit.filter((r) => r.kind === kind && squash(r.name) === squash(name));
+  const { name, kind } = firsts[0], same = fit.filter((r) => (r.kind === 'single') === (kind === 'single') && squash(r.name) === squash(name));
   return { name, albums: [...new Set(same.flatMap((r) => r.ids))], groups: [...new Set(same.flatMap((r) => r.groups))] };
 }
 

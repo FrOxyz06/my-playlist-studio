@@ -127,7 +127,7 @@ test('artist pictures: Spotify first, only under the right name, in memory only,
   assert.equal(photo.page, 'https://open.spotify.com/artist/' + good);
   assert.match(photo.image, /^\/api\/artist-image\?/);
   assert.equal((await image(s, photo)).toString(), 'whole');
-  assert.equal(count('/sparql'), 1);
+  assert.deepEqual([count('P175'), count('P1902'), count('/sparql')], [1, 1, 2], 'who they are, and what is known about them');
   assert.ok(!(await fs.readdir(cacheDir)).includes('photos'));
 });
 test('artist pictures: a free photo with its credit while MusicBrainz is slow, and Spotify the next time', async () => {

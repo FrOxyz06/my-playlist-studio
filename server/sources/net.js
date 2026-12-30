@@ -20,8 +20,8 @@ const ONCE = 60; // seconds after a single refusal, which may be about one quest
 /** Hosts of single pictures. One of them may be refused without the host minding the others. */
 const PICTURES = /^(coverartarchive\.org|(upload|thumb)\.wikimedia\.org|[\w-]+\.(spotifycdn\.com|scdn\.co))$/;
 const IN_A_ROW = 3;
-/** Whose request goes next: what someone waits for, then background work. Equals go in the order they came. */
-const RANK = { search: 0, music: 1, covers: 1, names: 2, '': 3 };
+/** Whose request goes next: what someone waits for, then the open page of an artist, then background work. Equals go in the order they came. */
+const RANK = { search: 0, music: 1, covers: 1, names: 2, page: 3, '': 4 };
 /** "Retry-After" is a number of seconds or a date. It is honoured in full. */
 function restOf(response) {
   const text = response.headers.get('Retry-After') || '', seconds = /^\d+$/.test(text) ? Number(text) : (Date.parse(text) - Date.now()) / 1000;
@@ -35,6 +35,7 @@ export const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Names from outside end up in matching and on screen, so odd or endless ones are dropped here. */
 const usable = (text) => typeof text === 'string' && !!text && text.length <= 500;
 export const named = (t) => usable(t.title) && usable(t.artist);
+export const isName = usable;
 
 /** The answer, or `otherwise` when it takes too long. The task itself goes on, so its answer is there next time. */
 export function within(ms, task, otherwise = null) {

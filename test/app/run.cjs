@@ -331,6 +331,13 @@ app.whenReady().then(async () => {
     assert.ok(pending.includes('albums'), 'a service that gave no proper answer is named, not taken for "nothing"');
     await run(async () => (await import('/src/ui/state.js')).online.set(false));
   });
+  await check('known services and the website of an artist open in the browser, and no other address does', async () => {
+    external.length = 0;
+    const open = (how, url) => run((how, url) => desktop[how](url), how, url);
+    for (const url of ['https://en.wikipedia.org/wiki/Sade', 'https://www.sade.com/', 'https://spotify.com@evil.example/', 'file:///C:/x.exe']) await open('openExternal', url);
+    for (const url of ['https://www.sade.com/', 'http://www.sade.com/', 'https://127.0.0.1/', 'https://spotify.com@sade.com/']) await open('openWebsite', url);
+    assert.deepEqual(external, ['https://en.wikipedia.org/wiki/Sade', 'https://www.sade.com/']);
+  });
   await check('a new version found at startup is shown in the title bar', async () => {
     require('electron-updater').autoUpdater.emit('update-available', { version: '9.9.9' }); await sleep(100); assert.ok(!(await run(() => document.querySelector('dialog.sheet'))), 'without interrupting');
     await run(() => dispatchEvent(new Event('focus'))); await until(() => document.querySelector('#titlebar .update')?.textContent === 'Update available', 'notice');

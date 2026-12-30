@@ -1,9 +1,10 @@
 import { artistKey, songKey } from '../../src/core/text.js';
-import { LISTENS, MBID, MUSICBRAINZ } from './net.js';
+import { LISTENS, MBID, MUSICBRAINZ, within } from './net.js';
 import { leads, plainTitle } from './names.js';
 import { askWikidata, FACTS, PERFORMERS, SPOTIFY_ID } from './wikidata.js';
 
 const TOP = 4; // genres kept per artist
+const HEAD_START = 2500; // milliseconds the quick services have before MusicBrainz is asked as well
 /** Wikidata's names for genres, written the way MusicBrainz and listeners write them. */
 const SPELLED = { 'hip-hop': 'hip hop', 'rhythm and blues': 'r&b', 'popular music': 'pop', 'electronic dance music': 'edm' };
 export function genreName(name) {
@@ -17,14 +18,16 @@ const byVotes = (tags) => tags.sort((a, b) => b.count - a.count).slice(0, TOP);
 /** Who an artist is, and what is known about them. Every answer belongs to a MusicBrainz id, so two artists of one name stay apart. */
 export function createArtists({ begin, json, patiently, cached, together }, { identify, alsoFiledAs }) {
   /** Wikidata's answer to who performs a song. Asked when ListenBrainz does not know, or rests. Null when several fit. */
-  const askPerformers = together(async (songs) => {
-    const found = await askWikidata(json, PERFORMERS(songs));
+  const performersIn = (lane) => together(async (songs) => {
+    const found = await askWikidata(json, PERFORMERS(songs), { lane });
     return songs.map(([artist, title]) => {
       const ids = [...new Set(found.filter((r) => r.artist === artist && r.title === title && MBID.test(r.mb)).map((r) => r.mb))];
       return ids.length === 1 ? ids[0] : null;
     });
   }, { most: 50, wait: 60 });
-  const performerOf = (artist, title) => cached('performer', artist + '\n' + title, () => askPerformers([artist, plainTitle(title)]));
+  const askPerformers = { page: performersIn('page'), '': performersIn('') };
+  const performerOf = (artist, title, lane = '') => (
+    cached('performer', artist + '\n' + title, () => askPerformers[lane && 'page']([artist, plainTitle(title)])));
 
   /**
    * The id of an artist, sure because of their songs: each song votes for the artist who leads its credit. Null when no song settles
@@ -38,7 +41,7 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
     const lead = (song) => (song?.artist && leads(artist, song.credit) ? song.artist : null);
     (await Promise.all(titles.map((title) => attempt(identify(artist, title, lane))))).forEach((song) => vote(lead(song)));
     const silent = failure; // the search by name is at the same service
-    if (!votes.size) (await Promise.all(titles.map((title) => attempt(performerOf(artist, title))))).forEach(vote);
+    if (!votes.size) (await Promise.all(titles.map((title) => attempt(performerOf(artist, title, lane))))).forEach(vote);
     // Songs with guests are filed under everyone on them. The search by name says under whom, and then the lookup works.
     if (!votes.size && !silent) {
       const others = ((await attempt(alsoFiledAs(artist, titles[0]))) || []).filter((r) => leads(artist, r.artist)).slice(0, 2);
@@ -53,9 +56,10 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
     .filter((n) => typeof n === 'string');
   const inQuotes = (text) => '"' + text.replace(/["\\]/g, ' ') + '"';
   /** MusicBrainz' answer to who leads a song of this title: { id }, { several } when two artists of the name do, or null. */
-  const byRecording = (artist, title) => cached('song-leader', artist + '\n' + title, async () => {
+  const byRecording = (artist, title, lane) => cached('song-leader', artist + '\n' + title, async () => {
     const query = `recording:${inQuotes(plainTitle(title))} AND artist:${inQuotes(artist)}`;
-    const { recordings = [] } = (await patiently(MUSICBRAINZ + 'recording?' + new URLSearchParams({ query, limit: '50', fmt: 'json' }))) || {};
+    const question = new URLSearchParams({ query, limit: '50', fmt: 'json' });
+    const { recordings = [] } = (await patiently(MUSICBRAINZ + 'recording?' + question, { lane })) || {};
     const wanted = songKey(artist, plainTitle(title)), me = artistKey(artist), ids = new Set();
     for (const { title: name, 'artist-credit': [first] = [] } of recordings) {
       const names = [first?.name || '', ...spellings(first?.artist)];
@@ -65,21 +69,39 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
     return ids.size > 1 ? { several: true } : ids.size ? { id: [...ids][0] } : null;
   });
   /** The only artist of this name or alias in MusicBrainz. If the list is longer than one answer, or holds two, nobody can tell. */
-  const byName = (artist) => cached('only-artist', artist, async () => {
+  const byName = (artist, lane) => cached('only-artist', artist, async () => {
     const query = `artist:${inQuotes(artist)} OR alias:${inQuotes(artist)}`, key = artistKey(artist);
     const question = new URLSearchParams({ query, limit: '100', fmt: 'json' });
-    const { artists = [], count = artists.length } = (await patiently(MUSICBRAINZ + 'artist?' + question)) || {};
+    const { artists = [], count = artists.length } = (await patiently(MUSICBRAINZ + 'artist?' + question, { lane })) || {};
     const same = artists.filter((a) => MBID.test(a.id) && spellings(a).some((n) => artistKey(n) === key));
     return same.length === 1 && count <= 100 ? same[0].id : null;
   });
   /** The slow way to tell who is meant: by a song, and only then by a name nobody else has. */
-  async function slowlyWho(artist, title) {
-    const lead = await byRecording(artist, title);
-    return lead ? lead.id || null : byName(artist);
+  async function slowlyWho(artist, title, lane = '') {
+    const lead = await byRecording(artist, title, lane);
+    return lead ? lead.id || null : byName(artist, lane);
+  }
+  /**
+   * Who an artist is, as soon as anyone can tell. ListenBrainz and Wikidata are asked together, and MusicBrainz when neither knows soon.
+   * Null when all of them do not know. When one that may know has failed, that is an error: nobody may take it for "unknown".
+   */
+  async function whoSoon(artist, titles, lane, slowly = (task) => task) {
+    const nobody = () => Promise.reject(new Error('nobody')), some = (task) => task.then((id) => id || nobody());
+    const listens = whoIs(artist, titles, lane), wikidata = Promise.all(titles.map((title) => performerOf(artist, title, lane))).then((found) => {
+      const ids = new Set(found.filter(Boolean));
+      return ids.size === 1 ? [...ids][0] : null;
+    });
+    const quick = [some(listens), some(wikidata)], known = Promise.any(quick).catch(() => null);
+    const slow = within(HEAD_START, known).then((id) => id || slowly(slowlyWho(artist, titles[0], lane)));
+    try { return await Promise.any([...quick, some(slow)]); } catch ({ errors }) {
+      const failure = errors.findLast((error) => error.message !== 'nobody');
+      if (failure) throw failure;
+      return null;
+    }
   }
 
-  const askFacts = together(async (ids) => {
-    const rows = await askWikidata(json, FACTS([...new Set(ids)])), common = new Map();
+  const factsIn = (lane) => together(async (ids) => {
+    const rows = await askWikidata(json, FACTS([...new Set(ids)]), { lane }), common = new Map();
     for (const r of rows) {
       if (r.what !== 'genre' || PLACE.test(r.value)) continue;
       r.value = genreName(r.value); common.set(r.value, (common.get(r.value) || 0) + 1);
@@ -90,10 +112,15 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
       const facts = { spotify, photo: all('photo')[0] || null, names: all('name').slice(0, 40) };
       // Wikidata does not say which genre matters most. The ones shared by more artists are the broader ones, so they go first.
       facts.genres = byVotes(all('genre').filter((tag) => common.has(tag)).map((tag) => ({ tag, count: common.get(tag) }))).map((g) => g.tag);
+      // Two entries for one artist, and no way to tell which is right: then neither its article nor its addresses are used.
+      const links = {}, sure = new Set(rows.filter((r) => r.mb === mb && r.item).map((r) => r.item)).size === 1;
+      if (sure) for (const what of ['wikipedia', 'website', 'youtube', 'instagram', 'bandcamp']) links[what] = all(what)[0] || null;
+      facts.links = sure ? links : null;
       return facts.names.length ? facts : null;
     });
   }, { most: 50, wait: 150 });
-  const factsOf = (mbid) => cached('artist-facts', mbid, () => askFacts(mbid));
+  const askFacts = { page: factsIn('page'), '': factsIn('') };
+  const factsOf = (mbid, lane = '') => cached('artist-entry', mbid, () => askFacts[lane](mbid));
 
   /** The same from MusicBrainz, which knows more of the smaller artists but answers one question a second. */
   const moreOf = (mbid) => cached('artist-more', mbid, async () => {
@@ -145,7 +172,7 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
     return deep ? { genres: null } : { genres: null, more: true };
   }
   return {
-    whoIs, slowlyWho, factsOf, moreOf,
+    whoSoon, factsOf, moreOf,
     /** For songs as [artist, title], the areas of their artists in the same order. Undefined when the question failed. */
     areas: begin((songs) => Promise.all(songs.map((song) => areaOf(song).catch(() => undefined)))),
     /**
