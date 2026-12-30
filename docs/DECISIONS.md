@@ -48,6 +48,8 @@ Read directly in the linked pages. These are individual complaints, not measured
 
 **Wikidata, MusicBrainz and Wikimedia Commons behind it.** Wikidata tells genres, Spotify numbers of artists and albums, and how well known a song is, for dozens of artists in one request. MusicBrainz knows more small artists but answers one question a second and is often busy, so it comes last, in the background. A page that asks to verify the browser is taken as a no, and that service is left alone for an hour at least.
 
+**The artist page is put together from four services, and shows what is there.** The text is the beginning of the English Wikipedia article that Wikidata names for exactly that artist, never one found by name. Albums and their order are from MusicBrainz, their covers from the Cover Art Archive, links from Wikidata. "Similar" starts with who is played together at ListenBrainz. That list leans to the most popular artists, so only those who share a genre count, and members of a band only with a career of their own. A part that is late is named and comes later; a part nobody knows is left out. Which artists are new to you is decided on this computer.
+
 **Old data is copied, not moved.** 2.0 reads the 1.x history once and leaves the original in place until you choose *Delete everything*.
 
 ## Security decisions

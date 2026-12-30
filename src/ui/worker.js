@@ -81,22 +81,27 @@ async function api(route, about, mine, { limit, body } = {}) {
   const response = await (body ? fetch('/api/' + route, { signal, ...post })
     : fetch('/api/' + route + '?' + new URLSearchParams(about), { signal }));
   if (!response.ok) throw new Error('offline');
-  return response.json();
+  return response.status === 204 ? null : response.json();
 }
 const PATIENCE = 14000; // milliseconds someone waits for new music. A list that comes later is there the next time
 const SHORT_WAIT = 4000; // for what only improves the order of new music
 
+/** For each of these artists, by number: the titles of up to three songs, the most played first. */
+function songsOf(artists) {
+  const { profile } = engine, songs = new Map(artists.map((i) => [i, []]));
+  for (let s = 0; s < profile.count; s++) if (profile.loved[s] && library.tracks[s].title.length <= 300) songs.get(profile.artistOf[s])?.push(s);
+  for (const [i, list] of songs) songs.set(i, list.sort((x, y) => profile.loved[y] - profile.loved[x]).slice(0, 3).map((s) => library.tracks[s].title));
+  return songs;
+}
 /** Played artists that have no genre yet, most played first, each with their most played songs to tell who is meant. */
 function withoutGenres(amount, skip) {
-  const { profile } = engine, songs = new Map();
+  const { profile } = engine;
   const wanted = profile.artists.map((a, i) => ({ key: a.key, name: a.name, loved: a.loved, i }))
     .filter((a) => a.loved && a.name.length <= 300 && !engine.genres[a.key]?.length && !skip.has(a.key))
     .sort((a, b) => b.loved - a.loved).slice(0, amount);
   if (amount === Infinity) return wanted; // only to be counted
-  for (const a of wanted) songs.set(a.i, []);
-  for (let s = 0; s < profile.count; s++) if (profile.loved[s] && library.tracks[s].title.length <= 300) songs.get(profile.artistOf[s])?.push(s);
-  const best = (i) => songs.get(i).sort((x, y) => profile.loved[y] - profile.loved[x]).slice(0, 3).map((s) => library.tracks[s].title);
-  return wanted.map(({ key, name, i }) => ({ key, name, songs: best(i) })).filter((a) => a.songs.length);
+  const songs = songsOf(wanted.map((a) => a.i));
+  return wanted.map(({ key, name, i }) => ({ key, name, songs: songs.get(i) })).filter((a) => a.songs.length);
 }
 
 /** The covers of a new list are about to be asked for, a few at a time. Naming its songs in one go first makes them come sooner. */
@@ -382,6 +387,19 @@ const actions = {
     return { ...summary(), genresFailed: failed, genresAgain: open() ? again : 0 };
   },
   async setGenres({ artist, list }) { const key = artistKey(artist); if (list.length) genres[key] = list; else delete genres[key]; if (!sample) await store.put('kv', 'genres', genres); engine.genres = allGenres(); return summary(); },
+  /**
+   * What the page of an artist shows, or null when nobody can tell who is meant. The songs the listener plays most say who it is, else
+   * `titles` or `id`. Whether an artist is new to the listener is decided here, so nothing about plays leaves this computer.
+   */
+  async aboutArtist({ name, titles = [], id = null }) {
+    const at = engine?.profile.artistIndex, mine = at?.get(artistKey(name));
+    const played = mine === undefined || id ? [] : songsOf([mine]).get(mine);
+    const songs = [...new Set([...played, ...titles])].slice(0, 3);
+    if (!id && !songs.length) return null;
+    const page = await api('artist', [['artist', name], ...(id ? [['id', id]] : songs.map((t) => ['title', t]))], epoch);
+    if (page?.similar) page.similar = page.similar.map((a) => ({ ...a, new: !at?.has(artistKey(a.name)) }));
+    return page;
+  },
   /** Every artist that counts, most played first, with the genres in use. */
   artists: () => (engine ? everyArtist(engine) : []),
   /** The same file format as version 1, so older label files open too. Holds only what the owner typed. */

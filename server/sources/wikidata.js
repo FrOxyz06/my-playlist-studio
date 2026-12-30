@@ -43,3 +43,15 @@ export const SONGS_CALLED = (words, slips = false) => `SELECT DISTINCT ?item ?ti
 export const SONGS_BY = (ids) => `SELECT DISTINCT ?mb ?title ?fame WHERE {
   VALUES ?mb { ${values(ids)} } VALUES ?type { ${SONGS.map((s) => 'wd:' + s).join(' ')} }
   ?p wdt:P434 ?mb. ?item wdt:P175 ?p; wdt:P31 ?type. ${FAME} FILTER(?fame > 0) } ORDER BY DESC(?fame) LIMIT 200`;
+/** For each artist: the English article and the official addresses that are still in use, with the entry each is from. */
+export const LINKS = (ids) => `SELECT DISTINCT ?mb ?item ?what ?value WHERE { VALUES ?mb { ${values(ids)} } ?item wdt:P434 ?mb.
+  { VALUES (?what ?p ?ps) { ("website" p:P856 ps:P856) ("youtube" p:P2397 ps:P2397) ("instagram" p:P2003 ps:P2003)
+      ("bandcamp" p:P3283 ps:P3283) ("spotify" p:P1902 ps:P1902) }
+    ?item ?p ?s. ?s ?ps ?value; a wikibase:BestRank. FILTER NOT EXISTS { ?s pq:P582 ?ended } }
+  UNION { ?page schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?value. BIND("wikipedia" AS ?what) } }`;
+/** For each artist: all genres, and for members of a band which one, and how many records are their own. */
+export const LIKENESS = (ids) => `SELECT DISTINCT ?mb ?what ?value WHERE { VALUES ?mb { ${values(ids)} } ?i wdt:P434 ?mb.
+  { ?i wdt:P136/rdfs:label ?value. FILTER(lang(?value) = "en") BIND("genre" AS ?what) }
+  UNION { ?i wdt:P463|^wdt:P527 ?band. ?band wdt:P434 ?value. BIND("band" AS ?what) }
+  UNION { { SELECT ?i ("works" AS ?what) (COUNT(DISTINCT ?w) AS ?value) WHERE { VALUES ?mb { ${values(ids)} }
+    ?i wdt:P434 ?mb; wdt:P463 []. OPTIONAL { ?w wdt:P175 ?i } } GROUP BY ?i } } }`;

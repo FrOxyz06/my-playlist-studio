@@ -355,3 +355,16 @@ test('areas: asked for many artists at once, remembered, and a failure is neithe
   assert.deepEqual(await s.areas(songs), [null, 'Mali', null]); assert.deepEqual(await s.areas(songs), [null, 'Mali', null]);
   assert.equal(count('metadata/artist') - before, 1);
 });
+test('covers: when nobody can say yet which song it is, the page hears "later", never any cover of that name', async () => {
+  let up = false;
+  const { s } = sources(({ path: p, body, query }) => {
+    if (p.includes('acr-lookup')) return up ? lookup(body, { 'Blondie|Heart of Glass': { artist: mbid(1), release: 'Parallel Lines' } }) : refuse(500);
+    if (p.includes('spotify-id')) return body.map((q) => ({ ...q, spotify_track_ids: [spotifyId(q.release_name ? 'original' : 'texas')] }));
+    if (p === '/oembed') return { title: 'x', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/' + query.get('url').split('/').pop() };
+    return p === '/sparql' ? rows([{ mb: mbid(1), id: spotifyId('original'), name: 'Parallel Lines' }]) : picture(p.split('/').pop());
+  });
+  await assert.rejects(s.artwork('Blondie', 'Heart of Glass'));
+  await assert.rejects(s.artwork('Blondie', 'Heart of Glass (feat. Someone)'), 'nor with guests');
+  up = true;
+  assert.ok(await s.artwork('Blondie', 'Heart of Glass'));
+});

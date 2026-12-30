@@ -4,7 +4,7 @@ import { leads } from './names.js';
 import { askWikidata, SONGS_BY } from './wikidata.js';
 
 export const SIMILAR_RECORDINGS = 'session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30';
-const SIMILAR_ARTISTS = 'session_based_days_7500_session_300_contribution_3_threshold_10_limit_100_filter_True_skip_30';
+export const SIMILAR_ARTISTS = 'session_based_days_7500_session_300_contribution_3_threshold_10_limit_100_filter_True_skip_30';
 const lane = 'music'; // someone is waiting for this
 const ENOUGH = 8, NEAR = 4, EACH = 3;
 

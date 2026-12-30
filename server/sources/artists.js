@@ -6,7 +6,7 @@ import { askWikidata, FACTS, PERFORMERS, SPOTIFY_ID } from './wikidata.js';
 const TOP = 4; // genres kept per artist
 /** Wikidata's names for genres, written the way MusicBrainz and listeners write them. */
 const SPELLED = { 'hip-hop': 'hip hop', 'rhythm and blues': 'r&b', 'popular music': 'pop', 'electronic dance music': 'edm' };
-function genreName(name) {
+export function genreName(name) {
   const whole = name.toLowerCase(), plain = whole.replace(/ music$/, '');
   return SPELLED[plain] || SPELLED[whole] || plain;
 }
@@ -48,6 +48,9 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
     return [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
   }
 
+  /** Every way MusicBrainz writes a name. Its sort name ("Utada, Hikaru") is how a name reads with the family name first. */
+  const spellings = (artist) => [artist, ...(artist?.aliases || [])].flatMap((x) => [x?.name, x?.['sort-name']])
+    .filter((n) => typeof n === 'string');
   const inQuotes = (text) => '"' + text.replace(/["\\]/g, ' ') + '"';
   /** MusicBrainz' answer to who leads a song of this title: { id }, { several } when two artists of the name do, or null. */
   const byRecording = (artist, title) => cached('song-leader', artist + '\n' + title, async () => {
@@ -55,7 +58,7 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
     const { recordings = [] } = (await patiently(MUSICBRAINZ + 'recording?' + new URLSearchParams({ query, limit: '50', fmt: 'json' }))) || {};
     const wanted = songKey(artist, plainTitle(title)), me = artistKey(artist), ids = new Set();
     for (const { title: name, 'artist-credit': [first] = [] } of recordings) {
-      const names = [first?.name, first?.artist?.name].filter((n) => typeof n === 'string');
+      const names = [first?.name || '', ...spellings(first?.artist)];
       const fits = typeof name === 'string' && songKey(artist, name) === wanted && names.some((n) => artistKey(n) === me);
       if (fits && MBID.test(first.artist?.id)) ids.add(first.artist.id);
     }
@@ -66,7 +69,7 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
     const query = `artist:${inQuotes(artist)} OR alias:${inQuotes(artist)}`, key = artistKey(artist);
     const question = new URLSearchParams({ query, limit: '100', fmt: 'json' });
     const { artists = [], count = artists.length } = (await patiently(MUSICBRAINZ + 'artist?' + question)) || {};
-    const same = artists.filter((a) => MBID.test(a.id) && [a, ...(a.aliases || [])].some((x) => artistKey(x.name) === key));
+    const same = artists.filter((a) => MBID.test(a.id) && spellings(a).some((n) => artistKey(n) === key));
     return same.length === 1 && count <= 100 ? same[0].id : null;
   });
   /** The slow way to tell who is meant: by a song, and only then by a name nobody else has. */

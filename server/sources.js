@@ -1,6 +1,7 @@
 import { createArtists } from './sources/artists.js';
 import { createDiscovery } from './sources/discovery.js';
 import { createNet } from './sources/net.js';
+import { createPage } from './sources/page.js';
 import { createPhotos } from './sources/photos.js';
 import { createSearch } from './sources/search.js';
 import { createSongs } from './sources/songs.js';
@@ -13,7 +14,9 @@ import { createSongs } from './sources/songs.js';
 export function createSources({ loadLastfmKey = async () => null, ...options }) {
   const net = createNet(options), songs = createSongs(net), artists = createArtists(net, songs), photos = createPhotos(net, songs, artists);
   const { similar } = createDiscovery(net, { ...songs, loadLastfmKey }), { search } = createSearch(net, songs);
+  const { artistPage } = createPage(net, artists, photos);
   return {
+    artistPage, albumCover: songs.albumCover,
     search, similar, genres: artists.genres, areas: artists.areas, spotifyUri: songs.spotifyUri, prepare: songs.prepare,
     artwork: songs.artwork, archiveArtwork: songs.archiveArtwork,
     artistPhoto: photos.artistPhoto, artistImage: photos.artistImage,
