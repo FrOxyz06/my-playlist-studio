@@ -91,7 +91,10 @@ async function discover(engine, recipe, report) {
     // An artist with one or two songs in the history says little, so better-known songs by them join in.
     await Promise.all(recipe.seeds.filter((s) => s.type === 'artist').map(async ({ name }) => {
       const have = queue.filter((a) => artistKey(a.artist) === artistKey(name));
-      if (have.length < 3) { const more = await songsBy(name, have, ask); queue.push(...more); total += more.length; }
+      if (have.length >= 3) return;
+      const songs = await songsBy(name, have, ask), more = songs.slice(0, 3 - have.length);
+      if (songs.length) lists.push({ anchor: { artist: name, title: null, key: null, weight: 0.8 }, tracks: songs }); // and they are new themselves
+      queue.push(...more); total += more.length;
     }));
     await Promise.all(Array.from({ length: 3 }, async () => {
       for (let anchor; (anchor = queue.shift()); ) {

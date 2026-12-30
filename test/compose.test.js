@@ -298,6 +298,10 @@ test('an artist played once is started from songs they are known for', async () 
   const ask = { similar: async (t) => lists[songKey(t.artist, t.title)] || [], search: async () => { throw new Error('offline'); } };
   const have = [{ artist: 'Beyoncé', title: 'Halo', key: songKey('Beyoncé', 'Halo') }];
   assert.deepEqual((await songsBy('Beyoncé', have, ask)).map((t) => t.title), ['Crazy in Love', 'Irreplaceable']);
+  const e = build([['Beyoncé', 'Halo', 1]]), more = await songsBy('Beyoncé', have, ask);
+  const pool = mergeCandidates(e, [{ anchor: { artist: 'Beyoncé', title: null, key: null, weight: 0.8 }, tracks: more }, { anchor: more[0], tracks: lists[songKey('Beyoncé', 'Halo')][0] }]);
+  const { tracks } = compose(e, { newness: 1, length: 4, seeds: [{ type: 'artist', name: 'Beyoncé' }] }, pool);
+  assert.ok(tracks.some((t) => t.isNew && t.title === 'Crazy in Love' && t.reason.text === 'New to you'), 'and those songs are offered too');
   const stranger = await songsBy('SZA', [], { similar: ask.similar, search: async () => [{ artist: 'SZA', title: 'Good Days' }, { artist: 'Tede', title: 'Sza' }, { artist: 'Isaiah Rashad feat. SZA', title: 'Ronnie Drake' }] });
   assert.deepEqual(stranger.map((t) => t.title), ['Good Days']);
   assert.deepEqual(await songsBy('Nobody', [], ask), [], 'a failed search is not an error');

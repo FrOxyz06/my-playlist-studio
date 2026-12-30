@@ -53,7 +53,7 @@ export function mergeCandidates(engine, lists) {
   // A name that stands alone somewhere in these lists is one act, which tells how to read the joint credits.
   const names = lists.flatMap((l) => l.tracks.map((t) => t?.artist)).filter((name) => name && !isJoint(name));
   const acts = actsIn(profile, engine.never, new Set(names.map(artistKey)));
-  const seeds = new Set(lists.map((l) => l.anchor.key));
+  const seeds = new Set(lists.filter((l) => !l.anchor.unheard).map((l) => l.anchor.key));
   for (const { anchor, tracks } of lists) {
     const here = new Set(); // artists already met in this list
     tracks.forEach((t, rank) => {
@@ -61,17 +61,18 @@ export function mergeCandidates(engine, lists) {
       const lead = acts.lead(t.artist), act = artistKey(lead), key = songKey(lead, t.title);
       if (!here.has(act)) { here.add(act); fit.set(act, (fit.get(act) || 0) + anchor.weight / (LATE + rank)); }
       if (seeds.has(key) || alreadyPlayed(engine, t.artist, t.title)) return; // even if only to skip it: not a discovery
-      const entry = pool.get(key) || { ...t, key, act, depth: 0, links: new Map(), via: anchor.key };
+      const entry = pool.get(key) || { ...t, key, act, depth: 0, lists: 0, links: new Map(), via: anchor.key };
       const name = anchor.title || anchor.artist;
+      entry.lists++;
       entry.depth += 1 + (DEPTH * rank) / tracks.length;
-      entry.links.set(name, (entry.links.get(name) || 0) + anchor.weight / (LATE + rank));
+      if (act !== artistKey(anchor.artist || '')) entry.links.set(name, (entry.links.get(name) || 0) + anchor.weight / (LATE + rank));
       for (const field of ['uri', 'art', 'durationMs', 'album', 'mbid']) entry[field] ??= t[field];
       pool.set(key, entry);
     });
   }
   let top = 0;
-  for (const t of pool.values()) { t.score = Math.sqrt(t.depth / t.links.size) * fit.get(t.act); top = Math.max(top, t.score); }
-  return [...pool.values()].map(({ links, depth: _depth, ...t }) => {
+  for (const t of pool.values()) { t.score = Math.sqrt(t.depth / t.lists) * fit.get(t.act); top = Math.max(top, t.score); }
+  return [...pool.values()].map(({ links, depth: _depth, lists: _lists, ...t }) => {
     const because = [...links].sort((a, b) => b[1] - a[1]).map(([name]) => name); // strongest link first
     const a = profile.artistIndex.get(t.act), knownArtist = a !== undefined && profile.artists[a].loved > 0;
     return { ...t, because, knownArtist, score: t.score / top };
@@ -83,7 +84,7 @@ export function mergeCandidates(engine, lists) {
  * itself, but the lists of its neighbours hold that artist's best-known songs first. Searching by name is for artists never played.
  * `ask` has similar(song) → lists and search(text) → songs. Either may fail; that only means fewer songs.
  */
-export async function songsBy(name, have, ask, amount = 3) {
+export async function songsBy(name, have, ask, amount = 10) {
   const me = artistKey(name), found = new Map(), taken = new Set(have.map((a) => a.key));
   const isMe = (key) => key === me, mine = (t) => t?.title && t.artist && artistKey(leadOf(t.artist, isMe)) === me && !splitTitle(t.title).versions.length;
   const add = (t, worth) => {
@@ -94,6 +95,6 @@ export async function songsBy(name, have, ask, amount = 3) {
     const near = (await ask.similar(have[0]).catch(() => [])).flat().filter((t) => t?.title && t.artist).slice(0, 2);
     for (const lists of await Promise.all(near.map((t) => ask.similar(t).catch(() => [])))) for (const list of lists) list.forEach((t, rank) => { if (mine(t)) add(t, 1 / (10 + rank)); });
   }
-  if (have.length + found.size < amount) for (const t of (await ask.search(name).catch(() => [])).filter(mine)) add(t, 0.001);
-  return [...found.values()].sort((a, b) => b.worth - a.worth).slice(0, Math.max(0, amount - have.length)).map(({ worth: _worth, ...t }) => ({ ...t, weight: 0.6 }));
+  if (have.length + found.size < 3) for (const t of (await ask.search(name).catch(() => [])).filter(mine)) add(t, 0.001);
+  return [...found.values()].sort((a, b) => b.worth - a.worth).slice(0, amount).map(({ worth: _worth, ...t }) => ({ ...t, weight: 0.6, unheard: true }));
 }
