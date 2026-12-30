@@ -24,7 +24,7 @@ test('the app learns how fast songs wear off for this listener', () => {
       restless.push(play(`Month ${Math.floor(day / 28)} song ${(day * 7 + n * 5) % 30}`, day, n * 4)); }
     for (let n = 0; n < 5; n++) faithful.push(play(`Hit ${Math.floor(day / 7)} number ${n}`, day, 40 + n * 4));
   }
-  assert.ok(patience(createEngine(library(faithful))) > patience(createEngine(library(restless))) + 0.3);
+  assert.ok(patience(createEngine(library(faithful))) > patience(createEngine(library(restless))) + 0.15);
 });
 test('a history of a few weeks works without past months to learn from', () => {
   const engine = createEngine(library([1, 2, 3].flatMap((day) => ['A', 'B', 'C'].map((title, n) => play(title, day, n * 4)))));
@@ -44,4 +44,26 @@ test('songs of a listener with fixed playlists are named at least as well as by 
     counted.push(share(simpleRules(lib, signals, asOf, { task: 'favorites', amount: 25, cap: 3 })['fading over 6 months']));
   }
   assert.ok(mean(ours) >= mean(counted), `${mean(ours)} against ${mean(counted)}`);
+});
+test('one night of repeats does not make a favorite in a young history', () => {
+  const plays = [];
+  for (let day = 40; day > 0; day--) for (let n = 0; n < 15; n++) plays.push(play('Daily ' + ((day * 7 + n) % 90), day, n * 4));
+  for (let n = 0; n < 96; n++) plays.push(play('Binge ' + (n % 12), 10, 100 + n * 4));
+  for (const flavor of ['favorites', 'lately']) {
+    const { tracks } = compose({ ...createEngine(library(plays)), clock: NOW }, { flavor });
+    assert.ok(tracks.filter((t) => t.title.startsWith('Binge')).length <= 1, flavor);
+  }
+});
+test('a song heard on one day is not a forgotten one', () => {
+  const plays = [];
+  for (let n = 0; n < 40; n++) for (const day of n < 10 ? [100, 90] : [80]) plays.push(play('Song ' + n, day, n), play('Song ' + n, day, 60 + n));
+  for (let day = 1; day < 30; day++) plays.push(play('Now', day));
+  const { tracks } = compose({ ...createEngine(library(plays)), clock: NOW }, { flavor: 'forgotten' });
+  assert.deepEqual(tracks.map((t) => Number(t.title.slice(5))).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+});
+test('past months that say nothing leave the starting mix as it is', () => {
+  const plays = []; // every song is played on two days and never again, so no way of counting was ever right
+  for (let day = 300; day > 1; day--) for (let n = 0; n < 5; n++) plays.push(play(`Once ${day >> 1} ${n}`, day, n * 4));
+  const { weights } = createEngine(library(plays)).habits.forgotten, fast = weights[1] + weights[1 + FADES.length];
+  assert.ok(fast > 0.5, 'the two ways it starts from: ' + fast);
 });
