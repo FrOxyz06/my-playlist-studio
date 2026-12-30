@@ -53,7 +53,7 @@ You can import again whenever you like. Plays you already have are ignored, and 
 
 Choose **Send to Spotify** and sign in in your browser. Songs are matched by Spotify's own ID when your history has one, otherwise by title and artist. Anything uncertain is shown to you, and a missing song never blocks the rest. Live and cover versions are never chosen for you. At the end you get a link to the playlist and a list of what is missing, with another version one click away.
 
-Sending the same playlist again asks whether to update the one on Spotify or make a new one. Updating replaces its songs, including any you added there by hand.
+Sending the same playlist again asks whether to update the one on Spotify or make a new one. If you changed it on Spotify in the meantime, the app says what is different and you choose: keep your changes or replace them.
 
 Spotify limits apps like this one to a handful of approved people, and the app's owner needs Premium. If sign-in is refused, create your own app at [developer.spotify.com](https://developer.spotify.com/dashboard), add `http://127.0.0.1:8791/callback` as its redirect address, and paste its public Client ID under **Settings**. Never paste a Client Secret.
 
@@ -61,7 +61,7 @@ Spotify limits apps like this one to a handful of approved people, and the app's
 
 YouTube needs a free key of your own from Google. The app walks you through it once, in four steps, without payment details. Google allows 100 searches a day, so a long playlist may take two days. Progress is saved after every song, and a save that stops halfway carries on without adding anything twice. A video that YouTube refuses is skipped and listed at the end.
 
-Sending the same playlist again asks whether to update it or make a new one. Updating removes only videos the app added itself. Details of matched videos are removed after 30 days, as YouTube requires, and asked for again when you need them.
+Sending the same playlist again asks whether to update it or make a new one. If you changed it on YouTube, you choose what happens to your changes. Details of matched videos are removed after 30 days, as YouTube requires, and asked for again when you need them.
 
 ## Privacy
 
