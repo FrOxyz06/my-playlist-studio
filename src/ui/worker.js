@@ -143,7 +143,7 @@ async function discover(engine, recipe, report) {
   };
   const ask = {
     similar: (t) => similar({ key: t.key ?? songKey(t.artist, t.title), title: t.title, artist: t.artist }),
-    search: (q) => api('search', { q }, mine, { limit }).then(({ songs }) => { reached = true; return songs; }),
+    search: (name) => api('search', { q: name, what: 'artist' }, mine, { limit }).then(({ songs }) => { reached = true; return songs; }),
   };
   const areasOf = (songs) => api('areas', null, mine, { body: { songs } }).then((r) => r.areas);
   const home = areasOf(starts.filter((a) => a.title).map((a) => [a.artist, a.title])).catch(() => []); // while the lists are fetched

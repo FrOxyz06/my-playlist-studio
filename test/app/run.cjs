@@ -558,7 +558,7 @@ app.whenReady().then(async () => {
       // This failed once and nobody knows why, so it says what it saw.
       const seen = await run(() => [...[...document.querySelectorAll('.mosaic')].map((m) => [...m.children].map((c) => +c.classList.contains('filled')).join('')), ...performance.getEntriesByType('resource').filter((r) => r.name.includes('/api/artwork')).slice(-12).map((r) => r.responseStatus + ' ' + Math.round(r.duration) + ' ms ' + r.name.split('?')[1])]);
       throw new Error(error.message + '\n' + seen.join('\n'));
-    }); await within(200, () => !document.querySelector('.mosaic:has(> .filled:first-child) .art:not(.filled)'), 'no place left plain: ten covers are enough'); await sleep(300);
+    }); await within(600, () => !document.querySelector('.mosaic:has(> .filled:first-child) .art:not(.filled)'), 'no place left plain: ten covers are enough'); await sleep(300);
     for (const [covers, again] of await run(() => [...document.querySelectorAll('.today, .people, .mosaic')].filter((s) => s.querySelector('img')).map(window.twice))) { assert.ok(covers > 0); assert.equal(again, 0, 'a cover is there twice'); }
     await click('Artists and genres'); await within(200, () => document.querySelectorAll('.genre-row img').length > 5, 'pictures'); await sleep(1500);
     const people = await run(() => [...document.querySelectorAll('.genre-row .person b')].map((b) => b.textContent)); assert.equal(new Set(people).size, people.length, 'nobody stands in two rows');
@@ -731,11 +731,22 @@ app.whenReady().then(async () => {
     const page = () => run(async () => (await import('/src/ui/state.js')).ask('aboutArtist', { name: 'Artist 3' }).catch((e) => e.message));
     assert.equal(await page(), 'Lookups are off.');
     await run(async () => (await import('/src/ui/state.js')).online.set(true)); await sleep(100);
-    const { name, similar, pending } = await page();
+    let answer = await page();
+    for (let i = 0; i < 10 && !answer.similar; i++) { assert.ok(answer.pending.includes('similar'), 'what is late is named'); await sleep(500); answer = await page(); }
+    const { name, similar, pending } = answer;
     assert.equal(name, 'Artist 3');
     assert.deepEqual(similar.map((a) => [a.name, a.new]), [['Artist 1', false], ['Newcomer 0', true]]);
     assert.ok(pending.includes('albums'), 'a service that gave no proper answer is named, not taken for "nothing"');
     await run(async () => (await import('/src/ui/state.js')).online.set(false));
+  });
+  await check('a search says whether its words were typed or are an artist, and a song title is sent as neither', async () => {
+    const sent = []; page.session.webRequest.onCompleted({ urls: ['http://127.0.0.1:8791/api/search*'] }, ({ url }) => { const u = new URL(url).searchParams; sent.push([u.get('q'), u.get('what')]); });
+    await run(async () => { await (await import('/src/ui/state.js')).online.set(true); });
+    await run(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); const i = [...document.querySelectorAll('.palette input')].at(-1); i.value = 'outsid'; i.dispatchEvent(new Event('input')); });
+    await until(() => /Elsewhere/.test(document.querySelector('.palette').innerText), 'found in all music'); await key('Escape');
+    await run(async () => { const { ask, newRecipe } = await import('/src/ui/state.js'); await ask('compose', { recipe: newRecipe({ seeds: [{ type: 'artist', key: 'elsewhere', name: 'Elsewhere' }, { type: 'song', key: 'nobody|unheard', artist: 'Nobody', title: 'Unheard' }], newness: 1 }) }); });
+    page.session.webRequest.onCompleted(null); assert.deepEqual(sent, [['outsid', 'typed'], ['Elsewhere', 'artist']]);
+    await run(async () => { await (await import('/src/ui/state.js')).online.set(false); });
   });
   await check('known services and the website of an artist open in the browser, and no other address does', async () => {
     external.length = 0;

@@ -80,13 +80,13 @@ const covers = new Map();
 let coverLine = Promise.resolve(), coversPaused = 0;
 export const catalog = {
   source: () => (state.summary.sample || localStorage.getItem('studio-online') === 'off' ? null : spotify.connected() ? 'spotify' : online.on() ? 'free' : null),
-  /** Songs that are not in `known`, each ready to start from or to add. */
+  /** Songs for what someone typed, without those in `known`, each ready to start from or to add. Never for a song title of ours: it is sent as typed. */
   async search(query, known = []) {
     const source = catalog.source(), seen = new Set(known.map((t) => t.key));
     if (!source) return [];
     let found;
     if (source === 'spotify') found = await spotify.search(query);
-    else { const r = await fetch('/api/search?' + new URLSearchParams({ q: query })), data = await r.json().catch(() => ({})); if (!r.ok) throw new Error(data.error || 'The music service could not be reached.'); found = data.songs; }
+    else { const r = await fetch('/api/search?' + new URLSearchParams({ q: query, what: 'typed' })), data = await r.json().catch(() => ({})); if (!r.ok) throw new Error(data.error || 'The music service could not be reached.'); found = data.songs; }
     return found.map(({ cover, ...t }) => { const key = songKey(t.artist, t.title); if (cover) covers.set(key, Promise.resolve(cover)); return { ...t, key }; }).filter((t) => !seen.has(t.key) && seen.add(t.key)).slice(0, 8);
   },
   /** Is a cover already here from a search? Showing it costs no request. */
