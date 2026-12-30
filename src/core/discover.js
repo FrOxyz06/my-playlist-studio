@@ -1,3 +1,4 @@
+import { closest } from './neighbors.js';
 import { artistKey, songKey, splitTitle } from './text.js';
 import { resolveSong } from './compose.js';
 import { actsIn, alreadyPlayed, isJoint, leadOf } from './credits.js';
@@ -22,9 +23,8 @@ export function anchors(engine, recipe, amount = 8) {
   if (out.length >= 1 && !wanted.length && out.length >= Math.min(amount, 1) && (recipe.seeds || []).length) {
     // A single song gives a narrow pool. Add what this listener plays around it, at lower weight.
     for (const seed of recipe.seeds) {
-      const s = seed.type === 'song' ? resolveSong(engine, seed) : undefined, link = s === undefined ? null : neighbors.links[s];
-      if (!link) continue;
-      [...link.row].sort((x, y) => y[1] - x[1]).slice(0, 3).forEach(([n]) => { if (out.length < amount && !out.some((o) => o.key === library.tracks[n].key)) out.push(describe(n, 0.4)); });
+      const s = seed.type === 'song' ? resolveSong(engine, seed) : undefined, near = s === undefined ? [] : closest(neighbors, s);
+      near.slice(0, 3).forEach(([n]) => { if (out.length < amount && !out.some((o) => o.key === library.tracks[n].key)) out.push(describe(n, 0.4)); });
     }
     return out.slice(0, amount);
   }

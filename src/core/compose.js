@@ -1,7 +1,7 @@
 import { alreadyPlayed, unwanted } from './credits.js';
 import { artistKey, songKey } from './text.js';
 import { DAY, FEATURES, RECENT_DAYS } from './profile.js';
-import { related, similarity } from './neighbors.js';
+import { hasNeighbors, related, similarity, strength } from './neighbors.js';
 
 export const FLAVORS = ['favorites', 'lately', 'forgotten', 'surprise'];
 export const MOMENTS = {
@@ -125,7 +125,7 @@ function seedRelevance(engine, seeds) {
         if (seed.type === 'artist') part[anchor] = 1.4;
       }
       // A chosen song nobody has played beside anything else still says something about its artist.
-      if (seed.type === 'song' && !anchors.some((s) => neighbors.links[s])) {
+      if (seed.type === 'song' && !anchors.some((s) => hasNeighbors(neighbors, s))) {
         const a = profile.artistIndex.get(artistKey(seed.artist));
         if (a !== undefined) for (let s = 0; s < profile.count; s++) if (profile.artistOf[s] === a) part[s] = Math.max(part[s], 0.6);
       }
@@ -310,7 +310,7 @@ const monthOf = (time, now) =>
 export function explain(engine, s, recipe, window) {
   const { profile, neighbors } = engine, plays = profile.counted[s], gap = daysSince(profile, s);
   const anchor = (recipe.seeds || []).filter((x) => x.type === 'song').map((x) => resolveSong(engine, x))
-    .filter((x) => x !== undefined).map((x) => [neighbors.links[x]?.row.get(s) || 0, x]).sort((a, b) => b[0] - a[0])[0];
+    .filter((x) => x !== undefined).map((x) => [strength(neighbors, x, s), x]).sort((a, b) => b[0] - a[0])[0];
   if (anchor?.[0] > 0) return { kind: 'together', text: 'You play this around ' + engine.library.tracks[anchor[1]].title };
   const own = (recipe.seeds || []).find((x) => x.type === 'song' && artistKey(x.artist) === profile.artists[profile.artistOf[s]].key);
   if (own) return { kind: 'artist', text: 'Also by ' + engine.library.tracks[s].artist + ', like ' + own.title };
