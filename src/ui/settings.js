@@ -1,8 +1,7 @@
 import { spotifyMark } from './brand.js';
 import { artistName } from './face.js';
 import {
-  button, confirmSheet, day, download, field, fill, h, icon, iconButton, link, menu, number, pickFile, plural, segmented, sheet, toast,
-    toggle,
+  button, confirmSheet, day, download, field, fill, h, icon, iconButton, link, menu, number, pickFile, plural, segmented, sheet, toast, toggle,
 } from './kit.js';
 import { chooseClient, clientSteps, connectButton, youtube } from './send.js';
 import { ask, bus, changed, desktop, forgetSaves, online, recentStarts, setSummary, spotify, state, working } from './state.js';
@@ -25,8 +24,10 @@ export function renderSettings(main, { id, returning, importFiles, go }) {
     node.firstChild.focus({ preventScroll: true });
     mark(name);
   };
-  const mark = (name) => { for (const b of list.children) b.dataset.name === name ? b.setAttribute('aria-current',
-    'true') : b.removeAttribute('aria-current'); };
+  const mark = (name) => {
+    list.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    list.querySelector(`[data-name=${name}]`).setAttribute('aria-current', 'true');
+  };
   const page = h('div', { class: 'page settings' }, h('div', { class: 'page-head' }, h('h1', {}, 'Settings')),
     h('div', { class: 'settings-in' }, list, h('div', {}, parts.map((p) => p.node))));
 
@@ -56,8 +57,8 @@ async function accounts(node) {
 }
 /** A service: its sign or the picture of who is signed in, what is connected, one button, and the rest in a menu. */
 function service({ picture, glyph, name, state: now, on, about, action, more }) {
-  return h('div', { class: 'service' }, picture ? h('img', { class: 'service-sign', src: picture, alt: '' }) : h('span',
-    { class: 'service-sign' }, icon(glyph, 22)),
+  return h('div', { class: 'service' },
+    picture ? h('img', { class: 'service-sign', src: picture, alt: '' }) : h('span', { class: 'service-sign' }, icon(glyph, 22)),
     h('div', {}, h('h3', {}, name, h('span', { class: 'state' + (on ? ' on' : '') }, now)), h('p', { class: 'hint' }, about)),
     h('div', { class: 'row' }, action,
       more?.length > 0 && iconButton('More', 'more', (e) => menu(e.currentTarget, more, { align: 'end', label: 'Account' }),
