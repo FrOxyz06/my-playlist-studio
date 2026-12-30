@@ -169,6 +169,8 @@ export async function loadPlaylists() {
   state.playlists = [...(sample ? state.playlists.filter((p) => p.sample) : []), ...all.filter((p) => p.id !== 'draft').map((p) => open.get(p.id) || p)].sort((a, b) => b.created - a.created);
   if (!sample) state.draft ??= all.find((p) => p.id === 'draft') || null;
   changed('playlists');
+  // Earlier versions wrote down which Spotify account a playlist went to.
+  for (const p of [state.draft, ...state.playlists]) if (p?.sent?.spotify?.print) { p.sent = await spotify.tidySent(p.sent); await persist(p); }
 }
 export async function addPlaylist(playlist) {
   await persist(playlist);

@@ -1,5 +1,5 @@
 import { art } from './make.js';
-import { button, h, icon, plural } from './kit.js';
+import { button, h, icon, link, plural } from './kit.js';
 
 export const problem = (error) => h('p', { class: 'error', role: 'alert' }, error.message);
 export function bar(text) {
@@ -30,9 +30,33 @@ export const finished = ({ title, detail, open: label, url, close }) => h('div',
   h('div', { class: 'sheet-actions' }, button('Done', close),
     button(label, () => { outside(url); close(); }, { kind: 'primary', glyph: 'open' })));
 
-/** Offered when nothing changed: the app cannot see that a playlist was deleted on the website. */
-export const deletedThere = (service, copy) => h('div', { class: 'sheet-actions' },
-  h('span', { class: 'hint grow' }, 'Deleted it on ' + service + '?'), button('Save as a new playlist', copy));
+/** The end of a save in words. Who can see it is only said when the service confirmed it. */
+export function outcome(service, result, { have, total, to, who }) {
+  const { name, privacy, wantedPrivacy, already, updated, out } = result;
+  const seen = privacy === null ? service + ' did not confirm who can see it.' : privacy === wantedPrivacy ? who[privacy]
+    : service + ' did not take over who can see it. You can change that there.';
+  return { title: `“${name}” is ${already || updated ? 'up to date on' : 'on'} ${service}`, detail: [already && 'Nothing needed to change.',
+    (have < total ? have + ' of ' : '') + plural(total, 'song') + ', saved to ' + to + '.', seen,
+    out.length && plural(out.length, 'song') + ' you took out there ' + (out.length > 1 ? 'stay' : 'stays') + ' out.'].filter(Boolean).join(' ') };
+}
+
+/** Somebody changed the playlist on the website. What to do with that is their choice. */
+export function changedThere(service, { changes, url }, { keep, replace, copy }) {
+  const { added, removed, moved, name, privacy, fixed } = changes;
+  const what = [added && plural(added, 'song') + ' added', removed && plural(removed, 'song') + ' removed', moved && 'a different order',
+    name !== null && 'a new name, “' + name + '”',
+    privacy && 'now ' + { private: 'private', public: 'public', unlisted: 'open to anyone with the link' }[privacy]].filter(Boolean);
+  const choice = (label, text, run, kind) => h('div', { class: 'decision' }, h('span', { class: 'hint' }, text), button(label, run, { kind }));
+  return [h('p', {}, link('This playlist', url), ' was changed on ' + service + ' since the last save' + (what.length ? ': ' + what.join(', ') : '') + '.'),
+    h('div', { class: 'decisions' },
+      fixed ? h('p', { class: 'hint' }, plural(fixed, 'song') + ' in it cannot be written back by an app, such as files from a computer, so those changes cannot be kept in an update.')
+        : choice('Keep those changes', 'Adds what is new here and leaves the changes alone.', keep, 'primary'),
+      choice('Replace them', 'Makes it exactly like the playlist in this app.', replace),
+      choice('Save as a new playlist', 'Leaves that one as it is.', copy))];
+}
+/** It was looked for more than once. It is still remembered, because this may pass. */
+export const goneThere = (error, { look, copy }) => [problem(error),
+  h('div', { class: 'sheet-actions' }, button('Look again', look), copy && button('Save as a new playlist', copy, { kind: 'primary' }))];
 
 /**
  * The songs that did not make it, each with what the service has instead. Nothing is swapped without a click.

@@ -353,7 +353,7 @@ details .stack { padding-left: 2px; }
 .menu .icon { color: var(--ink-3); }
 dialog { margin: auto; border: 0; padding: 0; color: var(--ink); background: var(--surface); border-radius: var(--radius-l); box-shadow: var(--shadow); }
 dialog::backdrop { background: rgb(20 18 25 / .55); }
-.sheet { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 2 * var(--bar)); flex-direction: column; }
+.sheet { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 2 * var(--bar)); flex-direction: column; overflow: hidden; }
 .sheet[open] { display: flex; }
 .sheet.wide { width: min(860px, calc(100vw - 32px)); }
 .sheet-head { display: flex; align-items: center; gap: 10px; padding: 18px 16px 14px 24px; }
@@ -361,6 +361,12 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
 .sheet-body { display: grid; gap: 18px; padding: 2px 24px 24px; overflow: auto; }
 .sheet-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sheet-actions .grow { flex: 1; }
+/* In a long sheet the way on stays in sight. */
+.sheet-actions.in-view { position: sticky; bottom: -24px; margin: 0 -24px -24px; padding: 12px 24px 24px; background: var(--surface); }
+.decisions { display: grid; gap: 4px; }
+.decision { display: flex; align-items: center; gap: 16px; min-height: 52px; }
+.decision .hint { flex: 1; }
+.decision .button { min-width: 190px; justify-content: center; }
 .palette { width: min(620px, calc(100vw - 32px)); margin-top: 88px; overflow: hidden; }
 .palette input { height: 54px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; font-size: 17px; padding: 0 20px; outline: 0; background: none; }
 .palette-list { max-height: 400px; overflow: auto; padding: 6px; }

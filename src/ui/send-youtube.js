@@ -1,11 +1,12 @@
-import { confidence, MONTH, pickVideo, scoreVideo, usable, versionNoted } from '../core/match.js';
+import { a as an, confidence, MONTH, pickVideo, scoreVideo, usable, versionNoted } from '../core/match.js';
 import { button, field, h, icon, iconButton, link, plural, popover, segmented, sheet } from './kit.js';
-import { againButtons, bar, deletedThere, finished, missingSongs, outside, overlap, problem } from './send-parts.js';
+import { againButtons, bar, changedThere, finished, goneThere, missingSongs, outcome, outside, overlap, problem } from './send-parts.js';
 import { ask, changed, desktop, persist, state, working } from './state.js';
 import { setupSteps, youtube } from './youtube-setup.js';
 
 const watch = (id) => 'https://www.youtube.com/watch?v=' + id;
 const searchPage = (track) => 'https://www.youtube.com/results?' + new URLSearchParams({ search_query: track.artist + ' ' + track.title });
+const WHO = { private: 'Only you can see it.', unlisted: 'Anyone with the link can see it.', public: 'Everyone can see it.' };
 const VERSIONS = { original: 'Only the original was found', cover: 'Only a cover was found' };
 
 /** Matches of a playlist's songs: loading, refreshing and keeping them. */
@@ -95,8 +96,7 @@ export function sendToYouTube(playlist, save) {
     if (status.unfinished) return unfinished(error);
     const missing = songs.filter((x) => !x.match), unsure = songs.filter((x) => x.match && !x.match.chosen
       && (x.match.other || confidence(x.match.score) !== 'high'));
-    const order = [...unsure, ...missing, ...songs.filter((x) => x.match && !unsure.includes(x))], saved = error?.known === 'gone' ? null
-      : status.saved;
+    const order = [...unsure, ...missing, ...songs.filter((x) => x.match && !unsure.includes(x))], saved = status.saved;
     privacy ??= saved?.privacy || 'private';
     show(error && error.known !== 'saved' && problem(error), earlier(saved), h('p', {}, summary(missing)), searchNote(missing),
       h('ul', { class: 'matches' }, order.map(matchRow)), openList(), ready().length > 0 && saveForm(saved));
@@ -116,15 +116,19 @@ export function sendToYouTube(playlist, save) {
         { kind: ready().length ? 'plain' : 'primary' }));
   }
   function saveForm(saved) {
-    const name = h('input', { type: 'text', value: playlist.name, maxLength: 150 });
-    const start = (mode) => () => saveAll('save', { name: name.value.trim() || playlist.name, privacy, ids: ids(), mode });
+    // A name given on YouTube is offered as it is there, unless the playlist was renamed here since.
+    const offered = saved && playlist.name === saved.appName ? saved.name : playlist.name;
+    const name = h('input', { type: 'text', value: offered, maxLength: 150 }), had = new Set(saved?.ids);
+    const start = (mode) => () => saveAll('save', { name: name.value.trim() || offered, privacy, ids: ids(), mode });
+    // Google's allowance is 10,000 points a day, and a song costs 50.
+    const days = Math.ceil((ids().filter((id) => !had.has(id)).length + 2) / 200);
     return [h('div', { class: 'row' }, h('div', { class: 'grow' }, field('Name', name)),
       h('div', { class: 'field' }, h('span', { class: 'toggle-label' }, 'Who can see it'),
       segmented('privacy', 'Who can see it', [['private', 'Only you'], ['unlisted', 'Anyone with the link'], ['public', 'Everyone']], privacy,
         (v) => { privacy = v; }))),
-    h('p', { class: 'hint' }, 'Saving to ' + (status.channel || 'your channel') + '.' + (saved
-      ? ' Updating keeps videos you added to it on YouTube.' : '')),
-    h('div', { class: 'sheet-actions' }, saved ? againButtons({ share: overlap(saved.ids, ids()), update: start('update'),
+    days > 1 && h('p', { class: 'hint' }, `YouTube allows about 198 new songs a day, so this takes ${days} days. Continue here each day; nothing is added twice.`),
+    h('div', { class: 'sheet-actions in-view' }, h('span', { class: 'hint grow' }, 'Saving to ' + (status.channel || 'your channel') + '.'),
+      saved ? againButtons({ share: overlap(saved.ids, ids()), update: start('update'),
       copy: start('new') })
       : button('Save ' + plural(ready().length, 'song') + ' to YouTube', start(null), { kind: 'primary' }))];
   }
@@ -132,8 +136,8 @@ export function sendToYouTube(playlist, save) {
   function matchRow(song) {
     const { track, match } = song, sure = match && (match.chosen || (!match.other && confidence(match.score) === 'high'));
     const label = !match ? 'No video yet' : match.chosen ? 'Your choice' : match.other ? VERSIONS[match.other]
-      || 'Only a ' + match.other + ' version was found' : sure ? null : 'Check this';
-    const notes = match && [label, ...(match.notes || []).filter((n) => !match.other || !/ version$/.test(n)),
+      || `Only ${an(match.other)} version was found` : sure ? null : 'Check this';
+    const notes = match && [label, ...(match.notes || []).filter((n) => !match.other || !/ version$|^Official audio$|^Artist channel$/.test(n)),
       match.channel].filter(Boolean).join(', ');
     return h('li', { class: 'match' + (match && !song.use ? ' out' : '') },
       h('div', {}, h('b', {}, track.title), h('small', {}, track.artist)),
@@ -196,25 +200,33 @@ export function sendToYouTube(playlist, save) {
     const text = uncertain ? `YouTube never confirmed that it created “${name}”. The app looks for it on your channel first, and only makes one if there is none.`
       : `“${name}” has ${done} of ${total} songs. Continuing ${update ? 'finishes the changes to' : 'adds the rest to'} the same playlist, with no repeats.`;
     show(error && error.known !== 'uncertain' && problem(error), h('p', {}, text),
-      h('progress', { max: total, value: done, 'aria-label': 'Songs saved' }),
-      h('div', { class: 'sheet-actions' }, button('Set aside',
-        async () => { try { await youtube('abandon'); begin(); } catch (e) { unfinished(e); } }),
-        button(uncertain ? 'Look and continue' : 'Continue saving', () => saveAll('resume'), { kind: 'primary' })));
+      !uncertain && h('progress', { max: total, value: done, 'aria-label': 'Songs saved' }),
+      h('p', { class: 'hint' }, uncertain ? 'If you stop, the app still looks for it the next time you save.'
+        : 'If you stop, the playlist stays on YouTube as it is now. Saving again later goes on with it.'),
+      h('div', { class: 'sheet-actions' }, button('Stop this save', stop),
+        button(uncertain ? 'Look and continue' : 'Continue saving', () => saveAll('resume', {}), { kind: 'primary' })));
   }
+  const stop = async () => { try { await youtube('abandon'); begin(); } catch (e) { unfinished(e); } };
   async function saveAll(action, value) {
     active = true;
     meter = bar(action === 'save' ? 'Preparing the playlist' : 'Looking at the playlist');
     show(meter.node);
     try { const result = await working(() => request(action, value)); active = false; done(result); } catch (error) {
       active = false;
-      if (error.known === 'gone') { playlist.sent = { ...playlist.sent, youtube: null }; save(); }
-      await begin(error);
+      const again = (theirs) => () => saveAll(action, { ...value, theirs, ...(action === 'save' ? { mode: 'update' } : {}) });
+      const copy = () => saveAll('save', { name: playlist.name, privacy: privacy || 'private', ids: ids(), ...(action === 'save' ? value : {}), mode: 'new' });
+      if (!s.dialog.isConnected) return;
+      if (error.known === 'changed') show(changedThere('YouTube', error, { keep: again('keep'), replace: again('replace'),
+        copy: action === 'save' ? copy : async () => { await youtube('abandon'); copy(); } }));
+      else if (error.known === 'gone') show(goneThere(error, { look: again(null), copy: action === 'save' && copy }),
+        action === 'resume' && h('div', { class: 'sheet-actions' }, button('Stop this save', stop)));
+      else await begin(error);
     } finally { meter = null; }
   }
   /** The mark ties this playlist to the one on YouTube. It is stored first, so even a crash in between does not separate them. */
   async function request(action, value) {
     if (!playlist.sent?.mark) { playlist.sent = { ...playlist.sent, mark: crypto.randomUUID() }; await persist(playlist); }
-    const result = await youtube(action, value && { ...value, mark: playlist.sent.mark });
+    const result = await youtube(action, { ...value, mark: playlist.sent.mark });
     // An unfinished save that was continued here may belong to another playlist.
     const owner = [playlist, state.draft, ...state.playlists].find((p) => p?.sent?.mark && p.sent.mark === result.mark);
     if (owner) { owner.sent = { ...owner.sent, youtube: { url: result.url } }; await persist(owner); if (owner === playlist) save(); }
@@ -223,19 +235,18 @@ export function sendToYouTube(playlist, save) {
   }
 
   function done(result) {
-    const title = result.already ? `“${result.name}” is on YouTube already, and nothing changed since.`
-      : `“${result.name}” is ${result.updated ? 'up to date on' : 'on'} YouTube`;
     const refused = new Set(result.refused), left = result.own ? songs.filter((x) => !x.match || !x.use || refused.has(x.match.id)) : [],
       out = new Set(left);
-    const text = () => (out.size ? songs.length - out.size + ' of ' : '') + plural(result.own ? songs.length : result.count,
-      'song') + ', saved to ' + (status.channel || 'your channel');
-    const finish = () => finished({ title, detail: text(), open: 'Open on YouTube', url: result.url, close: () => s.close() }),
-      top = h('div', {}, finish());
+    privacy = result.privacy || result.wantedPrivacy;
+    const total = result.own ? songs.length : result.ids.length;
+    const finish = () => finished({ ...outcome('YouTube', result, { have: result.own ? total - out.size - result.out.length : result.count, total,
+      to: status.channel || 'your channel', who: WHO }), open: 'Open on YouTube', url: result.url, close: () => s.close() });
+    const top = h('div', {}, finish());
     /** Add one more video to the playlist that was just saved, in the song's own place. */
     const add = (song, video) => working(async () => {
       const wanted = [...new Set(songs.filter((x) => x === song || !out.has(x)).map((x) => (x === song ? video.id : x.match.id)))];
-      const { refused: no } = await request('save', { name: result.name, privacy, ids: wanted, mode: 'update' });
-      if (no.includes(video.id)) throw new Error('YouTube does not allow that video in a playlist. Choose another.');
+      result = await request('save', { name: result.name, privacy, ids: wanted, mode: 'update' });
+      if (result.refused.includes(video.id)) throw new Error('YouTube does not allow that video in a playlist. Choose another.');
       await keep(song, { ...video, candidates: song.match?.candidates, chosen: true });
       out.delete(song);
       top.replaceChildren(finish());
@@ -248,8 +259,7 @@ export function sendToYouTube(playlist, save) {
     const other = (track, take) => h('div', { class: 'row' }, link('Find on YouTube', searchPage(track)),
       button('Paste a link', (e) => choose(byTrack.get(track), e.currentTarget,
         (v) => take({ title: v.title, take: () => add(byTrack.get(track), v) }))));
-    const copy = () => saveAll('save', { name: result.name, privacy, ids: ids(), mode: 'new' });
-    show(top, missingSongs([...byTrack.keys()], { find, other }), result.already && deletedThere('YouTube', copy));
+    show(top, missingSongs([...byTrack.keys()], { find, other }));
     body.querySelector('.sent .primary')?.focus();
   }
 
