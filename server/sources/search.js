@@ -5,7 +5,7 @@ import { leads } from './names.js';
 import { askWikidata, SONGS_CALLED } from './wikidata.js';
 
 const PATIENCE = 5500; // milliseconds. Whatever has arrived by then is the answer
-const FIRST = 3500; // one slow service must leave time for the rest
+const FIRST = 3500; // after this the slower service is not waited for alone
 const COMPARED = 25;
 const clean = (songs) => songs.map(({ title, artist, album }) => ({ title, artist, album }));
 
@@ -94,26 +94,34 @@ export function createSearch({ begin, json }, { recognise }) {
     for (const { reference_mbid: id, score } of ties || []) heard.set(id, (heard.get(id) || 0) + (Number(score) || 0));
     return songs.map((t, i) => ({ ...t, recording: known[i]?.recording || t.recording, heard: heard.get(known[i]?.recording) || 0 }));
   }
+  /**
+   * Famous songs for a query with a slip in it. Only the search by name forgives every typing error, so the title it understood is
+   * looked for. When it understood nothing better, the slip may be the title of an unknown song. Then near words are looked for.
+   */
+  function nearly(query, plain) {
+    const [best] = rank(query, plain), read = best ? words(best.title + ' ' + best.artist) : [];
+    const corrected = best && words(query).some((word) => !read.includes(word)) ? core(best.title) : null;
+    return byFame(query, corrected || query, !corrected);
+  }
   return {
     /** Songs by name, from all music. What was typed is never written to disk. */
     search: begin(async (query) => {
       if (!words(query).length) return [];
-      const until = Date.now() + PATIENCE, soon = (task, most = PATIENCE) => within(Math.min(most, until - Date.now()), task.catch(() => null));
-      const [plain, famous] = await Promise.all([byName(query), byFame(query)].map((task) => soon(task, FIRST)));
-      if (!plain && !famous) throw new Error('No service answered.');
-      // Only the search by name forgives every typing error. The title it understood is then looked for among the famous songs.
-      const [best] = rank(query, plain || []), read = best ? words(best.title + ' ' + best.artist) : [];
-      const corrected = best && words(query).some((word) => !read.includes(word)) ? core(best.title) : null;
-      // When it understood nothing better, the slip may be the title of an unknown song. Then famous songs are searched for near words.
-      const again = famous && !famous.length && until - Date.now() > 500;
-      const second = again ? await soon(byFame(query, corrected || query, !corrected)) : null;
-      const all = [...(plain || []), ...(famous || []), ...(second || [])], first = rank(query, all);
-      if (first.length > 1 && until - Date.now() > 300) {
-        // Only the ones at the top are compared; the rest keep their place.
-        const heard = await soon(withListeners(first.slice(0, COMPARED)));
-        if (heard) return clean(rank(query, [...heard.map((t) => ({ ...t, fame: fameOf(t, all) })), ...all]));
+      const until = Date.now() + PATIENCE, left = () => until - Date.now();
+      const soon = (task) => within(left(), task.catch(() => null));
+      const naming = soon(byName(query)), knowing = soon(byFame(query)), late = {};
+      const plain = await naming;
+      let famous = await within(Math.max(0, left() - (PATIENCE - FIRST)), knowing, late), heard = null;
+      if (famous === late) {
+        // Meanwhile, listeners say something about the songs that are here already.
+        [famous, heard] = await Promise.all([knowing, soon(withListeners(rank(query, plain || []).slice(0, COMPARED)))]);
       }
-      return clean(first);
+      if (!plain && !famous) throw new Error('No service answered.');
+      const again = famous && !famous.length && left() > 500 ? await soon(nearly(query, plain || [])) : null;
+      const all = [...(plain || []), ...(famous || []), ...(again || [])], first = rank(query, all);
+      // Only the ones at the top are compared; the rest keep their place.
+      if (!heard && first.length > 1 && left() > 300) heard = await soon(withListeners(first.slice(0, COMPARED)));
+      return clean(rank(query, [...(heard || []).map((t) => ({ ...t, fame: fameOf(t, all) })), ...all]));
     }),
   };
 }

@@ -234,6 +234,14 @@ test('search: one slow service does not use up the time of the others', async ()
   }).s;
   assert.equal((await s.search('i will survive'))[0].artist, 'Gloria Gaynor');
 });
+test('search: what a slow service still knows in time is used', async () => {
+  const s = sources(async ({ path: p }) => {
+    if (p !== '/sparql') return p.includes('recording-search') ? [{ recording_name: 'Broken Dreams', artist_credit_name: 'Guys' }] : [];
+    await new Promise((r) => setTimeout(r, 4300));
+    return rows([{ item: 'q', title: 'Dreams', artist: 'Fleetwood Mac', fame: 30, weight: 90 }]);
+  }).s;
+  assert.equal((await s.search('dreams'))[0].artist, 'Fleetwood Mac');
+});
 test('search: one song under an artist’s name in two scripts is one line', async () => {
   const { s } = sources(({ path: p, body }) => {
     if (p === '/sparql') return rows([{ item: 'q', title: 'Nour El Ain', artist: 'Amr Diab', fame: 6, weight: 40 }]);
