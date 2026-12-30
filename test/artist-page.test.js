@@ -18,7 +18,7 @@ const world = (over = {}, options) => sources((call) => {
   const { host, path: p, body, query } = call, sparql = p === '/sparql' ? query.get('query') : '';
   const kind = p.includes('acr-lookup') ? 'song' : p.includes('similar-artists') ? 'similar' : host === 'en.wikipedia.org' ? 'text'
     : p.endsWith('/release-group') ? 'albums' : host === 'coverartarchive.org' ? 'cover' : p === '/oembed' ? 'card' : host === 'musicbrainz.org' ? 'more'
-      : /P2397/.test(sparql) ? 'links' : /P463/.test(sparql) ? 'likeness' : sparql ? 'facts' : 'rest';
+      : /\?born/.test(sparql) ? 'records' : /P2397/.test(sparql) ? 'links' : /P463/.test(sparql) ? 'likeness' : sparql ? 'facts' : 'rest';
   const answers = {
     song: () => lookup(body, { 'Prince|Kiss': { artist: PRINCE }, 'Prince|Obia': { artist: OTHER } }),
     links: () => rows(LINKS.map(([what, value]) => ({ mb: PRINCE, item: 'Q1', what, value }))),
@@ -31,7 +31,7 @@ const world = (over = {}, options) => sources((call) => {
       [mbid(13), 'genre', 'funk'], [mbid(13), 'band', mbid(14)], [mbid(14), 'genre', 'funk'],
       [mbid(15), 'genre', 'funk'], [mbid(15), 'works', '1'], [mbid(16), 'genre', 'funk'], [mbid(16), 'works', '60']].map(([mb, what, value]) => ({ mb, what, value }))),
     card: () => ({ title: 'Prince', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' }),
-    cover: () => picture('cover'), more: () => ({ name: 'Prince', genres: [], relations: [] }), rest: () => [],
+    cover: () => picture('cover'), more: () => ({ name: 'Prince', genres: [], relations: [] }), rest: () => [], records: () => rows([]),
   };
   return (over[kind] || answers[kind])(call);
 }, options);
@@ -105,11 +105,13 @@ test('artist page: album covers come from the archive once, and only for a real 
   await assert.rejects(s.albumCover('../x'));
 });
 test('artist page: song covers and genres are not held up by it', async () => {
-  const at = [], { s } = world({ song: ({ body }) => { at.push(body[0].recording_name); return []; } },
+  const at = [], records = [], { s } = world({ song: ({ body }) => { at.push(body[0].recording_name); return []; },
+    records: () => { records.push(at.length); return rows([]); } },
     { cacheDir: folder('turn'), pace: { 'labs.api.listenbrainz.org': 60, 'musicbrainz.org': 0, 'query.wikidata.org': 0 } });
   const all = [s.artistPage('Prince', { titles: ['Page'] }), s.artwork('Prince', 'Cover'), s.genres([{ name: 'Prince', songs: ['Genre'] }])];
   await Promise.allSettled(all);
-  assert.equal(at[0], 'Cover'); assert.ok(at.indexOf('Genre') <= 2, at.join());
+  // A cover asks Wikidata first, and ListenBrainz only about what is not known there.
+  assert.ok(records[0] <= 1, 'asked at once'); assert.ok(at.indexOf('Cover') <= 1, at.join()); assert.ok(at.indexOf('Genre') <= 2, at.join());
 });
 test('the text ends with a whole sentence', () => {
   assert.deepEqual(shorten('One is here. Two is there.'), { text: 'One is here. Two is there.', shortened: false });

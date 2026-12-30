@@ -13,7 +13,7 @@ const HOST = '127.0.0.1:8791', ORIGIN = 'http://' + HOST, KEY = 'a'.repeat(32);
 before(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-server-'));
   const artistPage = async (name, { titles, id }) => (name === 'Known' ? { name, titles, id } : null), albumCover = async () => Buffer.from('jpeg');
-  const sources = { artistPage, albumCover, similar: async () => ({ reached: true, lists: [] }), genres: async (artists) => artists.map(() => ({ genres: ['jazz'] })), spotifyUri: async () => null, clearCache: async () => { cleared++; }, prepare: async (songs) => { prepared.push(...songs); }, artistPhoto: async (artist) => (artist === 'Known' ? { image: '/api/artist-image?x', source: 'commons' } : null), artistImage: async () => Buffer.from([0x89, 1]), stop: () => { stopped++; }, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
+  const sources = { artistPage, albumCover, similar: async () => ({ reached: true, lists: [] }), genres: async (artists) => artists.map(() => ({ genres: ['jazz'] })), spotifyUri: async () => null, clearCache: async () => { cleared++; }, prepare: async (songs) => { prepared.push(...songs); }, areas: async (songs) => songs.map(() => 'France'), artistPhoto: async (artist) => (artist === 'Known' ? { image: '/api/artist-image?x', source: 'commons' } : null), artistImage: async () => Buffer.from([0x89, 1]), stop: () => { stopped++; }, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
   server = createServer({ dataDir: dir, sources, onCallback: (q) => (/state=mine/.test(q) ? callbacks.push(q) : false), fetch: (...a) => upstream(...a) });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
 });
@@ -65,6 +65,13 @@ test('a list can be named in one go before its covers are asked for', async () =
   assert.equal((await prepare({ songs: [['A', 'B']] })).status, 204); assert.deepEqual(prepared, [['A', 'B']]);
   for (const songs of [null, [['A']], [['A', 7]], Array(51).fill(['A', 'B'])]) assert.equal((await prepare({ songs })).status, 400);
   await lookups(false); assert.equal((await prepare({ songs: [['A', 'B']] })).status, 403);
+});
+test('areas of artists are given only for songs, to this app, with lookups on', async () => {
+  const areas = (body, headers) => call('/api/areas', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  await lookups(true);
+  assert.deepEqual(JSON.parse((await areas({ songs: [['A', 'B']] })).text), { areas: ['France'] });
+  assert.equal((await areas({ songs: [['A']] })).status, 400); assert.equal((await areas({ songs: [['A', 'B']] }, { Origin: 'https://evil.example' })).status, 403);
+  await lookups(false); assert.equal((await areas({ songs: [['A', 'B']] })).status, 403);
 });
 test('pictures: none is an empty answer, not an error, and only the two known sources can be asked for', async () => {
   await lookups(true);
