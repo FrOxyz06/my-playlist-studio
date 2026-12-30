@@ -190,6 +190,14 @@ app.whenReady().then(async () => {
     await reload(); await until(() => document.querySelector('.shelf-item'), 'shelf'); await run(() => document.querySelector('.shelf-item').click()); await sleep(200); assert.deepEqual(await titles(), kept);
     await click('More'); await sleep(100); await click('Delete playlist'); await until(() => !document.querySelector('.shelf-item'), 'deleted'); await click('Undo'); await until(() => document.querySelector('.shelf-item'), 'restored');
   });
+  await check('the last playlist is there before the history has been read, and what is pressed meanwhile still works', async () => {
+    const before = await keys();
+    page.reload();
+    await within(400, () => document.querySelectorAll('.track').length, 'the last playlist');
+    assert.deepEqual(await keys(), before);
+    await click('Different songs');
+    await until((old) => { const now = [...document.querySelectorAll('.track')].map((r) => r.dataset.key); return now.length === old.length && now.join() !== old.join(); }, 'other songs', before);
+  });
   await check('an import can be undone', async () => {
     const before = await run(async () => (await import('/src/ui/state.js')).state.summary.plays);
     await drop('StreamingHistory_music_1.json', JSON.stringify([{ endTime: '2024-02-02 10:00', artistName: 'Constructor', trackName: '__proto__', msPlayed: 200000 }, { endTime: '2024-02-03 10:00', artistName: '__proto__', trackName: 'Constructor', msPlayed: 200000 }])); await until(() => /Added 2 plays/.test(document.getElementById('toasts').innerText), 'odd names');

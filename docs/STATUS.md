@@ -11,13 +11,14 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Task | State |
 | --- | --- |
 | Baseline: engineering, design, testing, independent ratings | Done |
-| Home, artist pages, Artists and genres | Problems of the first review fixed, in the second review |
+| Home, artist pages, Artists and genres | Approved, being joined with saving |
 | Reliability and editing | Approved in the second review, merged |
 | Lookups: genres, artist pictures, search, right covers | Approved in the third check, merged |
-| Artist page data: short text, albums, similar artists, links | Built, in review |
-| Recommendations: guests, simple baselines, discovery test, fast reopening | Review problems fixed. Accepted after one run on the owner's real history, being merged |
+| Artist page data: short text, albums, similar artists, links | Approved. Speed, links and stricter similar artists being improved |
+| Covers that do not wait for one slow service | Running |
+| Recommendations: guests, simple baselines, discovery test, fast reopening | Approved, merged. Artist countries come too late for the first list; being fixed in the lookups |
 | Saving to Spotify and YouTube | Approved in the fourth check, merged. Rejected twice before for losing songs added by hand. Simulated accounts only |
-| Settings, search, *Your listening* and *Make* after the design specification | Rejected by review (1 blocker, 4 important problems), being fixed |
+| Settings, search, *Your listening* and *Make* after the design specification | Approved, being joined with saving |
 | Combining, full test, second rating | Later |
 
 ## Decisions of this round

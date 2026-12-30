@@ -5,6 +5,7 @@ import { addPlaylist, ask, bus, changed, colorOf, desktop, keep, loadPlaylists, 
 import { addTrack, everywhere, focusFind, hasEditor, onNavigate, onOpen, redraw, renderMake, songItem, startField, startWith, undo } from './make.js';
 import { renderGenres } from './genres.js';
 import { renderListening } from './listening.js';
+import * as store from './store.js';
 import { deleteEverything, renderSettings } from './settings.js';
 import { stripes } from './strata.js';
 import { sendToSpotify } from './send.js';
@@ -244,15 +245,30 @@ bus.addEventListener('playlists', drawSidebar);
 bus.addEventListener('accounts', drawTitlebar);
 bus.addEventListener('online', () => { redraw(); enrich(); });
 
+/**
+ * Show the last playlist while the history is still being read. The page looks in the storage itself, because the worker is only just
+ * starting. Anything pressed meanwhile is answered once the history is there.
+ */
+async function openEarly() {
+  const [summary, playlists] = await Promise.all([store.get('kv', 'opening'), store.all('playlists')]);
+  if (!summary?.ready || !playlists.some((p) => p.id === 'draft' && p.tracks.length)) return null;
+  setSummary(summary);
+  await loadPlaylists(playlists);
+  go('make');
+  return summary;
+}
+
 async function start() {
   drawTitlebar(); drawSidebar();
   let signedIn = false, problem = null;
   const session = spotify.start().then((v) => { signedIn = v; }, (error) => { problem = error; });
   try {
-    const summary = await ask('load');
+    const loading = ask('load');
+    loading.catch(() => {}); // reported below, once it is waited for
+    const early = await openEarly().catch(() => null), summary = await loading;
     setSummary(summary);
-    await loadPlaylists();
-    go('make');
+    if (!early) await loadPlaylists();
+    if (!early || summary.plays !== early.plays) go('make');
     if (summary.migrated) { toast(`Moved ${plural(summary.migrated, 'play')} over from your earlier version.`); if (!online.asked()) askOnline(); }
   } catch (error) { main.replaceChildren(h('div', { class: 'welcome' }, h('div', {}, h('h1', {}, 'Your library could not be opened'), h('p', { class: 'lead' }, error.message + ' Nothing has been deleted.')), h('div', { class: 'row' }, button('Try again', () => location.reload(), { kind: 'primary' }), button('Delete everything', () => confirmSheet('Start over with an empty library?', 'This deletes the listening history, kept playlists and taste settings on this computer. You can import your history again afterwards.', 'Delete everything', () => deleteEverything(go)), { kind: 'danger' })))); return; }
   await session;

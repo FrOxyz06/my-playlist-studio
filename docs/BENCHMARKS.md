@@ -1,6 +1,13 @@
 # Benchmarks
 
-Run them yourself with `npm run bench -- path/to/your/history`. It prints totals, never song names.
+Run them yourself. They print totals, never song names.
+
+| Command | What it does |
+| --- | --- |
+| `npm run bench -- path/to/your/history` | A real history |
+| `npm run bench -- --listener=all` | The sample and four generated listeners |
+| `npm run bench -- --task=speed` | 200,000 plays |
+| `node bench/discovery.js` | New music. Asks ListenBrainz for about 50 lists the first time |
 
 ## How it works
 
@@ -10,6 +17,7 @@ The benchmark stops the clock at ten monthly points in a listening history. At e
 - **Forgotten:** the same, but only for songs not played in the previous weeks. This is hard, because most such songs never return.
 - **Seeded:** start from one song of a real listening session and count how many of the others are found.
 - **Chance:** random eligible songs.
+- **Simple rules:** plays that fade over 6 weeks, plays that fade over 6 months, and most played. For *Forgotten* they choose among songs not played lately. They get the same limit of songs per artist, and no other help.
 
 Settings were chosen on the first five months only. The last five are the *held-out* column. The interval is a bootstrap over months and p comes from a sign-flip test over months.
 
@@ -21,33 +29,150 @@ Settings were chosen on the first five months only. The last five are the *held-
 
 ## A real listener
 
-One year, about 30,000 plays of 3,400 songs, in the basic export format (no skip information). Totals only.
+One year, about 30,000 plays, in the basic export format (no skip information). Totals only. Each new version gets one run, three at most, and the count is published here. **Runs used for this version: 1 of 3.** It was not adjusted after that run.
 
-| Task | Chance | 1.0.21 | 2.0 | 2.0, held out | Difference | p |
+Share played in the next 28 days, on tuning months / held-out months / all ten. One number is all ten. An empty cell was not recorded.
+
+| | 2.0 | 2.0 before this change | Best simple rule (fading, 6 weeks) | 1.0.21 | Chance |
+| --- | --- | --- | --- | --- | --- |
+| Favorites | 93.6 / 95.5 / 94.6 | 94.4 / 95.7 / 95.0 | 94.4 / 96.0 / **95.2** | 88.7 | |
+| Lately | 94.1 / 96.0 / 95.0 | 93.4 / 95.4 / 94.4 | **95.2** | 92.6 | |
+| Forgotten | 17.9 / 25.9 / 21.9 | 14.4 / 25.3 / 19.8 | 18.4 / 32.0 / **25.2** | 5.2 | 6.7 |
+| Seeded | 18.4 / 24.1 / **21.3** | 21.4 | | 9.9 | |
+
+- **The simple rule is still ahead on *Forgotten*.** 2.0 is 3.3 points behind it (interval -9.4 to 2.3), and was 5.4 behind before. Most of the gap is in the held-out months. Ten months cannot say how large the difference really is.
+- *Favorites* and *Lately* are level with that rule, not better: -0.6 (interval -2.5 to 1.2) and -0.2 (-2.0 to 2.0). *Favorites* lost 0.4 points with this change.
+- *Different songs*, pressed 0 to 6 times. Favorites: 95.2, 90.4, 90.0, 90.8, 92.0, 89.2, 90.4. Forgotten: 21.6, 20.0, 15.6, 23.6, 19.2, 20.0, 20.0; each press changed 91.6% of it.
+
+An older table here compared an earlier 2.0 with 1.0.21 only. It is in the history of this file.
+
+## Against simple rules
+
+The earlier 2.0 beat 1.0.21 but was never compared with just counting plays. When it was, counting won almost everywhere. *Favorites*, *Lately* and *Forgotten* now learn from the listener's own past months which way of counting works for them, and keep the rules about artists and order. Past months that cannot tell the ways apart change nothing. Days with a song count, not plays, so one night of repeats does not make a favorite.
+
+**Forgotten** means liked, played on at least two days, and not played for more than 60 days. The 60 days have not changed. Among those songs, the ones that went quiet lately now count for more, because they return more often. Half of the songs on a list have been quiet for more than 73 to 79 days, about as long as before. For loops it is 111 days, and was 143.
+
+### The listeners
+
+All are made up. The sample was written alongside the recommender. The other four were written before this change, to break its assumptions, and are in `bench/listeners.js`.
+
+| | Habit |
+| --- | --- |
+| Sample | The built-in sample |
+| Albums | Plays whole records in order, chosen by mood or because they are new |
+| Loops | Plays one song until tired of it, brings some back at random, and leaves the radio on |
+| Routines | Fixed playlists for work, sport and Sundays, a few songs swapped now and then, holiday and December lists |
+| Explorer | A new scene every few weeks, keeps a few finds |
+
+### Result on held-out months
+
+Points above or below the best simple rule, over five new random versions of each listener. These months were looked at twice, once for the previous version and once for this one. Settings were chosen on the tuning months both times. The best rule is picked afterwards for each row, which favors the rules. *First* is the 2.0 that had never been compared with simple rules.
+
+| | Favorites, first | now | Lately, first | now | Forgotten, first | now |
 | --- | --- | --- | --- | --- | --- | --- |
-| Forgotten | 6.7% | 5.2% | **16.5%** | 19.2% | +11.3 (7.8 to 15.1) | .002 |
-| Seeded | n/a | 9.9% | **20.0%** | 22.0% | +10.1 (7.3 to 12.9) | .002 |
-| Favorites | 18.2% | 88.7% | 88.9% | 89.9% | +0.2 (-2.1 to 2.8) | .955 |
-| Lately | 18.2% | 92.6% | 93.0% | 93.4% | +0.4 (-2.6 to 2.8) | .844 |
+| Sample | -3.8 | -0.7 | -1.0 | -0.5 | -4.2 | -0.4 |
+| Albums | -1.2 | +2.3 | +0.5 | +2.7 | -2.2 | -0.4 |
+| Loops | -1.2 | **-1.1** | -0.9 | **-2.0** | -0.4 | +0.1 |
+| Routines | -4.7 | +1.2 | -1.2 | +0.9 | -16.6 | +9.2 |
+| Explorer | -1.7 | **-1.8** | -7.8 | **-2.5** | -0.3 | 0.0 |
+| Average | -2.5 | 0.0 | -2.1 | -0.3 | -4.8 | +1.7 |
 
-**Forgotten and Seeded improved. Favorites and Lately did not**: they were already close to the ceiling, and on the held-out months 2.0 scores slightly lower on both (89.9 against 90.6, 93.4 against 95.5), within noise.
+**A simple rule still wins in places.** For the explorer, most played is about two points better on *Favorites* and *Lately*. For loops, fading over 6 weeks is better on *Lately*, and the earlier 2.0 was too. On the sample, every list is still slightly behind. No single rule is best for everyone: fading over 6 weeks mostly leads on the sample and routines, most played leads for the explorer.
 
-What changed for those two is the shape of the list:
+What the rules do not do is make a list that plays well. On the sample, the best one repeats an artist back to back 1.5 times per playlist, and 2.0 never does.
+
+### The standard run
+
+`npm run bench -- --listener=all`, held-out months, share of songs played in the next 28 days.
+
+| | Chance | Fading, 6 weeks | Fading, 6 months | Most played | 1.0.21 | 2.0 | 2.0 against the best rule |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Sample, Favorites | 48.0 | **96.0** | 90.4 | 65.6 | 84.2 | 94.6 | -2.1, p = .141 |
+| Sample, Lately | 48.0 | **96.0** | 90.4 | 65.6 | 93.1 | 95.2 | -1.2, p = .344 |
+| Sample, Forgotten | 23.3 | 37.6 | 35.2 | 29.6 | 13.8 | **37.9** | -1.8, p = .188 |
+| Albums, Favorites | 19.2 | 32.8 | 23.2 | 16.8 | 28.2 | **37.1** | +1.4, p = .727 |
+| Albums, Lately | 19.2 | 32.8 | 23.2 | 16.8 | 29.1 | **42.6** | +3.1, p = .492 |
+| Albums, Forgotten | 13.1 | **19.2** | 14.4 | 15.2 | 16.5 | 12.8 | -3.8, p = .141 |
+| Loops, Favorites | 0.4 | **11.2** | 8.8 | 4.8 | 8.0 | 9.6 | -1.4, p = .438 |
+| Loops, Lately | 0.4 | **11.2** | 8.8 | 4.8 | 9.4 | 7.2 | -3.5, p = .016 |
+| Loops, Forgotten | 0.1 | 5.6 | **7.2** | 4.8 | 4.6 | 6.6 | -1.5, p = .313 |
+| Routines, Favorites | 34.8 | **94.4** | 85.6 | 60.8 | 80.6 | 93.8 | -2.2, p = .125 |
+| Routines, Lately | 34.8 | **94.4** | 85.6 | 60.8 | 92.0 | 93.6 | -1.4, p = .219 |
+| Routines, Forgotten | 4.0 | 10.4 | 1.6 | 0.0 | 0.0 | **21.6** | +10.8, p = .002 |
+| Explorer, Favorites | 5.5 | 75.2 | 77.6 | **78.4** | 77.4 | 75.2 | -3.4, p = .188 |
+| Explorer, Lately | 5.5 | 75.2 | 77.6 | **78.4** | 74.7 | 74.1 | -4.6, p = .094 |
+| Explorer, Forgotten | 0 | 0 | 0 | 0 | 0 | 0 | nothing came back |
+
+The last column covers all ten months, the others the held-out five.
+
+### Starting from a song
+
+Held-out months, share of the rest of a real sitting found.
 
 | | 1.0.21 | 2.0 |
 | --- | --- | --- |
-| Favorites: different artists | 79% | 90% |
-| Favorites: same artist twice in a row, per playlist | 0.72 | 0 |
-| Favorites: how often neighbouring songs belong together (0 to 1) | .195 | .382 |
-| Favorites: songs that change on *Different songs* | 57% | 34% |
-| Seeded: different artists | 44% | 78% |
-| Seeded: songs by the starting song's artist | 55% | 19% |
+| Sample | 35.9 | **38.9** |
+| Albums | **83.5** | 61.5 |
+| Loops | 0 | 0 |
+| Routines | 41.0 | **52.2** |
+| Explorer | 54.6 | 56.2 |
 
-The lower change on shuffle is a trade: lists stay closer to your best songs.
+**1.0.21 is much better for someone who plays whole records.** It fills the list with the chosen artist, and 2.0 limits how many songs one artist gets.
 
-That was one new list against the next. The button itself now leaves out what it showed before, see *Different songs* below.
+### Different songs
 
-### Staying close to a chosen song
+The button used to leave out everything it had shown, as long as the remaining songs scored at least 60% of an ordinary list. With a small history the good songs ran out and the lists fell close to chance. Now the songs on screen always make way, songs shown earlier are held back less with every press, and good ones return sooner.
+
+Nine rules were compared over six presses on the tuning months of all five listeners. Always putting unseen songs first, down to a limit of 60%, gave 54.3% on average, 47.8% at the worst press and 96 different songs out of 175. A limit of 80% gave 58.0%, 52.0% and 67 songs. The chosen rule gave 56.1%, 49.5% and 93. It costs about two points against the stricter limit and brings many more songs.
+
+Played later, after pressing 0 to 6 times, on held-out months of the sample (*Favorites*, chance 50%): 92, 81, 82, 80, 86, 83, 85%. Every press changes the whole list. *Forgotten* changes 74%, because in the early months too few songs qualify. The nine rules were compared before the counting of days, and not again.
+
+## New music
+
+A history cannot say whether someone would have liked a song they never played. This test comes close: take an invented listener, hide half of the artists, and count how many come back as suggestions. The lists of similar songs are real answers from ListenBrainz, saved once. Dream pop and metal were used for choosing settings. Jazz and rap were not, and neither was the fifth person, who plays French and North African music (20 artists, the others 12). The simple rule names the artists found in most of the lists of the person's own songs.
+
+From the first version of 2.0 to now. One number means there is nothing to compare.
+
+| | Dream pop, metal | Jazz, rap | French, North African |
+| --- | --- | --- | --- |
+| Hidden artists found, *mostly artists you've never played* | 73.5% to 78.5% | 73.5% to 91% | 29% to 34% |
+| The same by the simple rule | 70.5% | 90% | 24% |
+| The same, naming the most popular songs in the world | 0% | 0% | 0% |
+| Hidden artists found, *a mix of both* | 71% to 60.5% | 72% to 77.5% | 27% to 31% |
+| Songs by hidden artists, *mostly never played* | 29.5% to 19% | 32% to 22% | 18% to 14% |
+| Worldwide hits, *mostly never played* | 36.5% to 8% | 22% to 4% | 13% to 5% |
+| The same by the simple rule | 32% | 13% | 16% |
+| Worldwide hits, *a mix of both* | 36.5% to 2.5% | 22.5% to 4% | 13% to 2% |
+| By artists you know, *mostly artists you know* (aim 75%) | 20.5% to 62% | 24.5% to 61% | 17% to 33% |
+| By artists you know, *a mix of both* (aim 50%) | 14% to 52% | 16.5% to 51.5% | 7% to 31% |
+| By artists you know, *mostly never played* (aim 10%) | 5.5% to 8% | 9% to 8% | 3% to 8% |
+| New songs that change on *Different songs*, first press | 100% to 95.5% | 100% to 92.5% | 100% to 78% |
+| Never shown before, after pressing it twice | 14.5% to 86% | 29% to 74.5% | 89% to 73% |
+| The same, three times | 10% to 72.5% | 17% to 64% | 38% to 69% |
+
+- **The simple rule is close.** For jazz and rap it finds as many artists as the app. What the app adds there is fewer worldwide hits.
+- **Smaller scenes are helped by where artists are from.** When at least three favorites, and a quarter of them, come from countries that share a language, suggestions from there count up to three times as much. The strength was set once, not searched for. A sixth person, who plays music in Spanish (16 songs), was added afterwards as a check. For the other four, whose favorites are mostly in English, nothing changes.
+
+| | French, North African, without | with | Spanish, without | with |
+| --- | --- | --- | --- | --- |
+| Hidden artists found, *mostly never played* | 26% | **34%** | 38% | **42%** |
+| Hidden artists found, *a mix of both* | 25% | **31%** | 27% | 29% |
+| Worldwide hits, *mostly never played* | 9% | **5%** | 8% | **0%** |
+| Worldwide hits, *a mix of both* | 7% | **2%** | 3% | **0%** |
+
+- **The first list may not have this help yet.** ListenBrainz took about 17 seconds to say where 40 artists are from. The app waits 4 seconds at most, and uses the answer for the next list. When the service refuses, the order stays as it was.
+- Of the 20 French and North African songs, 16 have a list. Gims, Saad Lamjarred, ElGrandeToto and Hoba Hoba Spirit have none. The app tries up to 16 favorites, and says so when most have nothing to offer.
+- Genres cannot keep the hits out. Those of Stromae are dance-pop and electropop, the same as for Ava Max.
+- At most a quarter of the new songs goes with one starting song that the app picked, so a large scene does not crowd out a small one. That costs about three points on *a mix of both*. Most of the fall there has another cause: half of those songs now go to artists the person knows, as the choice promises.
+- *Songs by hidden artists* fell because a new artist now gets one song before anyone gets two.
+- *Mostly artists you know* cannot reach 75% for someone with few artists. The page says so, also when there are none.
+- A worldwide hit is one of about 980 most played songs on ListenBrainz. Fewer hits does not prove that people like the songs more.
+- An earlier table here used a weaker simple rule, and counted songs by several artists against the first version. Both made the gain look larger than it was.
+- These lists come from newer lookups than the ones this version was built with, where the service had begun to refuse one kind of question.
+
+## Staying close to a chosen song
+
+**Measured on the real listener with an earlier 2.0, and not again.**
 
 Seeded rewards guessing what comes next, and favorites are always a good guess. Judged on that number alone, 2.0 filled a playlist with favorites whatever song it started from. It now gives up about two points to stay closer. Twelve settings were compared over 690 starting songs, and this one was chosen for the balance, not for the highest score.
 
@@ -59,49 +184,34 @@ Seeded rewards guessing what comes next, and favorites are always a good guess. 
 | By the same artist or played near the song | 89% | 96% |
 | The same, for songs played fewer than four times | 49% | 73% |
 
-These were measured without the final ordering and averaged over starting songs instead of months, so the first row differs slightly from the table above. Whether the result feels closer has not been tested with listeners.
-
-## A made-up listener
-
-The built-in sample, which has skip information. It was written alongside the recommender, so treat this as a check for mistakes and not as evidence.
-
-| Task | 1.0.21 | 2.0 | p |
-| --- | --- | --- | --- |
-| Favorites | 81.4% | 86.7% | .002 |
-| Lately | 91.8% | 92.5% | .391 |
-| Forgotten | 20.1% | 31.4% | .002 |
-| Seeded | 34.7% | 35.7% | .248 |
-
-### Different songs
-
-The button used to rebuild the list with a little chance: 18% of the favorites changed. Now it leaves out every song it has shown, as long as songs remain that score at least 60% of the last song on an ordinary list. After that the ones shown longest ago come back, and the page says so. Measured on the made-up listener, who has only 278 songs:
-
-| Share played again within four weeks, after pressing 0 to 6 times | Changed each time | Chance |
-| --- | --- | --- |
-| Favorites: 87, 70, 68, 56, 56, 75, 72% | 100% | 52% |
-| Lately: 92, 75, 70, 78, 78, 73, 73% | 100% | 52% |
-| Forgotten: 32, 26, 31, 27, 30, 26, 32% | 74% | 26% |
-
-The first list is as good as before. The next ones score lower because the best songs have just been shown. A lower limit than 60% fell below chance after six presses. In the early months *Forgotten* has too few songs to change them all. Not measured on a real history.
+These were measured without the final ordering and averaged over starting songs instead of months, so the first row cannot be compared with the tables above. Whether the result feels closer has not been tested with listeners.
 
 ## Speed
 
-200,000 plays (60 MB, about 33,000 songs), measured in the app on the development PC.
+200,000 plays (60 MB, about 33,000 songs), measured in the app on the development PC, while other programs were running. *Before* was measured earlier on the same PC, when it may have been busier, so part of the gain in time may come from that.
 
-| | |
-| --- | --- |
-| Import, from file to saved | 1.7 s |
-| Build a playlist | 31 to 39 ms |
-| Search | 8 ms, about 0.1 s the first time |
-| Longest pause of the window during all of this | 27 ms |
-| Reopen the app to a visible playlist | 1.1 s |
-| Stored size | 3.4 MB, against about 20 MB as JSON |
+| | Before | Now |
+| --- | --- | --- |
+| Start the app to a visible playlist, middle value | 1.9 s | **0.69 s** (0.62 to 0.86, 12 starts) |
+| *Run the test*, until it is done | 8.1 s | 1.6 s |
+| Opening *Your genres* during that test | 7.6 s | **0.02 s** |
+| *Different songs* | 0.05 s | 0.05 s |
+| Memory, a minute after opening | 346 MB | 294 to 316 MB |
+| Memory, 20 seconds after the test | 433 MB | 504 MB |
+| Memory, 70 seconds after the test | not measured | 403 MB |
+| Stored size | 3.4 MB | 3.4 MB |
+
+The saved playlist now appears before the history has been read. The first change to it waits until that is done.
+
+Of the settled memory, about 95 MB is the page with the whole history. The rest is the app's frame: graphics 110 to 135 MB, the main process 73 MB, network 13 MB. After the test, memory stays higher for a while.
+
+Import took 1.7 s in an earlier measurement and was not compared again under equal conditions. The longest pause of the window during it was 151 ms this time, not 27 ms.
 
 ## What this does not show
 
-- One real person. Another listener may see different numbers.
+- One real person. The other listeners are invented, and invented habits are simpler than real ones.
 - Playing a song again is a stand-in for liking it.
-- Songs you have never played are not covered: nothing in a history can say whether you would have liked them.
+- Nobody has said whether they liked the new songs. The test with hidden artists only shows that suggestions point the right way.
 - Ten months overlap in the history they learn from, so p-values are approximate.
 
-A small learned model was also tried. It gained 1.6 points on favorites and nothing on forgotten songs, so it was left out.
+A small learned model was tried with the earlier version. It gained 1.6 points on favorites and nothing on forgotten songs, so it was left out.

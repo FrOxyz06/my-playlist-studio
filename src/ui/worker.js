@@ -2,17 +2,17 @@
 // or ranking thousands of songs never blocks a click.
 import { forgetOldDetails } from '../core/match.js';
 import { blend } from '../core/blend.js';
-import { alternatives, compose, preference, resolveSong } from '../core/compose.js';
-import { anchors, mergeCandidates } from '../core/discover.js';
+import { alternatives, compose, resolveSong, wanted } from '../core/compose.js';
+import { anchors, collect, ENOUGH, mergeCandidates, songsBy } from '../core/discover.js';
 import { createEngine } from '../core/engine.js';
 import { fillGenres } from '../core/fill.js';
-import { backtest } from '../core/evaluate.js';
 import { addPlays, emptyLibrary, fromLegacy, refresh } from '../core/history.js';
 import { ideas, overview, suspects, timeline } from '../core/insights.js';
 import { sampleLibrary } from '../core/sample.js';
 import { decodeText, readHistory } from '../core/reading.js';
 import { searchLibrary } from '../core/search.js';
 import { decodeGenres, decodeTaste, encodeGenres, encodeTaste } from '../core/share.js';
+import { nearHome } from '../core/places.js';
 import { artistKey, fold, songKey, table } from '../core/text.js';
 import { readHistoryZip } from '../core/zip.js';
 import * as store from './store.js';
@@ -40,6 +40,9 @@ const allGenres = () => table(autoGenres, genres); // what the owner typed alway
 
 function learn() {
   engine = library.song.length ? { ...createEngine(library, { genres: allGenres(), feedback: taste, never: sets(taste.never), muted: sets(taste.muted) }) } : null;
+  // The first playlist needs more than the first page does. Prepare that in the pause after it is drawn.
+  const mine = engine;
+  setTimeout(() => { if (mine && mine === engine) { void mine.neighbors.from; void mine.habits.favorites; } }, 500);
 }
 /** Without a history there is still a playlist to make: all of it new, around the songs that were chosen. */
 const bare = () => createEngine(emptyLibrary(), { feedback: taste, never: sets(taste.never) });
@@ -69,16 +72,17 @@ const describeTaste = (group) => ({
 });
 
 let asking = new AbortController(); // everything under way, given up at once when lookups are turned off
-async function api(route, song, mine, { limit, body } = {}) {
+async function api(route, about, mine, { limit, body } = {}) {
   if (!lookups || mine !== epoch) throw new Error('Lookups are off.');
   const signal = limit ? AbortSignal.any([asking.signal, limit]) : asking.signal;
   const post = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
   const response = await (body ? fetch('/api/' + route, { signal, ...post })
-    : fetch('/api/' + route + '?' + new URLSearchParams({ artist: song.artist, title: song.title }), { signal }));
+    : fetch('/api/' + route + '?' + new URLSearchParams(about), { signal }));
   if (!response.ok) throw new Error('offline');
   return response.json();
 }
 const PATIENCE = 14000; // milliseconds someone waits for new music. A list that comes later is there the next time
+const SHORT_WAIT = 4000; // for what only improves the order of new music
 
 /** Played artists that have no genre yet, most played first, each with their most played songs to tell who is meant. */
 function withoutGenres(amount, skip) {
@@ -104,37 +108,60 @@ function prepare(tracks) {
 let searching = 0; // background lookups step aside while someone waits for new music
 /** Unheard songs for a recipe. Lists are fetched once per starting song and kept for the session. */
 async function discover(engine, recipe, report) {
-  const starts = anchors(engine, recipe).filter((a) => a.title), id = starts.map((a) => a.key).join() + '|' + recipe.adventure;
+  const chosen = recipe.seeds.some((s) => s.type !== 'genre'), starts = anchors(engine, recipe, chosen ? ENOUGH : 2 * ENOUGH);
+  const id = starts.map((a) => a.key ?? a.artist).join();
   if (pools.get(id)?.until > Date.now()) return pools.get(id);
-  let done = 0, reached = false, whole = true;
-  const mine = epoch, limit = AbortSignal.timeout(PATIENCE);
-  const lists = [], queue = [...starts];
+  const mine = epoch, limit = AbortSignal.timeout(PATIENCE), answers = new Map(), lists = [], queue = starts.filter((a) => a.title);
+  let reached = false, found;
+  const similar = ({ key, artist, title }) => {
+    if (!answers.has(key)) answers.set(key, api('similar', { artist, title }, mine, { limit }).then((answer) => {
+      if (!answer.reached) throw new Error('offline');
+      reached = true;
+      return answer.lists;
+    }));
+    return answers.get(key);
+  };
+  const ask = {
+    similar: (t) => similar({ key: t.key ?? songKey(t.artist, t.title), title: t.title, artist: t.artist }),
+    search: (q) => api('search', { q }, mine, { limit }).then(({ songs }) => { reached = true; return songs; }),
+  };
+  const areasOf = (songs) => api('areas', null, mine, { body: { songs } }).then((r) => r.areas);
+  const home = areasOf(starts.filter((a) => a.title).map((a) => [a.artist, a.title])).catch(() => []); // while the lists are fetched
   searching++;
-  await Promise.all(Array.from({ length: 2 }, async () => { // the page has six connections in all; pictures and the search need theirs
-    for (let anchor; (anchor = queue.shift()); ) {
-      try {
-        const answer = await api('similar', anchor, mine, { limit });
-        reached ||= answer.reached;
-        for (const tracks of answer.lists) lists.push({ anchor, tracks });
-      } catch { whole = false; } // one missing list only makes the pool smaller
-      report({ done: ++done, total: starts.length });
-    }
-  })).finally(() => { searching--; });
+  try {
+    // An artist with one or two songs in the history says little, so better-known songs by them join in.
+    await Promise.all(recipe.seeds.filter((s) => s.type === 'artist').map(async ({ name }) => {
+      const have = queue.filter((a) => artistKey(a.artist) === artistKey(name));
+      if (have.length >= 3) return;
+      const songs = await songsBy(name, have, ask), more = songs.slice(0, 3 - have.length);
+      // They are new themselves, so they may be offered too.
+      if (songs.length) lists.push({ anchor: { artist: name, title: null, key: null, weight: 0.8 }, tracks: songs });
+      queue.push(...more);
+    }));
+    found = await collect(queue, similar, { enough: chosen ? Infinity : ENOUGH, report });
+  } finally { searching--; }
   if (mine !== epoch) throw new Error('Your history changed. Try again.');
-  const result = { pool: mergeCandidates(engine, lists, { adventure: recipe.adventure ?? 0.5 }), reached, until: whole ? Infinity : Date.now() + 60000 };
+  const { answered, asked, failed } = found, little = !chosen && answered < asked / 2 ? { answered, asked } : null;
+  const pool = mergeCandidates(engine, [...lists, ...found.lists]);
+  if (!pool.length && found.unsure) reached = false; // say so, and ask again next time
+  const result = { pool, reached, little, until: failed ? Date.now() + 60000 : Infinity };
+  // The service may take long to say where artists are from. A better order that comes late is there for the next list.
+  const ordered = nearHome(pool, home, areasOf).then((better) => { result.pool = better; });
+  await Promise.race([ordered, new Promise((r) => setTimeout(r, SHORT_WAIT))]);
+  if (mine !== epoch) throw new Error('Your history changed. Try again.');
   if (reached) { if (pools.size > 20) pools.delete(pools.keys().next().value); pools.set(id, result); }
   return result;
 }
 
 /** What other listeners play beside chosen songs that are not in this history: strengths by song and by artist. */
-async function nearby(strangers) {
+async function nearby(known, strangers) {
   const near = new Map(), mine = epoch, limit = AbortSignal.timeout(PATIENCE / 2);
   if (!lookups || sample) return near;
   await Promise.all(strangers.map(async (seed) => {
-    const answer = await api('similar', seed, mine, { limit }).catch(() => null), songs = new Map(), artists = new Map();
+    const answer = await api('similar', { artist: seed.artist, title: seed.title }, mine, { limit }).catch(() => null), songs = new Map(), artists = new Map();
     for (const list of answer?.lists || []) list.forEach((t, rank) => {
       const strength = 1 / (1 + rank / 10), raise = (map, key) => map.set(key, Math.max(map.get(key) || 0, strength));
-      raise(songs, songKey(t.artist, t.title)); raise(artists, artistKey(t.artist));
+      raise(songs, songKey(t.artist, t.title)); raise(artists, known.acts.key(t.artist));
     });
     if (songs.size) near.set(seed.key ?? songKey(seed.artist, seed.title), { songs, artists });
   }));
@@ -163,6 +190,25 @@ const WELL_KNOWN = [
   ["Ain't No Sunshine", 'Bill Withers', '1k1Bqnv2R0uJXQN4u6LKYt'],
 ].map(([title, artist, id]) => ({ title, artist, key: songKey(artist, title), uri: 'spotify:track:' + id }));
 
+const policy = self.trustedTypes?.createPolicy('studio', { createScriptURL: (url) => (url === '/src/ui/tester.js' ? url : '') });
+/** Judge past months in a second worker, which is closed afterwards. */
+function testMonths(library) {
+  const url = '/src/ui/tester.js', tester = new Worker(policy ? policy.createScriptURL(url) : url, { type: 'module' });
+  return new Promise((resolve, reject) => {
+    tester.onmessage = ({ data }) => resolve(data);
+    tester.onerror = () => reject(new Error('The test did not finish.'));
+    tester.postMessage(library);
+  }).finally(() => tester.terminate());
+}
+
+/** Keep the summary for the next start, so the window can show the last playlist before the history has been read. */
+function remembered() {
+  const now = summary();
+  if (!sample) store.put('kv', 'opening', now).catch(() => {}); // only a head start: the next opening does without
+  return now;
+}
+let loaded = Promise.resolve();
+
 const actions = {
   lookups({ on }) { lookups = on; if (!on) { asking.abort(); asking = new AbortController(); } },
   async load() {
@@ -182,7 +228,7 @@ const actions = {
       }
     }
     learn();
-    return { ...summary(), migrated };
+    return { ...remembered(), migrated };
   },
   async import({ files }, report) {
     const notes = [], nothing = []; let plays = [], read = 0;
@@ -206,12 +252,14 @@ const actions = {
     if (result.added || result.duplicates) library = result.library;
     let learned;
     // Save only what has been read back successfully, so no file can leave a library that will not open.
-    try { learn(); learned = summary(); if (library !== old) await saveLibrary(); } catch (error) { ({ library, genres, taste, autoGenres, sample } = shown); learn(); throw error; }
+    try { learn(); learned = remembered(); if (library !== old) await saveLibrary(); }
+    catch (error) { ({ library, genres, taste, autoGenres, sample } = shown); learn(); throw error; }
     pools.clear();
     before = result.added && old.song.length ? old : null;
     return { ...learned, canUndo: !!before, added: result.added, duplicates: result.duplicates, notes, read };
   },
-  async undoImport() { if (!before || sample) return summary(); library = before; before = null; epoch++; pools.clear(); learn(); await saveLibrary(); return summary(); },
+  async undoImport() { if (!before || sample) return summary(); library = before; before = null; epoch++; pools.clear(); learn();
+    await saveLibrary(); return remembered(); },
   sample() { before = null; ({ library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 })); sample = true; epoch++; taste = blankTaste(); autoGenres = table(); pools.clear(); learn(); return summary(); },
   async clear() {
     epoch++; before = null;
@@ -229,15 +277,16 @@ const actions = {
       const tracks = blend(known, recipe.friend, recipe, sets(taste.never)), shown = new Set(recipe.avoid), count = tracks.filter((t) => !t.locked && shown.has(t.key)).length;
       return { tracks, notes: count ? [{ kind: 'repeats', count, total: tracks.length }] : [] };
     }
-    let pool = [], reached = true;
-    if (recipe.newness > 0 && !sample && lookups) ({ pool, reached } = await discover(known, recipe, report));
+    let pool = [], reached = true, little = null;
+    if (recipe.newness > 0 && !sample && lookups) ({ pool, reached, little } = await discover(known, recipe, report));
     const strangers = engine ? recipe.seeds.filter((s) => s.type === 'song' && resolveSong(engine, s) === undefined && !engine.profile.artistIndex.has(artistKey(s.artist))) : [];
-    const near = strangers.length ? await nearby(strangers) : null;
+    const near = strangers.length ? await nearby(known, strangers) : null;
     const result = compose({ ...known, near, clock: Date.now() }, recipe, pool);
     prepare(result.tracks);
     // Say so when a chosen song has nothing to do with the rest, instead of letting it look like a match.
     const lost = strangers.find((s) => !library.tracks.some((t) => { const n = near.get(s.key); return n && (n.songs.has(t.key) || n.artists.has(artistKey(t.artist))); }));
     if (lost && !recipe.newness) result.notes.unshift({ kind: 'stranger', name: lost.title });
+    if (little && result.tracks.some((t) => t.isNew)) result.notes.unshift({ kind: 'little-known', ...little });
     if (recipe.newness > 0 && !reached) result.notes.unshift({ kind: 'offline' });
     if (recipe.newness > 0 && sample) result.notes.unshift({ kind: 'sample' });
     return result;
@@ -255,7 +304,7 @@ const actions = {
     await saveTaste();
   },
   async feedback({ track, value }) {
-    const artist = artistKey(track.artist), clamp = (n) => Math.max(-4, Math.min(4, n));
+    const artist = track.act ?? (engine || bare()).acts.key(track.artist), clamp = (n) => Math.max(-4, Math.min(4, n));
     taste.songs[track.key] = clamp((taste.songs[track.key] || 0) + value);
     taste.artists[artist] = clamp((taste.artists[artist] || 0) + value / 3);
     if (value > 0) delete taste.shown[track.key];
@@ -267,15 +316,16 @@ const actions = {
     taste[group][type] = list;
     await saveTaste();
     learn();
-    return summary();
+    return remembered();
   },
 
   search: ({ query }) => (engine ? { ...searchLibrary(engine, query), genres: genreList().filter((g) => g.includes(fold(query))).slice(0, 3) } : { songs: [], artists: [], genres: [] }),
   overview: ({ period }) => (engine ? overview(engine, period) : null),
   suspects: () => (engine ? suspects(engine) : []),
-  backtest: () => ({ favorites: backtest(library, { genres: engine.genres }), forgotten: backtest(library, { flavor: 'forgotten', genres: engine.genres }) }),
+  backtest: () => testMonths(library),
   /** Favorites to start from, one per artist. `skip` moves on to the next ones, and starts again after the last. */
-  starters: ({ skip = 0 } = {}) => { if (!engine) { const at = skip % WELL_KNOWN.length; return WELL_KNOWN.slice(at, at + 6); } const score = preference(engine.profile, 'favorites'), seen = new Set(), out = [];
+  starters: ({ skip = 0 } = {}) => { if (!engine) { const at = skip % WELL_KNOWN.length; return WELL_KNOWN.slice(at, at + 6); }
+    const score = wanted(engine, 'favorites'), seen = new Set(), out = [];
     for (const s of [...score.keys()].sort((a, b) => score[b] - score[a])) { const a = engine.profile.artistOf[s]; if (seen.has(a) || !score[s]) continue; seen.add(a); out.push({ ...library.tracks[s], plays: engine.profile.counted[s] }); if (out.length === 60) break; }
     const at = out.length ? skip % out.length : 0;
     return out.slice(at, at + 6); },
@@ -327,7 +377,7 @@ const actions = {
   },
 
   tasteCard({ name }) {
-    const score = preference(engine.profile, 'favorites');
+    const score = wanted(engine, 'favorites');
     return encodeTaste(name, [...score.keys()].filter((s) => score[s] > 0).sort((a, b) => score[b] - score[a]).slice(0, 300).map((s) => ({ title: library.tracks[s].title, artist: library.tracks[s].artist, uri: library.tracks[s].uri, weight: score[s] })));
   },
   readTaste: ({ text }) => decodeTaste(text),
@@ -344,6 +394,15 @@ const forgetOld = () => store.change('matches', (match) => forgetOldDetails(matc
 forgetOld();
 setInterval(forgetOld, 6 * 3600000);
 
+// These do not need the history, so they are answered while it is still being read.
+const AT_ONCE = new Set(['load', 'lookups', 'playlists', 'savePlaylist', 'deletePlaylist', 'match', 'saveMatch', 'readTaste']);
+async function run(id, action, value) {
+  if (!AT_ONCE.has(action)) await loaded;
+  return actions[action](value || {}, (progress) => self.postMessage({ id, progress }));
+}
 self.onmessage = async ({ data: { id, action, value } }) => {
-  try { self.postMessage({ id, value: await actions[action](value || {}, (progress) => self.postMessage({ id, progress })) }); } catch (error) { self.postMessage({ id, error: error.message || 'Something went wrong.' }); }
+  const answer = run(id, action, value);
+  if (action === 'load') loaded = answer.catch(() => {});
+  try { self.postMessage({ id, value: await answer }); }
+  catch (error) { self.postMessage({ id, error: error.message || 'Something went wrong.' }); }
 };

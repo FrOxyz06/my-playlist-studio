@@ -97,7 +97,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
         else { allowed = url.searchParams.get('on') === '1'; if (!allowed) sources.stop(); }
         return reply(200, {});
       }
-      if (route === '/api/genres' || route === '/api/prepare') {
+      if (['/api/genres', '/api/prepare', '/api/areas'].includes(route)) {
         if (req.method !== 'POST') return send(405);
         if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');
         if (!allowed) return send(403, 'Lookups are off.');
@@ -107,6 +107,11 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
           const songs = readSongs(body);
           if (songs) sources.prepare(songs).catch(() => {});
           return send(songs ? 204 : 400);
+        }
+        if (route === '/api/areas') {
+          const songs = readSongs(body);
+          if (!songs) return reply(400, { error: 'Invalid songs.' });
+          try { return reply(200, { areas: await sources.areas(songs) }); } catch { return reply(502, { error: 'The music service could not be reached.' }); }
         }
         const asked = readArtists(body);
         if (!asked) return reply(400, { error: 'Invalid artists.' });

@@ -342,3 +342,16 @@ test('new music is found while a page of covers loads, not after it', async () =
   await all;
   assert.ok(first <= 12, first + ' covers came first');
 });
+test('areas: asked for many artists at once, remembered, and a failure is neither "unknown" nor kept', async () => {
+  let down = true;
+  const { s, count } = sources(({ path: p, body }) => {
+    if (p.includes('acr-lookup')) return lookup(body, { 'A|S': { artist: mbid(1) }, 'B|S': { artist: mbid(2) } });
+    if (!p.includes('metadata/artist')) return [];
+    return down ? refuse(500) : [{ artist_mbid: mbid(2), area: 'Mali' }, { artist_mbid: mbid(1) }];
+  });
+  const songs = [['A', 'S'], ['B', 'S'], ['Nobody', 'S']];
+  assert.deepEqual(await s.areas(songs), [undefined, undefined, null]);
+  down = false; const before = count('metadata/artist');
+  assert.deepEqual(await s.areas(songs), [null, 'Mali', null]); assert.deepEqual(await s.areas(songs), [null, 'Mali', null]);
+  assert.equal(count('metadata/artist') - before, 1);
+});
