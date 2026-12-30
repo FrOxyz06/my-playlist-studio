@@ -41,6 +41,7 @@ export function update(changes, { fresh = false } = {}) {
   if (fresh) { playlist.tracks = []; playlist.recipe = newRecipe({ length: playlist.recipe.length, perArtist: playlist.recipe.perArtist }); playlist.named = false; playlist.sent = {}; }
   Object.assign(playlist.recipe, { avoid: [] }, changes); // another recipe may bring back any song
   playlist.stale = true;
+  save(); // at once, so a window closed during a slow search opens with this choice and builds it then
   drawRecipe();
   recompose();
 }
@@ -53,6 +54,7 @@ export function startWith(changes, go) {
 function replaceDraft(draft, go) {
   const old = state.draft;
   state.draft = draft;
+  saveSoon(draft);
   go();
   if (old?.tracks.length) toast('Started a new playlist.', { label: 'Bring back the last one', run: () => { state.draft = old; saveSoon(old); go(); } });
 }
@@ -107,6 +109,7 @@ function again() {
   ask('shown', { keys: tracks.filter((t) => !t.locked && !t.isSeed).map((t) => t.key) });
   recipe.avoid = remembering(recipe.avoid, tracks.filter((t) => !t.locked && !t.isSeed));
   recipe.salt++; current().stale = true;
+  save();
   compose();
 }
 
