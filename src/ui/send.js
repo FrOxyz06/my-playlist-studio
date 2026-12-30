@@ -52,11 +52,13 @@ export function sendToSpotify(playlist, save) {
       h('div', { class: 'sheet-actions' }, button('Cancel', () => s.close()), uris.length > 0 && button('Save the other ' + uris.length, () => run({ uris, missing }), { kind: 'primary' })));
   }
   function done(result, missing, uris) {
+    const copy = () => button('Save a new copy', () => { playlist.sent = { ...playlist.sent, spotify: null }; run({ uris, missing }); });
     changed('sent');
     if (result.already) return void show(h('p', {}, 'You have already saved this playlist to Spotify, and it has not changed since. If you deleted it there, save a new copy.'),
-      h('div', { class: 'sheet-actions' }, button('Save a new copy', () => { playlist.sent = { ...playlist.sent, spotify: null }; run({ uris, missing }); }), button('Open in Spotify', () => { open(result.url, '_blank', 'noopener'); s.close(); }, { kind: 'primary' })));
+      h('div', { class: 'sheet-actions' }, copy(), button('Open in Spotify', () => { open(result.url, '_blank', 'noopener'); s.close(); }, { kind: 'primary' })));
     show(h('p', {}, `“${playlist.name}” is on Spotify with ${plural(result.count, 'song')}.` + (missing.length ? ` ${plural(missing.length, 'song was', 'songs were')} left out.` : '')),
-      h('div', { class: 'sheet-actions' }, button('Done', () => s.close()), button('Open in Spotify', () => { open(result.url, '_blank', 'noopener'); s.close(); }, { kind: 'primary' })));
+      result.continued && h('p', { class: 'hint' }, 'It went into the playlist that an earlier try began. If you deleted that one on Spotify, save a new copy.'),
+      h('div', { class: 'sheet-actions' }, result.continued && copy(), button('Done', () => s.close()), button('Open in Spotify', () => { open(result.url, '_blank', 'noopener'); s.close(); }, { kind: 'primary' })));
   }
 }
 /** Sign-in leaves the page and comes back, so remember where the user was heading. */

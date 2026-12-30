@@ -104,6 +104,13 @@ test('disconnecting forgets the account; a refused sign-in stays listed as needi
   const other = makeStore(saved({ accountId: 'one' }), [entry('one'), entry('two')]), t = await make(other);
   await t.disconnect(); assert.deepEqual(other.accounts.map((a) => a.profile.id), ['two']); assert.equal(other.session, null); assert.equal(t.status().connected, false);
 });
+test('disconnecting forgets the account when the session does not say whose it is', async () => {
+  const entry = { profile: { id: 'one', display_name: 'One', images: [] }, clientId: 'b'.repeat(32), session: saved() }, other = structuredClone(entry);
+  Object.assign(other.profile, { id: 'two' }); other.session.refresh_token = 'theirs';
+  const store = makeStore(saved(), [entry, other]), s = await make(store);
+  route = () => { throw new Error('offline'); };
+  await s.disconnect(); assert.deepEqual(store.accounts.map((a) => a.profile.id), ['two']);
+});
 test('server trouble comes with advice', async () => {
   const s = await make(makeStore(saved())); route = () => ok({}, 502);
   await assert.rejects(s.create({ name: 'N' }), /Wait a minute, then try again/); route = () => ok({}, 400); await assert.rejects(s.create({ name: 'N' }), /Try again/);
@@ -153,7 +160,7 @@ test('an interrupted save continues the same playlist with no repeats', async ()
   route = service(state); state.fail = () => ++n === 2;
   const plan = { name: 'Mix', uris, onJob: (j) => { job = j; } };
   await assert.rejects(s.save(plan)); assert.equal(state.created, 1);
-  state.fail = null; const result = await s.save({ ...plan, job });
+  state.fail = null; const result = await s.save({ ...plan, job }); assert.equal(result.continued, true);
   assert.equal(state.created, 1); assert.deepEqual(state.items, uris); assert.match(result.url, /playlist\/P1$/);
   assert.equal((await s.save({ ...plan, job })).already, true, 'saving again says so'); assert.deepEqual(state.items, uris, 'and changes nothing');
   await s.save({ ...plan, job, name: 'Another' }); assert.equal(state.created, 2);
@@ -163,9 +170,11 @@ test('an interrupted save continues the same playlist with no repeats', async ()
 test('after a failed save, a changed song list goes into the playlist that was already made', async () => {
   const { s } = await page(), state = { created: 0, items: [], fail: () => true }; let job = null; const onJob = (j) => { job = j; };
   route = service(state); await assert.rejects(s.save({ name: 'Mix', uris: [uri(1), uri(2)], onJob }), /Try|try/); state.fail = null;
-  await s.save({ name: 'New name', uris: [uri(3)], job, onJob }); assert.equal(state.created, 1); assert.equal(state.name, 'New name'); assert.deepEqual(state.items, [uri(3)]); assert.equal(job.complete, true);
+  const finished = await s.save({ name: 'New name', uris: [uri(3)], job, onJob }); assert.equal(state.created, 1); assert.equal(state.name, 'New name');
+  assert.equal(finished.continued, true, 'say so: it may be one the user has deleted, which Spotify does not tell');
+  assert.deepEqual(state.items, [uri(3)]); assert.equal(job.complete, true);
   state.fail = () => true; await assert.rejects(s.save({ name: 'Third', uris: [uri(4)], job, onJob })); state.fail = null; state.lost = true; // deleted on Spotify in between
-  await s.save({ name: 'Third', uris: [uri(5)], job, onJob }); assert.equal(state.created, 3);
+  assert.equal((await s.save({ name: 'Third', uris: [uri(5)], job, onJob })).continued, false); assert.equal(state.created, 3);
 });
 test('songs are found by link, then careful search, then free lookup; misses are listed', async () => {
   const { s } = await page(), tracks = [{ title: 'Has', artist: 'A', uri: uri(1) }, { title: 'Found', artist: 'A' }, { title: 'Gone', artist: 'A' }, { title: 'Free', artist: 'A' }];
