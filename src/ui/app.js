@@ -160,7 +160,7 @@ async function undoImport() {
 }
 const problemSheet = (title, notes, hint = 'Playlist Studio reads files named StreamingHistory or Streaming_History, or the ZIP that Spotify sends.') => sheet(title, [h('ul', { class: 'list' }, notes.map((n) => h('li', {}, h('span', { class: 'wrap' }, n)))), hint && h('p', { class: 'hint' }, hint)]);
 
-const KEYS = [['Ctrl K', 'Search and commands'], ['Ctrl F', 'Find in this playlist'], ['Ctrl 1 to Ctrl 4', 'Home, make a playlist, artists and genres, your listening'], ['Alt Left', 'Back to the page before'], ['Ctrl ,', 'Settings'], ['Ctrl Z', 'Undo the last change to a playlist'], ['Up, Down', 'Move through songs'], ['L', 'Lock a song in place'], ['S', 'Swap a song'], ['Delete', 'Remove a song'], ['Alt Up, Alt Down', 'Move a song'], ['Enter', 'Open a song’s menu']];
+const KEYS = [['Ctrl K', 'Search and commands'], ['Ctrl F', 'Find in this playlist'], ['Ctrl 1 to Ctrl 4', 'Home, make a playlist, artists and genres, your listening'], ['Alt Left', 'Back to the page before'], ['Ctrl ,', 'Settings'], ['Ctrl Z', 'Undo the last change to a playlist'], ['Up, Down', 'Move through songs'], ['Ctrl or Shift click, Ctrl A', 'Choose several songs'], ['L', 'Lock a song in place'], ['S', 'Swap a song'], ['Delete', 'Remove a song'], ['Alt Up, Alt Down', 'Move a song'], ['Enter', 'Open a song’s menu']];
 export function shortcuts() { sheet('Keyboard shortcuts', h('ul', { class: 'list' }, KEYS.map(([key, what]) => h('li', {}, h('span', {}, what), h('kbd', {}, key))))); }
 bus.addEventListener('shortcuts', shortcuts);
 

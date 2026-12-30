@@ -33,7 +33,7 @@ You can import again whenever you like. Plays you already have are ignored, and 
 - **Start from anything.** A song, an artist, a genre, or several at once. The song can be one you have never played, and no history is needed for that.
 - **A slider from all yours to all new.** New songs come with the reason they were picked. This needs online lookups, which are off until you allow them.
 - **A playlist from one time.** Pick the last four weeks, a year, or drag across the chart in *Your listening* to choose one summer.
-- **Editing that keeps up.** Lock songs, swap one for another, move, remove and undo. Locked songs stay when you shuffle.
+- **Editing that keeps up.** Lock songs, swap one for another, move, remove and undo, one song or several at once. Locked songs stay when you shuffle.
 - **Home.** Every day another song you loved and left, and playlists that are ready to open.
 - **Artists and genres.** Every artist has a page with your songs, your plays over time and who you play them beside. Make a playlist from any of them or from a genre, correct the genres of any artist, and export or import your labels.
 - **Your listening.** Your top songs and artists, artists over time, hours of the day, music that looks like it was not you (sleep sounds, someone else's playlist), and a test of how well the app predicts what you go back to.
@@ -49,7 +49,8 @@ You can import again whenever you like. Plays you already have are ignored, and 
 | `Ctrl F` | Find in this playlist |
 | `Ctrl Z` | Undo |
 | Up, Down | Move between songs |
-| `L`, `Delete`, `Alt Up`, `Alt Down` | Lock, remove or move the selected song |
+| `Ctrl` or `Shift` click, `Shift Up`, `Shift Down`, `Ctrl A` | Choose several songs |
+| `L`, `Delete`, `Alt Up`, `Alt Down` | Lock, remove or move the selected songs |
 
 ## Send to Spotify
 

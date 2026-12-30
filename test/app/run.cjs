@@ -56,9 +56,9 @@ async function within(tries, fn, what, ...args) { for (let i = 0; i < tries; i++
 async function check(name, task) { const began = Date.now(), took = () => ` (${((Date.now() - began) / 1000).toFixed(1)} s)`; try { await task(); results.push([true, name + took()]); } catch (error) { results.push([false, name + '\n    ' + (error.stack || error)]); } }
 const reload = async () => { page.reload(); await sleep(150); await until(() => document.readyState === 'complete' && document.querySelector('#main > *'), 'reload'); };
 // Keys go through the page's own debugger, so clicking another window during the test cannot swallow them.
-const KEY = { Enter: ['Enter', 13, '\r'], Escape: ['Escape', 27], Delete: ['Delete', 46], Space: [' ', 32, ' '], Down: ['ArrowDown', 40], Right: ['ArrowRight', 39], Left: ['ArrowLeft', 37], L: ['l', 76, 'l'], Z: ['z', 90] };
+const KEY = { Enter: ['Enter', 13, '\r'], Escape: ['Escape', 27], Delete: ['Delete', 46], Space: [' ', 32, ' '], Down: ['ArrowDown', 40], Right: ['ArrowRight', 39], Left: ['ArrowLeft', 37], L: ['l', 76, 'l'], Z: ['z', 90], A: ['a', 65] };
 const key = async (name, modifiers = []) => {
-  const [value, code, text] = KEY[name], event = { key: value, code: name.length === 1 ? 'Key' + name : name === 'Space' ? 'Space' : value, windowsVirtualKeyCode: code, modifiers: (modifiers.includes('alt') ? 1 : 0) + (modifiers.includes('control') ? 2 : 0) };
+  const [value, code, text] = KEY[name], event = { key: value, code: name.length === 1 ? 'Key' + name : name === 'Space' ? 'Space' : value, windowsVirtualKeyCode: code, modifiers: (modifiers.includes('alt') ? 1 : 0) + (modifiers.includes('control') ? 2 : 0) + (modifiers.includes('shift') ? 8 : 0) };
   await page.debugger.sendCommand('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...event, text });
   await page.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
   return sleep(120);
@@ -425,6 +425,43 @@ app.whenReady().then(async () => {
     await type('artst 7'); assert.deepEqual(await run(() => [document.querySelector('.palette h3').textContent, document.querySelector('.palette .result b').textContent]), ['Close to what you typed', 'Artist 7'], 'a typing mistake is forgiven, and said');
     await type('last.fm'); await run(() => [...document.querySelectorAll('.palette .result')].find((r) => /Online lookups/.test(r.textContent)).click()); await until(() => document.activeElement.textContent === 'Online lookups' && document.querySelector('.settings'), 'the section');
     await click('Set up YouTube'); await until(() => document.querySelectorAll('dialog .steps li').length === 3, 'steps in a sheet'); await click('Close'); await click('Add a key'); await until(() => document.activeElement.type === 'password', 'ready to paste'); await click('Close');
+  });
+  await check('songs start high on the page, and the band grows small without losing its buttons or covering the picture', async () => {
+    await click('Make a playlist'); await until(() => document.querySelectorAll('.track').length > 9 && !document.querySelector('.loading'), 'a playlist');
+    const size = window.getContentSize(), whole = () => run(() => [...document.querySelectorAll('.track')].filter((r) => r.getBoundingClientRect().bottom <= innerHeight).length);
+    try {
+      for (const [w, h, least] of [[1280, 860, 6], [760, 560, 4]]) {
+        window.setContentSize(w, h); await run(() => { document.getElementById('main').scrollTop = 0; }); await sleep(250); assert.ok(await whole() >= least, `${await whole()} songs at ${w}x${h}`);
+        const parts = (top) => run(async (t) => {
+          const main = document.getElementById('main'); main.scrollTop = t; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const box = (q) => document.querySelector(q).getBoundingClientRect(), edge = main.getBoundingClientRect().top, cover = box('.sleeve'), name = document.querySelector('.strip-name');
+          return { cover: Math.round(cover.width), whole: cover.top >= edge, buttons: box('.actions').top >= edge, name: +getComputedStyle(name).opacity, over: box('.strip-name').left < cover.right };
+        }, top);
+        const big = await parts(0); assert.ok(big.cover > 120 && !big.name);
+        for (const top of [30, 60, 90, 120, 400]) { const now = await parts(top); assert.ok(now.whole && now.buttons, 'whole and in reach at ' + top); assert.ok(!(now.name && now.over), 'no words on the picture at ' + top); }
+        const small = await parts(400); assert.equal(small.cover, 44); assert.equal(small.name, 1);
+        await run(() => { document.activeElement.blur(); document.querySelector('.name').focus(); }); await sleep(80); assert.equal(await run(() => document.getElementById('main').scrollTop), 0, 'the name comes back when it is reached with the keyboard');
+      }
+    } finally { window.setContentSize(...size); await sleep(150); }
+  });
+  await check('several songs can be chosen with Ctrl, Shift or the keyboard, then moved, locked and removed as one step', async () => {
+    const pick = (i, keys = {}) => run((n, o) => document.querySelectorAll('.track b a')[n].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...o })), i, keys);
+    const chosen = () => run(() => [...document.querySelectorAll('.track')].flatMap((r, i) => (r.classList.contains('chosen') ? [i] : []))), before = await titles(), opened = external.length;
+    await pick(1, { ctrlKey: true }); await pick(3, { ctrlKey: true }); assert.deepEqual(await chosen(), [1, 3]); assert.match(await run(() => document.querySelector('.picked').innerText), /2 songs chosen/); assert.match(await run(() => document.querySelectorAll('.track')[3].getAttribute('aria-label')), /Chosen$/);
+    await click('Move to top'); assert.deepEqual((await titles()).slice(0, 4), [before[1], before[3], before[0], before[2]]); assert.deepEqual(await chosen(), [0, 1], 'still chosen where they are now'); assert.equal(await run(() => document.querySelectorAll('.track.locked').length), 2);
+    await key('Down', ['alt']); assert.deepEqual((await titles()).slice(0, 3), [before[0], before[1], before[3]]); await click('Unlock'); assert.equal(await run(() => document.querySelectorAll('.track.locked').length), 0);
+    await pick(5, { shiftKey: true }); const range = await chosen(); assert.equal(range.at(-1), 5); assert.ok(range.length > 1);
+    await key('Escape'); assert.deepEqual(await chosen(), []); await key('Down', ['shift']); assert.equal((await chosen()).length, 2);
+    const count = (await titles()).length; await key('Delete'); assert.equal((await titles()).length, count - 2); await key('Z', ['control']); assert.equal((await titles()).length, count, 'one step back'); assert.equal(external.length, opened, 'no song was opened meanwhile');
+    await key('A', ['control']); assert.equal((await chosen()).length, count); await click('Clear'); assert.ok(await run(() => document.querySelector('.change').offsetParent && document.querySelector('.picked').hidden));
+  });
+  await check('songs glide to their place, unless less motion is wanted, and “Favorites” is not chosen when all is new', async () => {
+    const swapTwo = () => run(() => { const r = document.querySelector('.track'); r.focus(); r.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true })); return document.querySelector('.tracks').getAnimations({ subtree: true }).filter((a) => a.effect.getKeyframes().some((k) => /translateY/.test(k.transform))).map((a) => Object.keys(a.effect.getKeyframes()[0]).filter((k) => !/offset|easing|composite/i.test(k)).join()); });
+    const moved = await swapTwo(); assert.equal(moved.length, 2); assert.ok(moved.every((k) => /^(opacity,)?transform$/.test(k)));
+    await page.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); await sleep(300); assert.deepEqual(await swapTwo(), []); await page.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    const amount = (v) => run((n) => { const r = document.querySelector('.newness input'); r.value = n; r.dispatchEvent(new Event('change')); }, v), flavor = () => run(() => document.querySelector('.controls .segmented input:checked')?.value);
+    await amount(4); assert.notEqual(await flavor(), 'favorites'); await run(() => document.querySelector('.controls [value=lately]').click()); assert.equal(await flavor(), 'lately'); assert.equal(await run(() => document.querySelector('.newness input').value), '2', 'choosing your own songs brings them back');
+    await amount(0); await run(() => document.querySelector('.controls [value=favorites]').click()); await until(() => document.querySelectorAll('.track').length > 9 && !document.querySelector('.loading'), 'favorites again');
   });
   await check('Back always moves, also past a genre that is gone', async () => {
     const heading = () => run(() => document.querySelector('main h1')?.textContent), go = (...to) => run(async (to) => { await (await import('/src/ui/route.js')).go(...to); }, to);

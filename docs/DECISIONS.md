@@ -145,3 +145,12 @@ The timeline was meant to be the one idea of 2.0 and sat at the top of the main 
 - The genre page fills in while answers arrive, at most once a second, and keeps the place and the focus. When the services cannot be reached it says so once, with *Try again*.
 - A "no" to artist photos stays when lookups are turned off and on again.
 - With few artists a cover may show in two playlists on Home. A plain block looked like a fault.
+
+## Make: songs first
+
+- The first song used to start below the middle of the window. The coloured band is lower, the choices take one line, and *Options* moved beside *Different songs*. A window of 1280 by 860 shows 9 songs instead of 6, one of 760 by 560 shows 4 instead of 2.
+- While the songs scroll, the band shrinks to a small cover, the name and the buttons. The cover gets smaller but stays whole, and no word ever stands on it.
+- The ready-made ideas moved from their own row into the list of the start field.
+- With *New music* at *All*, none of *Favorites*, *Lately* and the others is chosen, since none is used. Choosing one brings half of your own songs back.
+- Several songs are chosen the way files are: with Ctrl, Shift, or the keyboard. What happens to them is one step for *Undo*.
+- Songs glide to their new place. With less motion asked for in Windows, they are simply there.
