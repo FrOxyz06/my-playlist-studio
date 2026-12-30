@@ -157,23 +157,24 @@ export function remembering(avoid, tracks) {
   const now = new Set(tracks.map((t) => t.key));
   return [...(avoid || []).filter((key) => !now.has(key)), ...now].slice(-2000);
 }
-const GOOD_ENOUGH = 0.5; // of the score of the last song an ordinary playlist would hold, set by benchmark (docs/BENCHMARKS.md)
+// How much less a familiar song counts right after its turn, and how much of that is left one list later. Set by benchmark: only songs
+// nobody had seen yet ended near chance after a few presses, and a lighter handicap brought the same songs back every other time.
+const HANDICAP = 0.4, LINGERS = 0.7;
 
 /**
- * Candidates in the order their turn comes: good songs not shown yet, then earlier ones starting with the longest ago,
- * then weaker songs not shown yet, and last the songs on screen now.
+ * Candidates in groups, to be used up in turn. The songs on screen now always come last. Familiar songs shown earlier compete with the
+ * others at a handicap that wears off, so good ones return before poor ones appear. New music has no such hurry: unseen songs go first.
  */
-function byTurn(candidates, avoid, length, keyOf) {
+function byTurn(candidates, avoid, length, keyOf, isNew) {
   if (!avoid.length) return [candidates];
-  const shown = new Map(avoid.map((key, i) => [key, i])), turns = Math.ceil(avoid.length / length);
-  const scores = candidates.map((c) => c.score).sort((a, b) => b - a), good = GOOD_ENOUGH * (scores[Math.min(length, scores.length) - 1] || 0);
-  const lists = Array.from({ length: turns + 2 }, () => []);
+  const shown = new Map(avoid.map((key, i) => [key, i])), open = [], earlier = [], now = [];
   for (const c of candidates) {
-    const i = shown.get(keyOf(c)), ago = i === undefined ? null : Math.floor((avoid.length - 1 - i) / length);
-    c.again = ago !== null;
-    lists[ago === null ? (c.score >= good ? 0 : turns) : ago ? turns - ago : turns + 1].push(c);
+    const i = shown.get(keyOf(c)), listsAgo = i === undefined ? -1 : Math.floor((avoid.length - 1 - i) / length);
+    c.again = i !== undefined;
+    if (listsAgo > 0) c.score *= 1 - HANDICAP * LINGERS ** (listsAgo - 1);
+    (listsAgo === 0 ? now : listsAgo > 0 && isNew ? earlier : open).push(c);
   }
-  return lists.filter((list) => list.length);
+  return [open, earlier, now].filter((group) => group.length);
 }
 
 /**
@@ -241,7 +242,7 @@ export function compose(engine, options = {}, pool = []) {
   /** Fill from the songs whose turn it is, and only then from the next. `firstTurn` never repeats a song. */
   const rotate = (candidates, amount, trackOf, limit, firstTurn = false) => {
     const chosen = [];
-    for (const list of byTurn(candidates, avoid, length, (c) => trackOf(c).key)) {
+    for (const list of byTurn(candidates, avoid, length, (c) => trackOf(c).key, trackOf === unheard)) {
       if (chosen.length >= amount) break;
       chosen.push(...take(firstTurn ? list.filter((c) => !c.again) : list, amount - chosen.length, trackOf, limit));
     }

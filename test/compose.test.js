@@ -4,9 +4,10 @@ import { blend } from '../src/core/blend.js';
 import { alternatives, compose, remembering } from '../src/core/compose.js';
 import { anchors, mergeCandidates } from '../src/core/discover.js';
 import { createEngine } from '../src/core/engine.js';
-import { backtest } from '../src/core/evaluate.js';
+import { backtest, cutoffs, future, mean } from '../src/core/evaluate.js';
 import { addPlays, emptyLibrary } from '../src/core/history.js';
 import { ideas, overview, suspects, timeline } from '../src/core/insights.js';
+import { engagement } from '../src/core/profile.js';
 import { searchLibrary } from '../src/core/search.js';
 import { sampleLibrary } from '../src/core/sample.js';
 import { artistKey, fold, songKey, table } from '../src/core/text.js';
@@ -30,17 +31,33 @@ test('the same recipe and salt give the same playlist; a new salt changes it', (
   assert.deepEqual(keys(compose(engine, recipe)), keys(compose(engine, recipe)));
   assert.notDeepEqual(keys(compose(engine, recipe)), keys(compose(engine, { ...recipe, salt: 8 })));
 });
-test('Different songs brings other songs for as long as good ones last; locked songs stay', () => {
+test('Different songs replaces every song on screen, and locked songs stay', () => {
   for (const recipe of [{}, { flavor: 'lately' }, { flavor: 'surprise' }, { seeds: [{ type: 'song', ...library.tracks[3] }] }]) {
-    let list = compose(engine, { ...recipe, salt: 1 }), avoid = []; const locked = [{ track: list.tracks[5], index: 5 }], seen = new Set(), few = recipe.flavor === 'lately' || !!recipe.seeds; // this sample has fewer of those
-    for (let salt = 2; salt < 5; salt++) {
-      if (few) seen.clear();
-      list.tracks.forEach((t) => seen.add(t.key)); avoid = remembering(avoid, list.tracks.filter((t) => t.key !== locked[0].track.key && !t.isSeed));
+    let list = compose(engine, { ...recipe, salt: 1 }), avoid = [];
+    const locked = [{ track: list.tracks[5], index: 5 }], all = new Set(), free = (t) => t.key !== locked[0].track.key && !t.isSeed;
+    for (let salt = 2; salt < 7; salt++) {
+      const before = new Set(list.tracks.filter(free).map((t) => t.key));
+      before.forEach((key) => all.add(key));
+      avoid = remembering(avoid, list.tracks.filter(free));
       list = compose(engine, { ...recipe, salt, avoid, locked });
       assert.equal(list.tracks[5].key, locked[0].track.key); assert.equal(list.tracks.length, 25);
-      assert.equal(list.tracks.filter((t) => !t.locked && !t.isSeed && seen.has(t.key)).length, 0, JSON.stringify(recipe)); assert.ok(few || !list.notes.some((n) => n.kind === 'repeats'));
+      assert.equal(list.tracks.filter((t) => free(t) && before.has(t.key)).length, 0, JSON.stringify(recipe));
+    }
+    assert.ok(all.size >= 60, 'not the same two lists in turn');
+  }
+});
+test('after many presses the songs are still good ones', () => {
+  const lib = sampleLibrary({ end: NOW }).library, signals = engagement(lib), shares = [], chance = [];
+  for (const asOf of cutoffs(lib).slice(0, 5)) {
+    const then = { ...createEngine(lib, { asOf }), clock: asOf }, { played } = future(lib, signals, asOf), known = [...then.profile.loved.keys()].filter((s) => then.profile.loved[s]);
+    chance.push(known.filter((s) => played.has(s)).length / known.length);
+    for (let press = 0, avoid = []; press <= 6; press++) {
+      const { tracks } = compose(then, { salt: press + 1, avoid });
+      if (press) (shares[press - 1] ??= []).push(tracks.filter((t) => played.has(then.index.get(t.key))).length / 25);
+      avoid = remembering(avoid, tracks);
     }
   }
+  for (const [n, list] of shares.entries()) assert.ok(mean(list) > mean(chance) + 0.1, `press ${n + 1}: ${mean(list)} against ${mean(chance)}`);
 });
 test('a history too small for other songs repeats the longest unseen first, and says so', () => {
   const small = build(Array.from({ length: 12 }, (_, i) => ['Band ' + i, 'Song ' + i, i + 1])), first = compose(small, { length: 5 }), second = compose(small, { length: 5, salt: 2, avoid: remembering([], first.tracks) });
