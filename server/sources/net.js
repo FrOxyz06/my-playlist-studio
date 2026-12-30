@@ -10,7 +10,7 @@ const DAY = 86400000, FOUND = 30 * DAY, MISSING = 4 * DAY;
 /** Milliseconds between two requests to the same host. */
 const PACE = {
   'labs.api.listenbrainz.org': 350, 'api.listenbrainz.org': 1000, 'ws.audioscrobbler.com': 250, 'coverartarchive.org': 120,
-  'musicbrainz.org': 1100, 'query.wikidata.org': 300, 'commons.wikimedia.org': 200, 'upload.wikimedia.org': 50,
+  'musicbrainz.org': 1100, 'query.wikidata.org': 300, 'commons.wikimedia.org': 200, 'upload.wikimedia.org': 50, 'thumb.wikimedia.org': 50,
   'open.spotify.com': 50, 'image-cdn-ak.spotifycdn.com': 20, 'image-cdn-fa.spotifycdn.com': 20,
 };
 /** How long to leave a host alone when it says "slow down" without saying for how long. MusicBrainz says so after any short burst. */

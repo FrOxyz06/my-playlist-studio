@@ -12,7 +12,7 @@ after(() => fs.rm(dir, { recursive: true, force: true }));
 export const folder = (name = 'c') => path.join(dir, name + ++made);
 
 const PACE = Object.fromEntries(['labs.api.listenbrainz.org', 'api.listenbrainz.org', 'musicbrainz.org', 'query.wikidata.org', 'commons.wikimedia.org',
-  'upload.wikimedia.org', 'open.spotify.com', 'coverartarchive.org', 'image-cdn-ak.spotifycdn.com'].map((host) => [host, 0]));
+  'upload.wikimedia.org', 'thumb.wikimedia.org', 'thumb.wikimedia.org', 'open.spotify.com', 'coverartarchive.org', 'image-cdn-ak.spotifycdn.com'].map((host) => [host, 0]));
 export const mbid = (n) => String(n).padStart(8, '0') + '-0000-0000-0000-000000000000', spotifyId = (text) => text.replace(/[^A-Za-z0-9]/g, '').padEnd(22, 'x').slice(0, 22);
 export const picture = (text) => new Response(text, { headers: { 'Content-Type': 'image/jpeg' } });
 export const rows = (list) => Response.json({ results: { bindings: list.map((row) => Object.fromEntries(Object.entries(row).map(([k, value]) => [k, { value: String(value) }]))) } });

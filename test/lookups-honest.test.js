@@ -259,7 +259,7 @@ function png(width, name) {
   b.write('IHDR', 12); b.write(name, 28);
   return b;
 }
-function faces({ width = 300, author = 'Ann', licence = 'CC BY 4.0' }) {
+function faces({ width = 300, author = 'Ann', licence = 'CC BY 4.0', host2 = 'thumb.wikimedia.org' }) {
   const id = spotifyId('nico');
   return sources(({ host, path: p, body }) => {
     if (p.includes('acr-lookup')) return lookup(body, { 'Nico|S': { artist: mbid(1) } });
@@ -267,12 +267,17 @@ function faces({ width = 300, author = 'Ann', licence = 'CC BY 4.0' }) {
     if (p === '/sparql') return rows(facts.map(([what, value]) => ({ mb: mbid(1), what, value })));
     if (p === '/oembed') return { title: 'Nico', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' };
     if (host === 'commons.wikimedia.org') return { query: { pages: [{ title: 'File:N.jpg', imageinfo: [{
-      thumburl: 'https://upload.wikimedia.org/N.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:N.jpg',
+      thumburl: `https://${host2}/N.jpg?utm_source=commons.wikimedia.org`, descriptionurl: 'https://commons.wikimedia.org/wiki/File:N.jpg',
       extmetadata: { LicenseShortName: { value: licence }, ...(author && { Artist: { value: author } }) } }] }] } };
     if (host === 'musicbrainz.org') return { name: 'Nico', genres: [], relations: [] };
     return host.endsWith('spotifycdn.com') ? new Response(png(width, 'spotify'), { headers: { 'Content-Type': 'image/png' } }) : [];
   }).s;
 }
+test('artist pictures: a free photo comes from either of the hosts Wikimedia uses, and from no other', async () => {
+  const from = async (host2) => (await faces({ width: 0, host2 }).artistPhoto('Nico', 'S'))?.source;
+  assert.deepEqual([await from('thumb.wikimedia.org'), await from('upload.wikimedia.org')], ['commons', 'commons']);
+  assert.equal(await from('thumb.wikimedia.org.example.com'), undefined);
+});
 test('artist pictures: a tiny one gives way to a free photo, and a photo that must name its author does', async () => {
   assert.equal((await faces({ width: 64 }).artistPhoto('Nico', 'S')).source, 'commons');
   assert.equal((await faces({ width: 300 }).artistPhoto('Nico', 'S')).source, 'spotify');

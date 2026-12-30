@@ -50,7 +50,7 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
     return files.map((name) => {
       const info = data?.query?.pages?.find((p) => same(p.title.slice(5), name))?.imageinfo?.[0], about = info?.extmetadata;
       const image = info?.thumburl, licence = text(about?.LicenseShortName?.value), page = web(info?.descriptionurl);
-      if (!/^https:\/\/upload\.wikimedia\.org\/.+\.(jpe?g|png)(\?.*)?$/i.test(image || '') || !licence || !page) return null;
+      if (!/^https:\/\/(upload|thumb)\.wikimedia\.org\/.+\.(jpe?g|png)(\?.*)?$/i.test(image || '') || !licence || !page) return null;
       const author = text(about.Artist?.value) || null;
       if (!author && !FREE.test(licence)) return null;
       return { source: 'commons', id: name, image, page, author, licence, licenceUrl: web(about.LicenseUrl?.value) };
