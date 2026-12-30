@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { artistKey, isTrackUri, songKey, splitTitle, squash } from '../../src/core/text.js';
 import { readBytes } from '../read.js';
-import { LABS, MBID, named, post, within } from './net.js';
+import { LABS, MBID, MUSICBRAINZ, named, post, within } from './net.js';
 import { credits, guestsIn, leads, plainTitle } from './names.js';
 import { ALBUMS, askWikidata, SPOTIFY_ID } from './wikidata.js';
 
@@ -12,7 +12,7 @@ const ALBUM_PATIENCE = 3000, ARCHIVE_PATIENCE = 4000; // a list on screen does n
 const COLLECTION = /\b(hits|best of|greatest|essentials?|ultimate|anthology|collection|tribute|karaoke|undercover|various|soundtrack|now that|vol)\b/i;
 
 /** Which song is meant, which one it is on Spotify, and its cover. */
-export function createSongs({ begin, polite, json, cached, together, file }) {
+export function createSongs({ begin, polite, json, patiently, cached, together, file }) {
   const images = new Map();
 
   /** What the databases know about up to 50 songs. Covers on screen have a line of their own, ahead of background work. */
@@ -25,7 +25,7 @@ export function createSongs({ begin, polite, json, cached, together, file }) {
     };
     return answers;
   }, { most: 50, wait: 30 });
-  const lines = { '': lookUp(''), covers: lookUp('covers') };
+  const lines = { '': lookUp(''), covers: lookUp('covers'), search: lookUp('search') };
   /** The recording, its first release, and the leading artist's id. */
   const identify = (artist, title, lane = '') => cached('song', artist + '\n' + plainTitle(title), () => lines[lane]([artist, plainTitle(title)]));
 
@@ -68,7 +68,7 @@ export function createSongs({ begin, polite, json, cached, together, file }) {
 
   /** A public card at Spotify: { title, image }, or null. `what` is "track:…", "album:…" or "artist:…". */
   async function card(what) {
-    const found = await json(SPOTIFY + 'oembed?' + new URLSearchParams({ url: SPOTIFY + what.replace(':', '/') }));
+    const found = await json(SPOTIFY + 'oembed?' + new URLSearchParams({ url: SPOTIFY + what.replace(':', '/') }), { none: true });
     return SPOTIFY_IMAGES.test(found?.thumbnail_url || '') ? { title: String(found.title || ''), image: found.thumbnail_url } : null;
   }
   /** The picture on a card. Spotify's pictures are kept in memory only, never on disk. */
@@ -128,8 +128,10 @@ export function createSongs({ begin, polite, json, cached, together, file }) {
         // The same songs with and without the record's name: Spotify's list does not know the record, and its first song may be on any collection.
         const [on, any] = await Promise.all([song.album, ''].map((album) => spotifyIds([artist, plainTitle(title), album]))).catch(() => []);
         if (any?.length > 1 && on?.join() === any.join()) {
-          const wait = new Error('late'), image = await within(ARCHIVE_PATIENCE, archived(song.release).catch(() => wait), wait);
-          if (image === wait) sure = false; else if (image) return 'archive:' + song.release;
+          // The original is known and only its picture is late. Better none now than a collection's: the page asks again.
+          const late = new Error('late'), image = await within(ARCHIVE_PATIENCE, archived(song.release).catch(() => late), late);
+          if (image === late) throw late;
+          if (image) return 'archive:' + song.release;
         }
       }
       return (await spotifyUri(artist, title))?.replace('spotify:', '') || null;
@@ -141,10 +143,12 @@ export function createSongs({ begin, polite, json, cached, together, file }) {
     const target = file('covers', release, '.jpg');
     try { return await fs.readFile(target); } catch { /* not cached yet */ }
     const found = await cached('cover-status', release, async () => {
-      const response = await polite('https://coverartarchive.org/release/' + release + '/front-250');
-      if (response.status === 404) return null;
-      if (!response.ok || !/^image\/(jpeg|png)/.test(response.headers.get('Content-Type') || '')) throw new Error('No image');
-      const bytes = await readBytes(response, 2_000_000).catch(() => null);
+      let bytes = await archivePicture('release/' + release);
+      if (!bytes) {
+        // Another edition of the same record may have the picture.
+        const about = await patiently(MUSICBRAINZ + 'release/' + release + '?inc=release-groups&fmt=json', { none: true, lane: 'covers' }), group = about?.['release-group']?.id;
+        if (MBID.test(group || '')) bytes = await archivePicture('release-group/' + group);
+      }
       if (!bytes) return null;
       await fs.mkdir(path.dirname(target), { recursive: true });
       await fs.writeFile(target, bytes);
@@ -152,9 +156,17 @@ export function createSongs({ begin, polite, json, cached, together, file }) {
     });
     return found ? fs.readFile(target).catch(() => null) : null;
   }
+  async function archivePicture(what) {
+    const response = await polite('https://coverartarchive.org/' + what + '/front-250', { lane: 'covers' });
+    if (response.status === 404) return null;
+    if (!response.ok || !/^image\/(jpeg|png)/.test(response.headers.get('Content-Type') || '')) throw new Error('No image');
+    return readBytes(response, 2_000_000);
+  }
 
   return {
     identify, alsoFiledAs, card, picture,
+    /** Which song this is, for a search: what someone typed leaves no trace, so nothing is written down. */
+    recognise: (artist, title) => lines.search([artist, plainTitle(title)]),
     spotifyUri: begin(spotifyUri),
     /** Finds out about a whole list at once, because its covers are then asked for only a few at a time. Asks nothing of Spotify. */
     prepare: begin((songs) => Promise.allSettled(songs.map(async ([artist, title]) => {

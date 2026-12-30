@@ -9,7 +9,8 @@ const values = (ids) => ids.filter((id) => MBID.test(id)).map((id) => `"${id}"`)
 /** Rows of plain texts. `json` decides how patiently they are fetched. */
 export async function askWikidata(json, query, options) {
   const data = await json('https://query.wikidata.org/sparql?' + new URLSearchParams({ format: 'json', query }), options);
-  return (data?.results?.bindings || []).map((row) => Object.fromEntries(Object.entries(row).map(([name, { value }]) => [name, value])));
+  if (!Array.isArray(data?.results?.bindings)) throw new Error('No answer from Wikidata.');
+  return data.results.bindings.map((row) => Object.fromEntries(Object.entries(row).map(([name, { value }]) => [name, value])));
 }
 /** For each artist, by MusicBrainz id: names, Spotify ids, genres, and the file name of a photo at Wikimedia Commons. */
 export const FACTS = (ids) => `SELECT DISTINCT ?mb ?what ?value WHERE { VALUES ?mb { ${values(ids)} } ?i wdt:P434 ?mb.
@@ -19,6 +20,12 @@ export const FACTS = (ids) => `SELECT DISTINCT ?mb ?what ?value WHERE { VALUES ?
 /** For each artist: their records that are on Spotify. */
 export const ALBUMS = (ids) => `SELECT DISTINCT ?mb ?id ?name WHERE { VALUES ?mb { ${values(ids)} } ?a wdt:P434 ?mb.
   ?i wdt:P175 ?a; wdt:P2205 ?id; rdfs:label ?name. ${ENGLISH('?name')} }`;
+
+const quoted = (text) => `"${text.replace(/[\p{C}\\"]/gu, ' ')}"`;
+/** Who performs these songs: one row per song and performer of that name. For pairs of [artist, title]. */
+export const PERFORMERS = (songs) => `SELECT DISTINCT ?artist ?title ?mb WHERE {
+  VALUES (?artist ?title) { ${songs.flatMap(([a, t]) => ['en', 'mul'].map((l) => `(${quoted(a)}@${l} ${quoted(t)}@${l})`)).join(' ')} }
+  ?p rdfs:label|skos:altLabel ?artist; wdt:P434 ?mb. ?item wdt:P175 ?p; rdfs:label ?title. }`;
 
 const SONGS = ['Q134556', 'Q7366', 'Q105543609', 'Q55850593']; // single, song, musical work, music track with vocals
 const FAME = `?item wikibase:sitelinks ?fame; rdfs:label ?title. ${ENGLISH('?title')}`;

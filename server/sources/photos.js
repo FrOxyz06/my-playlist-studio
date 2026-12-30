@@ -6,13 +6,25 @@ import { within } from './net.js';
 
 const IN_BACKGROUND = 3000; // how long a question waits for MusicBrainz before it is told to come back
 const SESSION = 12 * 3600000;
+const TINY = 150; // pixels. Anything smaller is a blur on an artist's page
+const FREE = /^(public domain|pd\b|cc0|no restrictions)/i; // licences that ask for no name
 const SIGNS = { '&amp;': '&', '&quot;': '"', '&#39;': "'", '&#039;': "'", '&nbsp;': ' ' };
 const text = (html) => String(html || '').replace(/<[^>]*>/g, '').replace(/&(amp|quot|#0?39|nbsp);/g, (sign) => SIGNS[sign])
   .replace(/\s+/g, ' ').trim().slice(0, 200);
 const web = (address) => (/^https?:\/\//.test(address || '') ? address.replace(/^http:/, 'https:') : null);
 
+/** How wide a JPEG or PNG is, from its first bytes, or Infinity when they do not say. */
+function widthOf(bytes) {
+  if (bytes?.readUInt32BE(0) === 0x89504e47) return bytes.readUInt32BE(16);
+  for (let at = 2; at + 9 < (bytes?.length || 0) && bytes[at] === 0xff; at += 2 + bytes.readUInt16BE(at + 2)) {
+    const mark = bytes[at + 1];
+    if (mark >= 0xc0 && mark <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mark)) return bytes.readUInt16BE(at + 7);
+  }
+  return Infinity;
+}
+
 /** Pictures of artists, each with where it is from and who made it. */
-export function createPhotos({ begin, polite, json, cached, together, file }, { card, picture }, { whoIs, byName, factsOf, moreOf }) {
+export function createPhotos({ begin, polite, json, cached, together, file }, { card, picture }, { whoIs, slowlyWho, factsOf, moreOf }) {
   const cards = new Map(); // what Spotify said, for this session only
 
   /** Spotify's card of an artist, if the name on it is one of theirs. A wrong number must never show a wrong face. */
@@ -38,10 +50,12 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
       const info = data?.query?.pages?.find((p) => same(p.title.slice(5), name))?.imageinfo?.[0], about = info?.extmetadata;
       const image = info?.thumburl, licence = text(about?.LicenseShortName?.value), page = web(info?.descriptionurl);
       if (!/^https:\/\/upload\.wikimedia\.org\/.+\.(jpe?g|png)(\?.*)?$/i.test(image || '') || !licence || !page) return null;
-      return { source: 'commons', id: name, image, page, author: text(about.Artist?.value) || null, licence, licenceUrl: web(about.LicenseUrl?.value) };
+      const author = text(about.Artist?.value) || null;
+      if (!author && !FREE.test(licence)) return null;
+      return { source: 'commons', id: name, image, page, author, licence, licenceUrl: web(about.LicenseUrl?.value) };
     });
   }, { most: 50, wait: 100 });
-  /** A free photo. Without a licence to name, it is not shown. */
+  /** A free photo. Without the licence, or the author the licence wants named, it is not shown. */
   async function commonsFace(address) {
     if (!address) return null;
     let name;
@@ -54,12 +68,15 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
    * is shown meanwhile, and the number is remembered for the next time.
    */
   async function find(artist, title) {
-    const id = (await whoIs(artist, [title], 'covers')) || (await soon(byName(artist)));
+    const id = (await whoIs(artist, [title], 'covers')) || (await soon(slowlyWho(artist, title)));
     if (!id) return null;
     let failure = null;
     const facts = await factsOf(id).catch((error) => { failure = error; return null; }), names = [artist, ...(facts?.names || [])];
     const face = await spotifyFace(facts?.spotify || [], names).catch((error) => { failure = error; return null; });
-    if (face) return face;
+    if (face) {
+      const tiny = facts.photo && (await picture('artist:' + face.id, face.image).then(widthOf, () => TINY)) < TINY;
+      return (tiny && (await commonsFace(facts.photo).catch(() => null))) || face;
+    }
     const slow = moreOf(id).then((more) => more && spotifyFace(more.spotify, [...names, ...more.names]));
     slow.catch(() => {});
     const free = (await within(150, slow.catch(() => null))) || (await commonsFace(facts?.photo).catch((error) => { failure = error; return null; }));
@@ -86,20 +103,20 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
     await fs.writeFile(target, bytes);
     return bytes;
   }
-  const key = (artist, source) => source + '\n' + artistKey(artist);
+  const key = (artist, title, source) => [source, artist, title].join('\n');
   return {
     /** Who the picture is by and where it is: { image, author, licence, licenceUrl, page, source }, or null. */
     artistPhoto: begin(async (artist, title) => {
       const photo = await find(artist, title);
       if (!photo) return null;
-      shown.set(key(artist, photo.source), photo);
+      shown.set(key(artist, title, photo.source), photo);
       if (shown.size > 2000) shown.delete(shown.keys().next().value);
       const { author, licence, licenceUrl, page, source } = photo;
       return { image: '/api/artist-image?' + new URLSearchParams({ artist, title, from: source }), author, licence, licenceUrl, page, source };
     }),
     /** The picture itself, whole. Only ever the one that was described, so a photo cannot appear under someone else's credit. */
     artistImage: begin(async (artist, title, source) => {
-      const photo = shown.get(key(artist, source)) || (await find(artist, title));
+      const photo = shown.get(key(artist, title, source)) || (await find(artist, title));
       if (photo?.source !== source) return null;
       return source === 'spotify' ? picture('artist:' + photo.id, photo.image) : commonsImage(photo);
     }),

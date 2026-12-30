@@ -191,7 +191,7 @@ test('requests already waiting stop when a service asks us to slow down', async 
 test('song search needs lookups on, refuses bad input, and leaves no trace of what was typed', async () => {
   const cache = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-search-')), asked = [];
   const sources = createSources({ cacheDir: cache, pace: {}, fetch: async (url) => { asked.push(url); return Response.json([{ recording_name: 'Yellow (Coldplay)', artist_credit_name: 'Tribute' }, { recording_name: 'Yellow', artist_credit_name: 'Coldplay', release_name: 'Parachutes' }, { recording_name: 5 }]); } });
-  assert.deepEqual((await sources.search('yellow coldplay')).map((t) => t.artist), ['Coldplay', 'Tribute']); assert.equal(asked.length, 2, 'one question to each of the two services'); assert.deepEqual(await fs.readdir(cache), []);
+  assert.deepEqual((await sources.search('yellow coldplay')).map((t) => t.artist), ['Coldplay', 'Tribute']); assert.equal(asked.length, 3, 'one question to each of the two services, and one about who is listened to'); assert.deepEqual(await fs.readdir(cache), []);
   await fs.rm(cache, { recursive: true });
   await call('/api/lookups', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } }); assert.equal((await call('/api/search?q=a')).status, 403);
   await lookups(true); assert.equal((await call('/api/search')).status, 400); assert.equal((await call('/api/search?q=' + 'a'.repeat(151))).status, 400);

@@ -89,7 +89,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
         if (req.method !== 'POST') return send(405);
         const body = await readBody(req, 1024);
         if (body === null) return reply(413, { error: 'That is too long to be a key.' });
-        try { fs.mkdirSync(dataDir, { recursive: true }); await keys.save(await checkKey(JSON.parse(body).key, request)); return reply(200, { configured: true }); } catch (error) { return reply(400, { error: error instanceof SyntaxError ? 'Invalid request.' : error.message }); }
+        try { fs.mkdirSync(dataDir, { recursive: true }); await keys.save(await checkKey(JSON.parse(body).key, request)); await sources.newKey?.(); return reply(200, { configured: true }); } catch (error) { return reply(400, { error: error instanceof SyntaxError ? 'Invalid request.' : error.message }); }
       }
       if (route === '/api/lookups' && ['DELETE', 'POST'].includes(req.method)) {
         if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');
@@ -102,6 +102,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
         if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');
         if (!allowed) return send(403, 'Lookups are off.');
         const body = await readBody(req, 200_000);
+        if (!allowed) return send(403, 'Lookups are off.'); // they may have been turned off while the question arrived
         if (route === '/api/prepare') {
           const songs = readSongs(body);
           if (songs) sources.prepare(songs).catch(() => {});

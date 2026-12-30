@@ -15,7 +15,15 @@ const PACE = {
 };
 /** How long to leave a host alone when it says "slow down" without saying for how long. MusicBrainz says so after any short burst. */
 const REST = { 'musicbrainz.org': 3 };
-const REFUSED = 600; // seconds, after a page meant for browsers came back instead of an answer
+const REFUSED = 3600; // seconds, at least, after a host said it wants no programs
+const FIRST = ['search', 'covers', 'names', '']; // whose request goes next: what someone waits for, then background work
+/** "Retry-After" is a number of seconds or a date. It is honoured in full. */
+function restOf(response) {
+  const text = response.headers.get('Retry-After') || '', seconds = /^\d+$/.test(text) ? Number(text) : (Date.parse(text) - Date.now()) / 1000;
+  return seconds > 0 ? seconds : 0;
+}
+/** Nothing, or a list or record with nothing in one of its places: worth asking about again before long. */
+const empty = (value) => value === null || (Array.isArray(value) ? !value.length : typeof value === 'object' && Object.values(value).some((v) => Array.isArray(v) && !v.length));
 export const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Names from outside end up in matching and on screen, so odd or endless ones are dropped here. */
 const usable = (text) => typeof text === 'string' && !!text && text.length <= 500;
@@ -31,12 +39,13 @@ const later = (message, until) => Object.assign(new Error(message), { wait: Math
 
 /** The way out: every host is paced, every answer is cached on disk, and everything under way can be given up at once. */
 export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = PACE }) {
-  const pending = new Map(), next = new Map(), pausedUntil = new Map(), onStop = [];
+  const pending = new Map(), queues = new Map(), onStop = [], restFile = path.join(cacheDir, 'rests.json');
+  let resting = null; // host → when it may be asked again. Kept on disk, so a restart does not forget it
   let running = new AbortController();
   // A lookup takes several requests. All of them follow the signal that was current when it began.
   const scope = new AsyncLocalStorage(), begin = (task) => (...args) => scope.run(running.signal, task, ...args);
   function stop() {
-    running.abort(); running = new AbortController(); next.clear();
+    running.abort(); running = new AbortController();
     const left = [...pending.values()];
     pending.clear();
     for (const tell of onStop) tell();
@@ -47,44 +56,79 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
     signal.addEventListener('abort', () => { clearTimeout(timer); r(); }, { once: true });
   });
 
+  const rests = () => (resting ??= fs.readFile(restFile, 'utf8').then((text) => new Map(Object.entries(JSON.parse(text))), () => new Map()));
+  async function keepRests(map) {
+    const left = [...map].filter(([, until]) => until > Date.now() + 5000);
+    if (!left.length) return;
+    await fs.mkdir(cacheDir, { recursive: true });
+    await fs.writeFile(restFile, JSON.stringify(Object.fromEntries(left)));
+  }
+  /** Leave a host alone for some seconds. Whoever was waiting for a turn there hears it at once. */
+  async function rest(host, seconds, message) {
+    const map = await rests(), until = Math.max(map.get(host) || 0, Date.now() + seconds * 1000);
+    map.set(host, until);
+    for (const w of queues.get(host)?.waiting.splice(0) || []) w.go();
+    if (seconds > 5) await keepRests(map).catch(() => {});
+    return Object.assign(later(message, until), { asked: true });
+  }
+
+  /** Waits for a turn. There is one clock per host; a lane only decides who goes next. */
+  function turn(host, lane, signal) {
+    if (!queues.has(host)) queues.set(host, { at: 0, waiting: [], timer: null });
+    const line = queues.get(host), rank = FIRST.indexOf(lane);
+    const next = () => {
+      if (line.timer || !line.waiting.length) return;
+      line.timer = setTimeout(() => {
+        line.timer = null;
+        const first = line.waiting.reduce((a, b) => (b.rank < a.rank ? b : a), line.waiting[0]);
+        if (!first) return;
+        line.waiting.splice(line.waiting.indexOf(first), 1);
+        line.at = performance.now() + (pace[host] ?? 300);
+        first.go(); next();
+      }, Math.max(0, line.at - performance.now()));
+    };
+    return new Promise((go) => {
+      const mine = { rank, go };
+      signal.addEventListener('abort', () => { const i = line.waiting.indexOf(mine); if (i >= 0) line.waiting.splice(i, 1); go(); }, { once: true });
+      line.waiting.push(mine);
+      next();
+    });
+  }
+
   /**
-   * Requests to one host leave one after another. `lane` is for what someone is looking at right now: it does not wait
-   * behind background work. A connection that drops is tried once more; a host that objects is left alone for a while.
+   * One request, in its turn. `lane` is for what someone is looking at right now: it goes ahead of background work. A connection
+   * that drops is tried once more. A host that says "slow down" or "no" is left alone, for as long as it asks.
    */
   async function polite(url, { lane = '', limit = 10000, ...options } = {}) {
-    const host = new URL(url).hostname, line = host + lane, signal = scope.getStore();
-    const paused = () => { const until = pausedUntil.get(host) || 0; if (until > Date.now()) throw later('paused', until); };
+    const { hostname: host } = new URL(url), signal = scope.getStore(), map = await rests();
+    const check = () => { signal.throwIfAborted(); const until = map.get(host) || 0; if (until > Date.now()) throw later('paused', until); };
     for (let again = true; ; again = false) {
-      signal.throwIfAborted(); paused();
-      const now = Date.now(), at = Math.max(now, next.get(line) || 0);
-      next.set(line, at + (pace[host] ?? 300));
-      if (at > now) await sleep(at - now, signal);
-      signal.throwIfAborted(); paused(); // it may have objected while this one waited
+      check();
+      await turn(host, lane, signal);
+      check(); // it may have objected while this one waited
       try {
         const headers = { 'User-Agent': 'desktop-playlist-app/2.0', ...options.headers };
         const response = await request(url, { ...options, headers, signal: AbortSignal.any([signal, AbortSignal.timeout(limit)]) });
         signal.throwIfAborted();
-        if (response.status === 429 || response.status === 503) {
-          const until = Date.now() + Math.min(120, Number(response.headers.get('Retry-After')) || REST[host] || 20) * 1000;
-          pausedUntil.set(host, until);
-          throw Object.assign(later('paused', until), { asked: true });
-        }
+        const { status } = response;
+        if (status === 429 || status === 503) throw await rest(host, restOf(response) || REST[host] || 20, 'paused');
+        // "Verifying your browser" is a no as well. That is respected, not worked around.
+        const page = status === 200 && /^text\/html/.test(response.headers.get('Content-Type') || '');
+        if (status === 401 || status === 403 || page) throw await rest(host, Math.max(REFUSED, restOf(response)), 'refused');
         return response;
       } catch (error) {
         if (!again || !(error instanceof TypeError) || signal.aborted) throw error; // fetch reports a dropped connection as a TypeError
       }
     }
   }
-  async function json(url, options) {
+  /**
+   * An answer as data. A status that is not a success is a failure. Only where it is known to mean "there is no such thing" does
+   * `none` turn a 404 into null. `anyway` reads the body whatever the status, for a service that explains itself there.
+   */
+  async function json(url, { none = false, anyway = false, ...options } = {}) {
     const response = await polite(url, options);
-    if ([204, 400, 404].includes(response.status)) return null;
-    if (!response.ok) throw new Error('HTTP ' + response.status);
-    // "Verifying your browser": the host wants no programs just now. That is respected, not worked around.
-    if (/^text\/html/.test(response.headers.get('Content-Type') || '')) {
-      const host = new URL(url).hostname, until = Date.now() + REFUSED * 1000;
-      pausedUntil.set(host, until);
-      throw later('refused', until);
-    }
+    if (none && response.status === 404) return null;
+    if (!response.ok && !anyway) throw Object.assign(new Error('HTTP ' + response.status), { status: response.status });
     return readJson(response);
   }
   /** For background work: waits out a short "slow down" and asks again. MusicBrainz is often busy for everyone, and free a second later. */
@@ -107,7 +151,7 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
         const target = file(kind, id, '.json'), signal = scope.getStore();
         try {
           const saved = JSON.parse(await fs.readFile(target, 'utf8'));
-          if (Date.now() - saved.at < (saved.value === null ? MISSING : FOUND)) return saved.value;
+          if (Date.now() - saved.at < (empty(saved.value) ? MISSING : FOUND)) return saved.value;
         } catch { /* not cached yet */ }
         const value = (await load()) ?? null;
         signal.throwIfAborted();
@@ -128,18 +172,28 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
     const waiting = [];
     let timer = null;
     onStop.push(() => { clearTimeout(timer); timer = null; for (const w of waiting.splice(0)) w.reject(new Error('stopped')); });
-    async function send() {
-      const group = waiting.splice(0, most);
-      timer = waiting.length ? setTimeout(send, 0) : null;
+    async function answer(group) {
       try {
         const answers = await ask(group.map((w) => w.question));
         group.forEach((w, i) => w.resolve(answers[i] ?? null));
-      } catch (error) { for (const w of group) w.reject(error); }
+      } catch (error) {
+        if (error.status !== 400 || group.length === 1) { for (const w of group) w.reject(error); return; }
+        // One question the service cannot read must not spoil the others.
+        const half = group.length >> 1;
+        await answer(group.slice(0, half)); await answer(group.slice(half));
+      }
+    }
+    function send() {
+      const group = waiting.splice(0, most);
+      timer = waiting.length ? setTimeout(send, 0) : null;
+      answer(group);
     }
     return (question) => new Promise((resolve, reject) => { waiting.push({ question, resolve, reject }); timer ??= setTimeout(send, wait); });
   }
-  const clear = async () => { await Promise.allSettled(stop()); await fs.rm(cacheDir, { recursive: true, force: true }); };
-  return { begin, polite, json, patiently, cached, together, file, stop, clear };
+  const clear = async () => { await Promise.allSettled(stop()); await fs.rm(cacheDir, { recursive: true, force: true }); await keepRests(await rests()); };
+  /** Forget that a host said no, because the reason is gone. */
+  const wake = async (host) => { const map = await rests(); if (map.delete(host)) await fs.writeFile(restFile, JSON.stringify(Object.fromEntries(map))).catch(() => {}); };
+  return { begin, polite, json, patiently, cached, together, file, stop, clear, wake };
 }
 
 /** A question in a JSON body. */

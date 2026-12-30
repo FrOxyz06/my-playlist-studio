@@ -1,9 +1,12 @@
 import { splitTitle, squash, words } from '../../src/core/text.js';
-import { LABS, named, within } from './net.js';
+import { SIMILAR_RECORDINGS } from './discovery.js';
+import { LABS, named, post, within } from './net.js';
 import { leads } from './names.js';
 import { askWikidata, SONGS_CALLED } from './wikidata.js';
 
 const PATIENCE = 5500; // milliseconds. Whatever has arrived by then is the answer
+const COMPARED = 25;
+const clean = (songs) => songs.map(({ title, artist, album }) => ({ title, artist, album }));
 
 /** Is this the same word, give or take a slip of the finger? One in a word of four letters, two from eight. */
 export function alike(a, b) {
@@ -23,7 +26,8 @@ const core = (title) => { const { base } = splitTitle(title); return base.replac
 
 /**
  * One line per song, the one most likely meant first: songs that hold every word that was typed, then titles without other words,
- * then by fame. An obscure cover carries the same title as the original, but no encyclopedia writes about it.
+ * then by fame. An obscure cover carries the same title as the original, but no encyclopedia writes about it. Between singers of one
+ * title, `heard` counts as much as fame: an article is often filed under who wrote a song, while people listen to who made it known.
  */
 export function rank(query, found) {
   const asked = words(query), wantsVersion = splitTitle('x - ' + query).versions.length > 0, songs = [];
@@ -35,32 +39,46 @@ export function rank(query, found) {
     const entry = {
       ...t, order, version: wantsVersion ? splitTitle(t.title).versions.join() : '',
       missing: asked.filter((word) => !holds(all, word)).length, plain: spelled || title.every((word) => holds(rest, word)), spelled,
-      fame: t.fame || 0, extra: all.filter((word) => !asked.includes(word)).length,
+      fame: t.fame || 0, heard: t.heard || 0, extra: all.filter((word) => !asked.includes(word)).length,
     };
-    const same = songs.find((s) => s.version === entry.version && (leads(s.artist, t.artist) || leads(t.artist, s.artist))
-      && alike(squash(core(s.title)), squash(core(t.title))));
+    const same = songs.find((s) => (t.recording && s.recording === t.recording) || (s.version === entry.version
+      && (leads(s.artist, t.artist) || leads(t.artist, s.artist)) && alike(squash(core(s.title)), squash(core(t.title)))));
     if (!same) { songs.push(entry); continue; }
     // The more famous entry has the right spelling; the other may know the record.
     const [best, other] = entry.fame > same.fame ? [entry, same] : [same, entry];
     const album = best.album || (squash(best.title) === squash(other.title) ? other.album : undefined);
-    Object.assign(same, best, { album, order: Math.min(same.order, order), plain: same.plain || entry.plain, spelled: same.spelled || entry.spelled });
+    const both = { plain: same.plain || entry.plain, spelled: same.spelled || entry.spelled, missing: Math.min(same.missing, entry.missing) };
+    Object.assign(same, best, both, { album, order: Math.min(same.order, order), heard: Math.max(same.heard, entry.heard), recording: best.recording || other.recording });
   }
-  const known = (s) => (s.fame >= 5 ? 1 : 0);
+  const known = (s) => (s.fame >= 5 || s.heard ? 1 : 0), weight = (s) => Math.log1p(s.fame) + Math.log1p(s.heard);
   return songs.sort((a, b) => a.missing - b.missing || b.plain - a.plain || known(b) - known(a) || b.spelled - a.spelled
-    || b.fame - a.fame || a.extra - b.extra || a.order - b.order)
-    .map(({ title, artist, album }) => ({ title, artist, album }));
+    || weight(b) - weight(a) || a.extra - b.extra || a.order - b.order)
+    .map(({ title, artist, album, recording }) => ({ title, artist, album, recording }));
 }
 
-export function createSearch({ begin, json }) {
+const fameOf = (song, all) => Math.max(0, ...all.filter((t) => t.artist === song.artist && t.title === song.title).map((t) => t.fame || 0));
+export function createSearch({ begin, json }, { recognise }) {
   const lane = 'search', limit = PATIENCE;
   const byName = async (query) => ((await json(LABS + 'recording-search/json?' + new URLSearchParams({ query }), { lane, limit })) || [])
-    .map((r) => ({ title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined })).filter(named);
+    .map((r) => ({ title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined, recording: r.recording_mbid })).filter(named);
   /** Songs that encyclopedias know. A song with several performers goes to the best known of them, unless one was typed. */
   async function byFame(query, text = query) {
     const rows = (await askWikidata(json, SONGS_CALLED(words(text)), { lane, limit })).filter(named), songs = new Map(), typed = words(query);
     const weight = (r) => (words(r.artist).every((w) => typed.includes(w)) ? 1e6 : 0) + Number(r.weight || 0);
     for (const r of rows) if (!songs.has(r.item) || weight(r) > weight(songs.get(r.item))) songs.set(r.item, r);
     return [...songs.values()].map(({ title, artist, fame }) => ({ title: title.replace(/ \((song|single)\)$/i, ''), artist, fame: Number(fame) || 0 }));
+  }
+  /**
+   * How much a few songs are listened to: the strength of all their ties to other songs at ListenBrainz. Also says which of them are the
+   * same recording, as when an artist's name is written in two scripts.
+   */
+  async function withListeners(songs) {
+    const known = await Promise.all(songs.map((t) => recognise(t.artist, t.title)));
+    const ids = [...new Set(known.map((k) => k?.recording).filter(Boolean))], heard = new Map();
+    const question = post([{ recording_mbids: ids, algorithm: SIMILAR_RECORDINGS }]);
+    const ties = ids.length > 1 ? await json(LABS + 'similar-recordings/json', { lane, limit, ...question }).catch(() => []) : [];
+    for (const { reference_mbid: id, score } of ties || []) heard.set(id, (heard.get(id) || 0) + (Number(score) || 0));
+    return songs.map((t, i) => ({ ...t, recording: known[i]?.recording || t.recording, heard: heard.get(known[i]?.recording) || 0 }));
   }
   return {
     /** Songs by name, from all music. What was typed is never written to disk. */
@@ -73,7 +91,13 @@ export function createSearch({ begin, json }) {
       const [best] = rank(query, plain || []), read = best ? words(best.title + ' ' + best.artist) : [];
       const corrected = best && !famous?.length && words(query).some((word) => !read.includes(word)) && core(best.title);
       const second = corrected && until - Date.now() > 500 ? await soon(byFame(query, corrected)) : null;
-      return rank(query, [...(plain || []), ...(famous || []), ...(second || [])]);
+      const all = [...(plain || []), ...(famous || []), ...(second || [])], first = rank(query, all);
+      if (first.length > 1 && until - Date.now() > 300) {
+        // Only the ones at the top are compared; the rest keep their place.
+        const heard = await soon(withListeners(first.slice(0, COMPARED)));
+        if (heard) return clean(rank(query, [...heard.map((t) => ({ ...t, fame: fameOf(t, all) })), ...all]));
+      }
+      return clean(first);
     }),
   };
 }
