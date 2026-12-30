@@ -77,7 +77,8 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
     const send = (status, body = '', type = 'text/plain; charset=utf-8', cache = 'no-store') => { res.writeHead(status, { ...SECURITY, 'Content-Type': type, 'Cache-Control': cache }); res.end(body); };
     const reply = (status, value) => send(status, JSON.stringify(value), 'application/json');
     const late = () => reply(502, { error: 'The music service could not be reached.' });
-    const picture = (bytes) => (bytes === false ? late() : bytes ? send(200, bytes, bytes[0] === 0x89 ? 'image/png' : 'image/jpeg') : send(204));
+    const notYet = () => send(503, NOT_YET, 'image/png');
+    const picture = (bytes) => (bytes === NOT_YET ? notYet() : bytes === false ? late() : bytes ? send(200, bytes, bytes[0] === 0x89 ? 'image/png' : 'image/jpeg') : send(204));
     try {
       if (req.headers.host !== `${HOST}:${PORT}`) return send(403, `Open ${ORIGIN}`);
       const url = new URL(req.url, ORIGIN), route = url.pathname;
@@ -133,7 +134,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
         }
         const id = url.searchParams.get('id'), titles = url.searchParams.getAll('title').map((t) => t.trim());
         if (id !== null && !MBID.test(id)) return reply(400, { error: 'Invalid id.' });
-        if (route === '/api/album-cover') return id ? picture(await soon(sources.albumCover(id)).catch(() => false)) : send(400);
+        if (route === '/api/album-cover') return id ? picture(await soon(sources.albumCover(id), COVER_PATIENCE).catch((error) => (error.late ? NOT_YET : false))) : send(400);
         const artist = url.searchParams.get('artist')?.trim(), [title] = titles, from = url.searchParams.get('from');
         const byId = id && ['/api/artist', '/api/artist-photo', '/api/artist-image'].includes(route);
         if (!isName(artist) || titles.length > 3 || !titles.every(isName) || !(title || byId)) return reply(400, { error: 'Invalid song.' });
@@ -145,7 +146,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
           if (route === '/api/artist-photo') { const photo = await soon(sources.artistPhoto(artist, title, id || '')); return photo ? reply(200, photo) : send(204); }
           if (route === '/api/artist-image') return ['spotify', 'commons'].includes(from) ? picture(await soon(sources.artistImage(artist, title, from, id || ''))) : send(400);
         } catch (error) {
-          if (route === '/api/artwork' && error.late) return send(503, NOT_YET, 'image/png');
+          if (route === '/api/artwork' && error.late) return notYet();
           return reply(502, { error: 'The music service could not be reached.' }); }
         return send(404);
       }

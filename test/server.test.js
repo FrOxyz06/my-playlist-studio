@@ -7,12 +7,12 @@ import { after, before, test } from 'node:test';
 import { createServer } from '../server/server.js';
 import { createSources } from '../server/sources.js';
 
-const prepared = [];
+const prepared = [], LATE_ID = '1'.repeat(8) + '-0000-0000-0000-000000000000', BAD_ID = '2'.repeat(8) + '-0000-0000-0000-000000000000';
 let cleared = 0, stopped = 0, agreed, dir, server, callbacks = [], upstream;
 const HOST = '127.0.0.1:8791', ORIGIN = 'http://' + HOST, KEY = 'a'.repeat(32);
 before(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-server-'));
-  const artistPage = async (name, { titles, id }) => (name === 'Known' ? { name, titles, id } : null), albumCover = async () => Buffer.from('jpeg');
+  const artistPage = async (name, { titles, id }) => (name === 'Known' ? { name, titles, id } : null), albumCover = async (id) => (id === LATE_ID ? new Promise(() => {}) : id === BAD_ID ? Promise.reject(new Error('HTTP 500')) : Buffer.from('jpeg'));
   const sources = { agree: (yes) => { agreed = yes; }, artistPage, albumCover, similar: async () => ({ reached: true, lists: [] }), genres: async (artists) => artists.map(() => ({ genres: ['jazz'] })), spotifyUri: async () => null, clearCache: async () => { cleared++; }, prepare: async (songs) => { prepared.push(...songs); }, areas: async (songs) => songs.map(() => 'France'), artistPhoto: async (artist) => (artist === 'Known' ? { image: '/api/artist-image?x', source: 'commons' } : null), artistImage: async () => Buffer.from([0x89, 1]), stop: () => { stopped++; }, artwork: async (artist) => (artist === 'Slow' ? new Promise(() => {}) : artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
   server = createServer({ dataDir: dir, sources, onCallback: (q) => (/state=mine/.test(q) ? callbacks.push(q) : false), fetch: (...a) => upstream(...a) });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -62,6 +62,9 @@ test('a cover still under way is told apart from one that failed and from none',
   await lookups(true);
   const from = Date.now(), r = await call('/api/artwork?artist=Slow&title=B');
   assert.equal(r.status, 503); assert.equal(r.headers['content-type'], 'image/png'); assert.ok(Date.now() - from < 2500, 'and leaves its place to the next one soon');
+  const began = Date.now(), album = await call('/api/album-cover?id=' + LATE_ID);
+  assert.deepEqual([album.status, album.headers['content-type']], [503, 'image/png']); assert.ok(Date.now() - began < 2500);
+  assert.equal((await call('/api/album-cover?id=' + BAD_ID)).status, 502, 'a failure is not "not yet"');
 });
 test('failures do not reveal internals', async () => { await lookups(true); const r = await call('/api/artwork?artist=Boom&title=B'); assert.equal(r.status, 502); assert.ok(!/secret|C:/.test(r.text)); });
 test('a list can be named in one go before its covers are asked for', async () => {

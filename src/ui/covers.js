@@ -1,14 +1,14 @@
 import { artistKey } from '../core/text.js';
 import { drawnCover, isInvented } from './drawn.js';
 import { h } from './kit.js';
-import { createQueue } from './queue.js';
+import { arriving, createQueue, LATE } from './queue.js';
 import { catalog, colorOf, online } from './state.js';
 
 /* Pictures of songs: where they come from, the colour they are remembered by, and the small square that shows one. */
 
 /** Everything that waits for the app's own service to fetch a picture stands in this line: covers first, then pictures of artists. */
 export const pictures = createQueue(3);
-const UNDER_WAY = 12000, BIG = 4000; // milliseconds: how long a cover on its way is waited for, and small ones for the big ones
+const BIG = 4000, LEADING = 20000; // milliseconds: how long small covers wait for the big ones, and how long one is looked for that leads a playlist
 const TRIED = 4; // songs of a playlist that may lend it their cover
 
 /** A loaded picture, or null. */
@@ -18,6 +18,15 @@ export const loadImage = (src) => new Promise((done) => {
   image.onload = () => done(image); image.onerror = () => done(null);
   image.src = src;
 });
+
+/**
+ * Loads a picture of the app's own service, for `arriving`. Three points in a row mean "still under way" (NOT_YET in server.js).
+ * Each try has its own address, because a browser shows a picture it already has without asking.
+ */
+export const loadPicture = (address) => async (again) => {
+  const image = await loadImage(address + (again ? '&again=' + again : ''));
+  return image?.naturalWidth === 3 && image.naturalHeight === 1 ? LATE : image;
+};
 
 /** Can this song have a cover without asking anyone's leave first? */
 const mayShow = (track) => online.on() || isInvented(track) || catalog.hasCover(track);
@@ -34,28 +43,21 @@ const observer = new IntersectionObserver((entries) => {
  * archive fill in what it lacks, one song at a time. Nothing is asked once it is no longer `wanted`.
  * `ahead` is for the leading cover of a page.
  */
-const archiveLine = createQueue(1), LATE = Symbol('late');
+const archiveLine = createQueue(1);
 export async function coverOf(track, wanted = () => true, patient = true, ahead = false) {
   if (isInvented(track)) return loadImage(drawnCover(track));
-  const { artist, title, uri } = track, until = Date.now() + UNDER_WAY;
-  // Three points in a row mean "still under way" (NOT_YET in server.js). That cover goes back into the line, and the next ones have their turn.
-  // Each try has its own address, because a browser shows a picture it already has without asking.
-  const artwork = async (more) => {
-    for (let again = 0; ; again++) {
-      const address = '/api/artwork?' + new URLSearchParams({ artist, title, ...more, ...(again && { again }) });
-      const image = await pictures(() => loadImage(address), wanted, { ahead: ahead ? 2 : 1 });
-      if (image?.naturalWidth !== 3 || image.naturalHeight !== 1) return image;
-      if (Date.now() > until || !wanted()) return LATE;
-    }
-  };
+  const { artist, title, uri } = track;
+  const artwork = (more) => (
+    arriving(pictures, loadPicture('/api/artwork?' + new URLSearchParams({ artist, title, ...more })), { wanted, ahead: ahead ? 2 : 1 }));
+  let late = false;
   if (!catalog.hasCover(track)) {
     if (!online.on()) return null;
     const quick = await artwork(uri ? { uri } : {});
-    if (quick === LATE) return null; // it has one, or may have. The slow archive is for songs without
-    if (quick || !patient || !wanted()) return quick;
+    late = quick === LATE; // it has one, or may have. The slow archive is for songs without
+    if ((quick && !late) || !patient || !wanted()) return late ? null : quick;
   }
   const url = await catalog.cover(track), own = url && wanted() && await loadImage(url);
-  if (own || !online.on() || !wanted()) return own || null;
+  if (own || late || !online.on() || !wanted()) return own || null;
   const slow = await archiveLine(() => artwork({ from: 'archive' }), () => wanted() && online.on());
   return slow === LATE ? null : slow;
 }
@@ -76,7 +78,8 @@ export async function insist(here, ask, missed) {
   return null;
 }
 /** The first song of a playlist that has a cover, with that cover: { track, image }, or null. */
-export async function leadingCover(tracks, wanted, ahead) {
+export async function leadingCover(tracks, still, ahead) {
+  const end = Date.now() + LEADING, wanted = () => still() && Date.now() < end;
   for (const patient of [false, true]) for (const track of tracks.slice(0, TRIED)) {
     const image = await coverOf(track, wanted, patient, ahead);
     if (!wanted()) return null;

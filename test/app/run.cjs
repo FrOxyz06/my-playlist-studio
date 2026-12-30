@@ -22,6 +22,7 @@ let network = 'up'; // 'down': nothing can be reached. 'silent': no answer until
 let refused = false; // Spotify has ended the sign-in
 let coverless = null; // a song nobody has a cover for
 let slowCard = 0; // milliseconds until Spotify shows a card
+let slowArchive = 0; // and until the archive gives a cover
 let facts = false, held = false; // is there more to say about artists, and is the list of their albums late?
 const youtube = { lists: {}, about: {}, left: Infinity, videos: {}, channels: 0, off: true, refuse: null };
 const lookups = [], spotify = { playlists: [], half: 'Old name', items: {} }, id = (text) => [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0') + '-0000-0000-0000-000000000000';
@@ -77,6 +78,7 @@ async function services(url, options) {
     const release = id('cover' + q.artist_credit_name); artistOf[release] = q.artist_credit_name;
     return { index, recording_mbid: id(q.artist_credit_name + q.recording_name), artist_mbids: [id('a')], artist_credit_name: q.artist_credit_name, release_name: 'Record', release_mbid: q.recording_name === coverless ? null : release };
   }));
+  if (u.hostname === 'coverartarchive.org') await sleep(slowArchive);
   if (u.hostname === 'coverartarchive.org' || u.hostname === 'image-cdn-ak.spotifycdn.com') return picture(artistOf[u.pathname.split('/')[2]]);
   if (options?.method === 'POST' && u.pathname.includes('spotify-id-from-metadata')) return Response.json(JSON.parse(options.body).map((t) => {
     const track = id(t.track_name).replaceAll('-', '').slice(0, 22); artistOf[track] = t.artist_name;
@@ -121,7 +123,7 @@ function fence(session) {
   const { defaultSession, fromPartition } = require('electron').session;
   if (session !== defaultSession) session.protocol.handle('https', async (request) => {
     if (session !== fromPartition('lookups')) { refuse('another session ' + new URL(request.url).origin); return Response.error(); }
-    return services(request.url, { method: request.method, body: await request.text() }).catch(() => Response.error());
+    return services(request.url, { method: request.method, body: await request.text() || undefined }).catch(() => Response.error());
   });
 }
 app.whenReady().then(() => { fence(require('electron').session.defaultSession); app.on('session-created', fence); });
@@ -556,12 +558,26 @@ app.whenReady().then(async () => {
       } });
     });
     slowCard = 2500; await click('Turn on lookups');
-    await until(() => document.querySelectorAll('.sleeve img').length === 1, 'cover'); slowCard = 0;
+    await within(200, () => document.querySelectorAll('.sleeve img').length === 1, 'cover'); slowCard = 0; // the slow card alone takes 2.5 s
     assert.ok(await run(() => performance.getEntriesByType('resource').some((r) => r.responseStatus === 503 && /artwork/.test(r.name))), 'a cover still under way is asked for again, and is not taken for none');
     assert.ok(await run(() => [...document.querySelectorAll('img')].every((i) => i.naturalWidth === i.naturalHeight)), 'and the answer "not yet" is never shown'); await until(() => atOnce.asked > 5, 'covers in the list');
     assert.equal(await run(() => atOnce.quick), 3, 'three covers at a time, so searching always finds a free line'); assert.match(await run(() => document.querySelector('.studio').style.getPropertyValue('--tone')), /^rgb/, 'the page takes the colour of the cover'); assert.ok((await run(() => document.querySelector('.sleeve-face').title)).startsWith(second + ' by ')); assert.match(await run(() => document.querySelector('.sleeve-face').href), /^https:\/\/open\.spotify\.com\//, 'the cover leads to the song'); assert.ok(lookups.some((u) => u.includes('/oembed')));
     assert.ok(!(await run(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Show covers'))), 'the offer is gone');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await click('Different songs'); await until(() => !document.querySelector('.sleeve img'), 'no covers when offline');
+  });
+  await check('a cover that stays under way is still looked for at the connected Spotify, but not in the slow archive', async () => {
+    slowCard = 6000;
+    try {
+      const [found, archive] = await run(async () => {
+        const { online, catalog } = await import('/src/ui/state.js'), { coverOf } = await import('/src/ui/covers.js'), was = online.on(), { cover } = catalog, now = Date.now;
+        const image = document.createElement('canvas'); image.width = image.height = 8; image.getContext('2d').fillRect(0, 0, 8, 8);
+        await online.set(true); catalog.cover = async () => image.toDataURL();
+        setTimeout(() => { Date.now = () => now() + 60000; }, 300); // as if it had been waited for long enough
+        try { return [(await coverOf({ key: 'late', artist: 'Late Artist', title: 'Late Song' }))?.naturalWidth, performance.getEntriesByType('resource').some((r) => /from=archive/.test(r.name) && /Late/.test(r.name))]; }
+        finally { Date.now = now; catalog.cover = cover; await online.set(was); }
+      });
+      assert.deepEqual([found, archive], [8, false]);
+    } finally { slowCard = 0; }
   });
   await check('artists show a credited photo, or a whole cover without one, and each is asked for once', async () => {
     await run(async () => {
@@ -697,6 +713,7 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 2; i++) { await click('Back (Alt Left)'); await sleep(400); seen.push(await heading()); }
     assert.deepEqual(seen, ['Artist 9', 'Artists and genres', 'Home']);
   });
+  // Covers go before the open page, and that before faces, so on a page full of covers the others may take some seconds.
   await check('people who said yes when less was sent are asked once, and nothing more is sent before that or after a no', async () => {
     const stored = () => run(() => [localStorage.getItem('studio-terms'), localStorage.getItem('studio-photos')]);
     /** Opens the app as someone who agreed to an earlier text, and notes what the page asks its own service for. */
@@ -718,7 +735,7 @@ app.whenReady().then(async () => {
       await reload(); await click('Home'); await until(() => document.querySelector('.person'), 'home'); await sleep(200); assert.ok(await run(() => !document.querySelector('.offer')), 'not asked again');
       await click('Settings'); await until(() => /Sooner covers/.test(document.querySelector('.settings').innerText), 'the way to change it'); await run(() => [...document.querySelectorAll('.settings button')].find((b) => b.textContent === 'Allow').click()); await until(() => document.querySelector('.settings') && !/Sooner covers/.test(document.querySelector('.settings').innerText), 'allowed');
       assert.deepEqual(await stored(), ['2', 'off'], 'a no to photos outlives it');
-      await earlier(null); await click('Allow'); await until(() => window.asked.some((url) => url.startsWith('/api/artist-photo')), 'photos are looked for'); assert.deepEqual(await stored(), ['2', 'on']); assert.ok((await asked('/api/lookups')).includes('/api/lookups?on=1&terms=2'));
+      await earlier(null); await click('Allow'); await within(300, () => window.asked.some((url) => url.startsWith('/api/artist-photo')), 'photos are looked for'); assert.deepEqual(await stored(), ['2', 'on']); assert.ok((await asked('/api/lookups')).includes('/api/lookups?on=1&terms=2'));
       await run(async () => { localStorage.removeItem('studio-photos'); localStorage.removeItem('studio-terms'); const { online } = await import('/src/ui/state.js'); await online.set(false); await online.set(true); }); assert.deepEqual(await stored(), ['2', 'on'], 'a new yes covers everything');
       await run(async () => { const { online } = await import('/src/ui/state.js'); online.setPhotos(false); await online.set(false); await online.set(true); }); assert.deepEqual(await stored(), ['2', 'off'], 'a no to photos outlives lookups being off'); await run(() => localStorage.setItem('studio-photos', 'on'));
     } finally { facts = false; }
@@ -734,7 +751,7 @@ app.whenReady().then(async () => {
     facts = held = true;
     try {
       await run(async () => { await (await import('/src/ui/state.js')).online.set(true); }); await open('artist2'); await until(() => document.querySelectorAll('.plays li').length === 4, 'their own songs at once'); await open('artist3');
-      await within(200, () => document.querySelector('.artist-links a'), 'what is known already'); assert.deepEqual(await parts(), ['Similar artists', 'About Artist 3'], 'and nothing about the one before');
+      await within(300, () => document.querySelector('.artist-links a') && document.querySelector('.alike'), 'what is known already'); assert.deepEqual(await parts(), ['Similar artists', 'About Artist 3'], 'and nothing about the one before');
       const seen = await run(() => ({ text: document.querySelector('.artist-about p').textContent, tags: document.querySelectorAll('.artist-about b').length, source: document.querySelector('.artist-about .hint').textContent, links: [...document.querySelectorAll('.artist-more section a')].map((a) => a.href), people: [...document.querySelectorAll('.alike .person')].map((p) => p.innerText.split('\n').filter(Boolean)) }));
       assert.match(seen.text, /^A singer <b>from<\/b> somewhere/); assert.equal(seen.tags, 0, 'a text stays a text'); assert.equal(seen.source, 'From Wikipedia, shortened. CC BY-SA 4.0');
       assert.deepEqual(seen.links, ['https://en.wikipedia.org/wiki/The_Artist', 'https://creativecommons.org/licenses/by-sa/4.0/', 'https://www.the-artist.com/', 'https://www.instagram.com/theartist/']); assert.match(await run(() => document.querySelector('.artist-links').innerText), /Website \(the-artist\.com\)/); assert.deepEqual(seen.people, [['Artist 1', '120 plays'], ['Newcomer 0']]);
@@ -743,10 +760,15 @@ app.whenReady().then(async () => {
       held = false; await within(400, () => document.querySelectorAll('.album').length === 6, 'the albums, later'); assert.deepEqual(await run(() => [window.places(), [...document.querySelectorAll('.album b')].slice(0, 3).map((b) => b.textContent)]), [await run(() => window.were), ['Album 2', 'Album 5', 'Album 7']], 'nothing moved; the album they play first, then one that holds a top song, then the newest');
       assert.equal(await run(() => document.querySelector('.artist-page').lastElementChild.lastElementChild.textContent.trim()), 'Album covers from the Cover Art Archive.', 'credits come last');
       await until(() => { document.querySelector('.albums').scrollIntoView(); return document.querySelectorAll('.album .filled').length === 6; }, 'their covers'); await click('Show all 8'); assert.equal(await run(() => document.querySelectorAll('.album').length), 8);
+      slowArchive = 2500; await run(async () => { // one that takes its time is there when it arrives, not at some later try
+        const { arriving, createQueue } = await import('/src/ui/queue.js'), { loadPicture } = await import('/src/ui/covers.js'), from = performance.now();
+        window.slowly = await arriving(createQueue(1), loadPicture('/api/album-cover?id=99999999-0000-0000-0000-000000000000'), {}).then((image) => [image.naturalWidth === image.naturalHeight, performance.now() - from]);
+      });
+      const [whole, took] = await run(() => window.slowly); assert.ok(whole && took < 4500, 'took ' + took); slowArchive = 0;
       await run(() => [...document.querySelectorAll('.alike .person')].at(-1).click()); await until(() => document.querySelector('.artist-page h1')?.textContent === 'Newcomer 0', 'a page for someone new'); await run(() => document.querySelector('.artist-head .primary').click()); await within(400, () => document.querySelector('.chip')?.textContent.includes('Newcomer 0') && !document.querySelector('.loading') && [...document.querySelectorAll('.track .by')].some((b) => b.textContent === 'Newcomer 0'), 'a playlist with songs of theirs');
       await click('Back (Alt Left)'); await click('Back (Alt Left)'); await until(() => document.querySelector('.artist-page h1')?.textContent === 'Artist 3', 'back'); assert.deepEqual(await parts(), ['Albums', 'Similar artists', 'About Artist 3'], 'at once, in the usual order');
       await run(() => [...document.querySelectorAll('.alike .person')][0].click()); await until(() => document.querySelector('.artist-page h1')?.textContent === 'Artist 1' && document.querySelector('.plays'), 'someone known opens with their songs');
-    } finally { facts = held = false; }
+    } finally { facts = held = false; slowArchive = 0; }
     await run(async () => { await (await import('/src/ui/state.js')).online.set(false); await fetch('/api/lookups', { method: 'DELETE', headers: { 'Content-Type': 'application/json' } }); }); await click('Make a playlist'); await until(() => document.querySelector('.track') && !document.querySelector('.loading'), 'the playlist');
   });
   await check('edits and navigation during a search for new music are kept', async () => {
