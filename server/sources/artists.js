@@ -113,6 +113,16 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
   }, { most: 25, wait: 150 });
   const tagsOf = (mbid) => cached('artist-tags', mbid, () => askTags(mbid));
 
+  const askAreas = together(async (ids) => {
+    const rows = (await json(LISTENS + 'metadata/artist/?' + new URLSearchParams({ artist_mbids: [...new Set(ids)].join() }), { lane: 'music' })) || [];
+    return ids.map((id) => rows.find((r) => (r.artist_mbid || r.mbid) === id)?.area || null);
+  }, { most: 25, wait: 150 });
+  /** Where the leading artist of a song is from, as MusicBrainz writes it: mostly a country. Null when nobody says. */
+  async function areaOf([artist, title]) {
+    const song = await identify(artist, title, 'music'), id = song?.artist && leads(artist, song.credit) ? song.artist : null;
+    return id ? cached('artist-area', id, () => askAreas(id)) : null;
+  }
+
   /**
    * One artist's genres. The quick way asks services that answer for many artists at once. `deep` also asks MusicBrainz, about one
    * artist a second. A service that failed is never taken for "no genres".
@@ -130,6 +140,8 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
   }
   return {
     whoIs, slowlyWho, factsOf, moreOf,
+    /** For songs as [artist, title], the areas of their artists in the same order. Undefined when the question failed. */
+    areas: begin((songs) => Promise.all(songs.map((song) => areaOf(song).catch(() => undefined)))),
     /**
      * Broad genres for several artists, each with a few of their songs to be sure who is meant. In the same order: { genres },
      * with `more` when asking again with `deep` may help, or { failed, wait } when a service did not answer.
