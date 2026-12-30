@@ -135,6 +135,7 @@ test('filling in genres: offline it stops, says when to go on, and starts again 
   const first = await fill(list, () => { throw new TypeError('fetch failed'); }, { state });
   assert.ok(first.seconds < 300, first.seconds + ' seconds'); assert.equal(first.has.size, 0);
   assert.ok(first.result.again > 0); assert.equal(first.result.done, 0);
+  assert.equal(first.calls.filter((c) => c.path.includes('recording-search')).length, 0, 'a silent service is not asked once more per artist');
   const { when, has } = await fill(list, ({ path: p, body, query }) => (p.includes('acr-lookup') ? known(body) : p === '/sparql' ? facts(query.get('query')) : []),
     { state, start: first.seconds + first.result.again });
   assert.equal(has.size, 200, 'nobody was given up');

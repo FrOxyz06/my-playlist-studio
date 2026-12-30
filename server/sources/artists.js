@@ -37,9 +37,10 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
     const vote = (id) => { if (id) votes.set(id, (votes.get(id) || 0) + 1); };
     const lead = (song) => (song?.artist && leads(artist, song.credit) ? song.artist : null);
     (await Promise.all(titles.map((title) => attempt(identify(artist, title, lane))))).forEach((song) => vote(lead(song)));
+    const silent = failure; // the search by name is at the same service
     if (!votes.size) (await Promise.all(titles.map((title) => attempt(performerOf(artist, title))))).forEach(vote);
     // Songs with guests are filed under everyone on them. The search by name says under whom, and then the lookup works.
-    if (!votes.size) {
+    if (!votes.size && !silent) {
       const others = ((await attempt(alsoFiledAs(artist, titles[0]))) || []).filter((r) => leads(artist, r.artist)).slice(0, 2);
       for (const other of others) vote(lead(await attempt(identify(other.artist, other.title, lane))));
     }
