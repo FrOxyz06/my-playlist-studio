@@ -341,6 +341,9 @@ test('new music tries further favorites until enough of them are known', async (
   const poor = await collect(starts, similar((i) => i === 3), { enough: 4 });
   assert.deepEqual([poor.answered, poor.asked], [1, 16]);
   const offline = await collect(starts, async () => { throw new Error('offline'); }, { enough: 4 });
+  assert.equal(offline.unsure, true); assert.equal(poor.unsure, false);
+  const slow = await collect(starts.slice(0, 4), async (song) => { if (song !== starts[0]) throw new Error('late'); return []; });
+  assert.deepEqual([slow.unsure, slow.asked, slow.answered], [true, 1, 0], 'silence is neither an answer nor "nothing found"');
   assert.deepEqual([offline.answered, offline.lists], [0, []], 'a failure is not an error');
 });
 test('a new song is never explained by one the listener has not played or chosen', () => {

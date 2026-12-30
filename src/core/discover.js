@@ -47,8 +47,8 @@ export function anchors(engine, recipe, amount = ENOUGH) {
 
 /**
  * Ask for the lists beside each starting song, two at a time, until `enough` of them have one. Smaller scenes have fewer lists, so
- * there are more starting songs than needed. `similar(song)` gives its lists. `answered` of the `asked` songs had one; `failed` counts the
- * questions without an answer. Only two, because the page has six connections in all, and pictures and the search need theirs.
+ * there are more starting songs than needed. `similar(song)` gives its lists. `answered` of the `asked` songs had one, and `failed` more
+ * questions got no answer. `unsure`: nothing was found, but not everyone answered. Only two, because the page has six connections in all, and pictures and the search need theirs.
  */
 export async function collect(starts, similar, { enough = Infinity, report = () => {} } = {}) {
   const found = [], total = Math.min(enough, starts.length);
@@ -64,7 +64,7 @@ export async function collect(starts, similar, { enough = Infinity, report = () 
       report({ done: Math.min(++done, total), total });
     }
   }));
-  return { lists: found.filter((l) => l?.length).slice(0, enough).flat(), answered, asked: next, failed };
+  return { lists: found.filter((l) => l?.length).slice(0, enough).flat(), answered, asked: next - failed, failed, unsure: !answered && failed > 0 };
 }
 
 // Lists of similar songs start with worldwide hits: four in ten of the first songs, against one in thirty of the last. So the place in a

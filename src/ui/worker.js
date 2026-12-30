@@ -142,6 +142,7 @@ async function discover(engine, recipe, report) {
   if (mine !== epoch) throw new Error('Your history changed. Try again.');
   const { answered, asked, failed } = found, little = !chosen && answered < asked / 2 ? { answered, asked } : null;
   const pool = mergeCandidates(engine, [...lists, ...found.lists]);
+  if (!pool.length && found.unsure) reached = false; // say so, and ask again next time
   const result = { pool, reached, little, until: failed ? Date.now() + 60000 : Infinity };
   // The service may take long to say where artists are from. A better order that comes late is there for the next list.
   const ordered = nearHome(pool, home, areasOf).then((better) => { result.pool = better; });
