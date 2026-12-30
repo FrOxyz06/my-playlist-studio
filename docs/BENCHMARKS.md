@@ -29,20 +29,20 @@ Settings were chosen on the first five months only. The last five are the *held-
 
 ## A real listener
 
-**Before *Forgotten* was changed.** One year, about 30,000 plays, in the basic export format (no skip information). Totals only. The change to *Forgotten* described below came after this and has not been run on this history yet. Each new version gets one run, three at most, and the count is published here. Versions tried since: 0.
+One year, about 30,000 plays, in the basic export format (no skip information). Totals only. Each new version gets one run, three at most, and the count is published here. **Runs used for this version: 1 of 3.** It was not adjusted after that run.
 
-Share played in the next 28 days. Three numbers are tuning months / held-out months / all ten, one number is all ten. An empty cell was not recorded.
+Share played in the next 28 days, on tuning months / held-out months / all ten. One number is all ten. An empty cell was not recorded.
 
-| | 2.0 | Fading, 6 weeks | Fading, 6 months | Most played | 1.0.21 | Chance |
-| --- | --- | --- | --- | --- | --- | --- |
-| Favorites | 94.4 / 95.7 / 95.0 | 94.4 / 96.0 / **95.2** | | | 88.7 | |
-| Lately | 93.4 / 95.4 / 94.4 | **95.2** | | | | |
-| Forgotten | 14.4 / 25.3 / 19.8 | 18.4 / 32.0 / **25.2** | 20.8 | 18.4 | | 6.7 |
-| Seeded | **21.4** | | | | 9.9 | |
+| | 2.0 | 2.0 before this change | Best simple rule (fading, 6 weeks) | 1.0.21 | Chance |
+| --- | --- | --- | --- | --- | --- |
+| Favorites | 93.6 / 95.5 / 94.6 | 94.4 / 95.7 / 95.0 | 94.4 / 96.0 / **95.2** | 88.7 | |
+| Lately | 94.1 / 96.0 / 95.0 | 93.4 / 95.4 / 94.4 | **95.2** | 92.6 | |
+| Forgotten | 17.9 / 25.9 / 21.9 | 14.4 / 25.3 / 19.8 | 18.4 / 32.0 / **25.2** | 5.2 | 6.7 |
+| Seeded | 18.4 / 24.1 / **21.3** | 21.4 | | 9.9 | |
 
-- *Forgotten* lost clearly to plays that fade over 6 weeks, on the tuning months too.
-- *Favorites* and *Lately* are within a point of that rule, not better.
-- *Different songs*, pressed 0 to 6 times. Favorites: 95.6, 91.2, 90.4, 89.6, 92.8, 89.6, 91.6. Forgotten: 20.0, 15.2, 16.8, 17.2, 14.8, 17.6, 18.0.
+- **The simple rule is still ahead on *Forgotten*.** 2.0 is 3.3 points behind it (interval -9.4 to 2.3), and was 5.4 behind before. Most of the gap is in the held-out months. Ten months cannot say how large the difference really is.
+- *Favorites* and *Lately* are level with that rule, not better: -0.6 (interval -2.5 to 1.2) and -0.2 (-2.0 to 2.0). *Favorites* lost 0.4 points with this change.
+- *Different songs*, pressed 0 to 6 times. Favorites: 95.2, 90.4, 90.0, 90.8, 92.0, 89.2, 90.4. Forgotten: 21.6, 20.0, 15.6, 23.6, 19.2, 20.0, 20.0; each press changed 91.6% of it.
 
 An older table here compared an earlier 2.0 with 1.0.21 only. It is in the history of this file.
 
@@ -135,24 +135,34 @@ From the first version of 2.0 to now. One number means there is nothing to compa
 
 | | Dream pop, metal | Jazz, rap | French, North African |
 | --- | --- | --- | --- |
-| Hidden artists found, *mostly artists you've never played* | 73.5% to 78.5% | 73.5% to 91% | 29% to 26% |
+| Hidden artists found, *mostly artists you've never played* | 73.5% to 78.5% | 73.5% to 91% | 29% to 34% |
 | The same by the simple rule | 70.5% | 90% | 24% |
 | The same, naming the most popular songs in the world | 0% | 0% | 0% |
-| Hidden artists found, *a mix of both* | 71% to 60.5% | 72% to 77.5% | 27% to 25% |
-| Songs by hidden artists, *mostly never played* | 29.5% to 19% | 32% to 22% | 18% to 10% |
-| Worldwide hits, *mostly never played* | 36.5% to 8% | 22% to 4% | 13% to 9% |
+| Hidden artists found, *a mix of both* | 71% to 60.5% | 72% to 77.5% | 27% to 31% |
+| Songs by hidden artists, *mostly never played* | 29.5% to 19% | 32% to 22% | 18% to 14% |
+| Worldwide hits, *mostly never played* | 36.5% to 8% | 22% to 4% | 13% to 5% |
 | The same by the simple rule | 32% | 13% | 16% |
-| Worldwide hits, *a mix of both* | 36.5% to 2.5% | 22.5% to 4% | 13% to 7% |
+| Worldwide hits, *a mix of both* | 36.5% to 2.5% | 22.5% to 4% | 13% to 2% |
 | By artists you know, *mostly artists you know* (aim 75%) | 20.5% to 62% | 24.5% to 61% | 17% to 33% |
 | By artists you know, *a mix of both* (aim 50%) | 14% to 52% | 16.5% to 51.5% | 7% to 31% |
 | By artists you know, *mostly never played* (aim 10%) | 5.5% to 8% | 9% to 8% | 3% to 8% |
-| New songs that change on *Different songs*, first press | 100% to 95.5% | 100% to 92.5% | 100% to 79% |
-| Never shown before, after pressing it twice | 14.5% to 86% | 29% to 74.5% | 89% to 74% |
-| The same, three times | 10% to 72.5% | 17% to 64% | 38% to 66% |
+| New songs that change on *Different songs*, first press | 100% to 95.5% | 100% to 92.5% | 100% to 78% |
+| Never shown before, after pressing it twice | 14.5% to 86% | 29% to 74.5% | 89% to 73% |
+| The same, three times | 10% to 72.5% | 17% to 64% | 38% to 69% |
 
 - **The simple rule is close.** For jazz and rap it finds as many artists as the app. What the app adds there is fewer worldwide hits.
-- **French and North African music did not get better at finding artists.** Of the 20 songs, 16 have a list. Gims, Saad Lamjarred, ElGrandeToto and Hoba Hoba Spirit have none. The app now tries up to 16 favorites, and says so when most have nothing to offer. Trying more did not find more artists here.
-- Genres cannot keep the hits out. Those of Stromae are dance-pop and electropop, the same as for Ava Max. ListenBrainz also knows the country of an artist, which may help. It is not used yet.
+- **Smaller scenes are helped by where artists are from.** When at least three favorites, and a quarter of them, come from countries that share a language, suggestions from there count up to three times as much. The strength was set once, not searched for. A sixth person, who plays music in Spanish (16 songs), was added afterwards as a check. For the other four, whose favorites are mostly in English, nothing changes.
+
+| | French, North African, without | with | Spanish, without | with |
+| --- | --- | --- | --- | --- |
+| Hidden artists found, *mostly never played* | 26% | **34%** | 38% | **42%** |
+| Hidden artists found, *a mix of both* | 25% | **31%** | 27% | 29% |
+| Worldwide hits, *mostly never played* | 9% | **5%** | 8% | **0%** |
+| Worldwide hits, *a mix of both* | 7% | **2%** | 3% | **0%** |
+
+- **The first list may not have this help yet.** ListenBrainz took about 17 seconds to say where 40 artists are from. The app waits 4 seconds at most, and uses the answer for the next list. When the service refuses, the order stays as it was.
+- Of the 20 French and North African songs, 16 have a list. Gims, Saad Lamjarred, ElGrandeToto and Hoba Hoba Spirit have none. The app tries up to 16 favorites, and says so when most have nothing to offer.
+- Genres cannot keep the hits out. Those of Stromae are dance-pop and electropop, the same as for Ava Max.
 - At most a quarter of the new songs goes with one starting song that the app picked, so a large scene does not crowd out a small one. That costs about three points on *a mix of both*. Most of the fall there has another cause: half of those songs now go to artists the person knows, as the choice promises.
 - *Songs by hidden artists* fell because a new artist now gets one song before anyone gets two.
 - *Mostly artists you know* cannot reach 75% for someone with few artists. The page says so, also when there are none.
@@ -178,22 +188,22 @@ These were measured without the final ordering and averaged over starting songs 
 
 ## Speed
 
-200,000 plays (60 MB, about 33,000 songs), measured in the app on the development PC, while other programs were running.
+200,000 plays (60 MB, about 33,000 songs), measured in the app on the development PC, while other programs were running. *Before* was measured earlier on the same PC, when it may have been busier, so part of the gain in time may come from that.
 
 | | Before | Now |
 | --- | --- | --- |
-| Start the app to a visible playlist, middle value | 1.9 s | **0.83 s** (0.69 to 1.18; 8 of 12 under 0.9) |
-| *Run the test*, until it is done | 8.1 s | 2.7 s |
-| Opening *Your genres* during that test | 7.6 s | **0.03 s** |
-| *Different songs* | 0.05 s | 0.06 to 0.1 s |
-| Memory, a minute after opening | 346 MB | 299 to 319 MB |
-| Memory, 20 seconds after the test | 433 MB | 521 to 542 MB |
-| Memory, 70 seconds after the test | not measured | 409 MB |
+| Start the app to a visible playlist, middle value | 1.9 s | **0.69 s** (0.62 to 0.86, 12 starts) |
+| *Run the test*, until it is done | 8.1 s | 1.6 s |
+| Opening *Your genres* during that test | 7.6 s | **0.02 s** |
+| *Different songs* | 0.05 s | 0.05 s |
+| Memory, a minute after opening | 346 MB | 294 to 316 MB |
+| Memory, 20 seconds after the test | 433 MB | 504 MB |
+| Memory, 70 seconds after the test | not measured | 403 MB |
 | Stored size | 3.4 MB | 3.4 MB |
 
 The saved playlist now appears before the history has been read. The first change to it waits until that is done.
 
-Of the settled memory, about 95 MB is the page with the whole history. The rest is the app's frame: graphics 115 to 136 MB, the main process 73 MB, network 13 MB. After the test, memory stays higher for a while.
+Of the settled memory, about 95 MB is the page with the whole history. The rest is the app's frame: graphics 110 to 135 MB, the main process 73 MB, network 13 MB. After the test, memory stays higher for a while.
 
 Import took 1.7 s in an earlier measurement and was not compared again under equal conditions. The longest pause of the window during it was 151 ms this time, not 27 ms.
 
