@@ -1,5 +1,6 @@
 import { button, confirmSheet, day, download, field, fill, h, icon, iconButton, link, number, pickFile, plural, segmented, toast, toggle } from './kit.js';
 import { ask, bus, changed, desktop, forgetSaves, online, recentStarts, setSummary, spotify, state, working } from './state.js';
+import { artistName } from './face.js';
 import { chooseClient, clientSteps, connectButton, youtube } from './send.js';
 
 export function renderSettings(main, { importFiles, go }) {
@@ -45,7 +46,8 @@ async function lookups(node) {
   const draw = () => {
     const key = h('input', { type: 'password', placeholder: '32 letters and numbers', autocomplete: 'off' });
     fill(node, head('Online lookups'),
-      toggle('Find new music, covers, artist photos and genres', 'Sends song and artist names to ListenBrainz, MusicBrainz the Cover Art Archive and Wikimedia, and asks Spotify for the covers of songs you see. These are free and need no account. Your plays and dates never leave this computer.', localStorage.getItem('studio-online') === 'on', (v) => { online.set(v); draw(); }),
+      toggle('Find new music, covers, artist photos and genres', 'Sends song and artist names to ListenBrainz, MusicBrainz and the Cover Art Archive, and artist names to Wikidata (Wikimedia) to find the right artist. Asks Spotify for covers and for pictures of artists. These are free and need no account. Your plays and dates never leave this computer.', localStorage.getItem('studio-online') === 'on', (v) => { online.set(v); draw(); }),
+      online.on() && toggle('Show artist photos', 'Without this, artists are shown by the cover of a song, and their names are not sent to Wikidata.', online.photos(), (v) => online.setPhotos(v)),
       h('details', {}, h('summary', {}, 'Add Last.fm for more suggestions'), h('div', { class: 'stack' }, h('p', { class: 'hint' }, 'Optional. A free key from ', link('Last.fm', 'https://www.last.fm/api/account/create'), ' adds a second opinion on which songs belong together.'),
         configured ? h('div', { class: 'row' }, h('span', { class: 'state on' }, 'Key saved on this computer'), button('Remove key', async () => { try { configured = (await call('DELETE')).configured; draw(); } catch (e) { fail(e); } }))
           : h('form', { class: 'stack', onSubmit: async (e) => { e.preventDefault(); try { configured = (await call('POST', { key: key.value.trim() })).configured; draw(); toast('Last.fm is on.'); } catch (error) { fail(error); } } }, field('API key', key), h('div', {}, h('button', { class: 'button', type: 'submit' }, 'Check and save'))))));
@@ -59,7 +61,7 @@ function taste(node) {
   const draw = () => {
     const { never, muted, ready } = state.summary;
     if (!ready) { node.remove(); return; }
-    const list = (title, hint, group, type) => (state.summary[group][type].length ? h('div', { class: 'stack' }, h('div', {}, h('h3', {}, title), h('p', { class: 'hint' }, hint)), h('ul', { class: 'list' }, state.summary[group][type].map((t) => h('li', {}, h('span', {}, t.name), button('Bring back', async () => { setSummary(await ask('taste', { group, type, key: t.key, on: false })); draw(); }))))) : null);
+    const list = (title, hint, group, type) => (state.summary[group][type].length ? h('div', { class: 'stack' }, h('div', {}, h('h3', {}, title), h('p', { class: 'hint' }, hint)), h('ul', { class: 'list' }, state.summary[group][type].map((t) => h('li', {}, h('span', {}, type === 'artists' ? artistName(t) : t.name), button('Bring back', async () => { setSummary(await ask('taste', { group, type, key: t.key, on: false })); draw(); }))))) : null);
     const any = [never.songs, never.artists, muted.songs, muted.artists].some((l) => l.length);
     fill(node, head('Your taste'), !any && h('p', { class: 'hint' }, 'Songs and artists you never want suggested will be listed here. Choose them from any song’s menu.'),
       list('Never suggest these songs', 'They still count as listening.', 'never', 'songs'), list('Never suggest these artists', 'They still count as listening.', 'never', 'artists'), list('Left out of your taste', 'These plays no longer shape your playlists.', 'muted', 'songs'), list('Artists left out of your taste', 'These plays no longer shape your playlists.', 'muted', 'artists'),

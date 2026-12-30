@@ -30,9 +30,13 @@ export async function working(task) { state.busy++; try { return await task(); }
 // Online lookups are off until chosen. They send song and artist names, never plays or dates.
 export const online = { asked: () => localStorage.getItem('studio-online') !== null, on: () => localStorage.getItem('studio-online') === 'on' && !state.summary.sample, async set(value) {
   localStorage.setItem('studio-online', value ? 'on' : 'off');
+  if (value) localStorage.setItem('studio-photos', 'on'); // every question about lookups also names where artist photos come from
   await online.apply();
   changed('online');
-}, /** The worker and the local server both refuse lookups until they are told the choice. */
+}, /** Artist photos came later, so people who had said yes to lookups by then are asked about them once. */
+photos: () => online.on() && localStorage.getItem('studio-photos') === 'on',
+photosAsked: () => localStorage.getItem('studio-photos') !== null,
+setPhotos(value) { localStorage.setItem('studio-photos', value ? 'on' : 'off'); changed('online'); }, /** The worker and the local server both refuse lookups until they are told the choice. */
 async apply() {
   const on = localStorage.getItem('studio-online') === 'on';
   ask('lookups', { on });

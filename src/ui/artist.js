@@ -27,10 +27,10 @@ export async function renderArtist(main, key) {
     h('div', { class: 'page wide artist-body' + (a.top.length <= FEW ? ' stacked' : '') },
       h('section', {}, h('h2', {}, a.songs === 1 ? 'Your song' : 'Your songs'), a.top.length <= FEW ? fewSongs(a) : songs(a)),
       h('div', { class: 'artist-side' },
-        a.top.length > ROOMY && a.left.length > 0 && h('section', {}, h('h2', {}, 'You stopped playing'),
+        a.top.length > ROOMY && a.left.length > 0 && h('section', {}, h('h2', {}, 'Not played lately'),
           h('ul', { class: 'rank unnumbered' },
           a.left.map((t) => h('li', {}, listen(t), h('div', {}, h('b', {}, t.title), h('small', {}, 'Last in ' + day(t.last, MONTH))))))),
-        a.beside.length > 0 && h('section', {}, h('h2', {}, a.besideThem ? 'You play them beside' : 'Others you play'),
+        a.beside.length > 0 && h('section', {}, h('h2', {}, a.besideThem ? 'Often played with' : 'Others you play'),
           h('div', { class: a.top.length <= FEW ? 'people' : 'people few' }, a.beside.map((b) => artistLink(b))))),
       credit));
 
@@ -88,16 +88,21 @@ function renderStranger(page, artist) {
 const onSpotify = (name) => h('a', { class: 'button', href: `https://open.spotify.com/search/${encodeURIComponent(name)}/artists`,
   target: '_blank', rel: 'noopener noreferrer' }, icon('open', 16), h('span', {}, 'Open in Spotify'));
 function header(a, { facts: text, credit }, genres, actions) {
-  const picture = face(a, { size: 'var(--portrait)', onPhoto: (photo) => fill(credit, creditOf(photo)) });
+  const picture = face(a, { size: 'var(--portrait)', onPhoto: (photo) => {
+    fill(credit, creditOf(photo));
+    if (photo.source === 'spotify' && isWeb(photo.page)) frame.replaceChildren(h('a', { href: photo.page, target: '_blank',
+      rel: 'noopener noreferrer', title: a.name + ' on Spotify', 'aria-label': a.name + ' on Spotify' }, picture));
+  } }), frame = h('div', { class: 'portrait' }, picture);
   return h('header', { class: 'artist-head' }, backdrop(colorOf(a.key)),
-    h('div', { class: 'artist-in' }, picture, h('div', {}, h('h1', {}, a.name), h('p', { class: 'artist-facts' }, text), genres,
+    h('div', { class: 'artist-in' }, frame, h('div', {}, h('h1', {}, a.name), h('p', { class: 'artist-facts' }, text), genres,
       h('div', { class: 'actions' }, actions))),
     a.curve && history(a));
 }
+const isWeb = (url) => /^https:\/\//.test(url || '');
 /** Who made the photo and under which licence, and that it was cropped, as free licences ask. */
 function creditOf({ author, licence, licenceUrl, page, source }) {
-  const web = (label, url) => (/^https:\/\//.test(url || '') ? link(label, url) : label);
-  if (source === 'spotify') return ['Photo from ', web('Spotify', page), '.'];
+  const web = (label, url) => (isWeb(url) ? link(label, url) : label);
+  if (source === 'spotify') return ['Picture from ', web('Spotify', page), '.'];
   return ['Photo by ', web(author || 'an unnamed author', page), ', ', licence && [web(licence, licenceUrl), ', '],
     'from Wikimedia Commons, cropped.'];
 }

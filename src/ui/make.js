@@ -124,7 +124,7 @@ function describeNote(n) {
   if (n.kind === 'stranger') return note('search', 'You have not played “' + n.name + '”, so the rest are your own favorites. New music brings songs that go with it.', button('Add new music', () => update({ newness: 0.5 })));
   if (!state.summary.ready && n.kind === 'few-new') return null;
   if (!state.summary.ready && n.kind === 'short') return online.on() ? note('search', 'Found ' + plural(n.got, 'song') + ' of ' + n.wanted + '. Add another starting song for more.') : null;
-  if (n.kind === 'online') return note('search', 'New music needs online lookups. Song and artist names are sent to free music databases, never your history.', button('Turn on', async () => { await online.set(true); recompose(); }));
+  if (n.kind === 'online') return note('search', 'New music needs online lookups. Song and artist names are sent to free music databases, Wikidata (Wikimedia) and Spotify, never your history.', button('Turn on', async () => { await online.set(true); recompose(); }));
   if (n.kind === 'offline') return note('alert', state.summary.ready ? 'The music databases could not be reached, so these are all songs you know.' : 'The music databases could not be reached.', button('Try again', recompose));
   if (n.kind === 'sample') return note('search', 'The sample listener is fictional, so there is nothing real to discover from. Import your own history to find new music.');
   if (n.kind === 'few-new') return note('search', n.got ? 'Found ' + n.got + ' of ' + n.wanted + ' new songs for this mix. The rest are songs you know.' : 'No new songs were found for this mix. Try another starting song.');
@@ -291,13 +291,13 @@ function drawPlaylist() {
   if (focus) page.list.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
 
-function titleLink(track) {
+export function titleLink(track) {
   const a = h('a', { href: spotifyUrl(track), target: '_blank', rel: 'noopener noreferrer', tabIndex: -1, title: 'Open in Spotify' }, track.title);
   a.draggable = false; // dragging a title moves the song, not the link
   return a;
 }
 /** The picture of a song opens it where it can be heard. The title does the same for keyboards and screen readers. */
-export const listen = (track) => toSpotify(track, 'listen', art(track));
+export const listen = (track, options) => toSpotify(track, 'listen', art(track, options));
 function toSpotify(track, name, ...body) {
   const a = h('a', { class: name, href: spotifyUrl(track), target: '_blank', rel: 'noopener noreferrer', tabIndex: -1, 'aria-hidden': 'true', title: 'Listen on Spotify' }, ...body);
   a.draggable = false;

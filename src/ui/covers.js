@@ -49,15 +49,45 @@ export async function leadingCover(tracks, wanted) {
   return null;
 }
 
-/** The small square of a song. Bands in the artist's colour stand in until a cover is there. */
-export function art(track, { wait = 0 } = {}) {
+/** Puts a picture in its place, whole. One that is not square simply ends sooner, without strips beside it. */
+export function place(box, image) {
+  if (image.naturalHeight > image.naturalWidth) image.classList.add('upright');
+  box.classList.add('filled');
+  box.replaceChildren(image);
+}
+/** For one part of the page: true the first time a picture is seen there, false for one that looks the same as an earlier one. */
+export function once() {
+  const seen = [];
+  return (image) => {
+    const look = pixels(image, 8) || image.src, same = seen.some((other) => (typeof look === 'string' || typeof other === 'string'
+      ? look === other : look.reduce((sum, v, i) => sum + Math.abs(v - other[i]), 0) < look.length * 4));
+    if (!same) seen.push(look);
+    return !same;
+  };
+}
+/** The first cover among some songs that `isNew` accepts, or null. */
+export async function newCover(tracks, isNew, wanted, patient = false) {
+  for (const track of tracks.slice(0, TRIED)) {
+    const image = await coverOf(track, wanted, patient);
+    if (!wanted()) return null;
+    if (image && isNew(image)) return image;
+  }
+  return null;
+}
+
+/**
+ * The small square of a song. Bands in the artist's colour stand in until a cover is there.
+ * `wait` is a pause in ms, `after` something to wait for, and `isNew` may refuse a cover (see `once`).
+ */
+export function art(track, { wait = 0, after = null, isNew = () => true } = {}) {
   const box = h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(track) } }), here = () => box.isConnected;
   if (!catalog.hasCover(track) && !online.on()) return box;
   whenSeen(box, async () => {
     // A list that changes with every letter typed only asks for what is still there after a pause.
     if (wait && !catalog.hasCover(track)) { await new Promise((r) => setTimeout(r, wait)); if (!here()) return; }
+    await after;
     const image = await coverOf(track, here);
-    if (image) box.append(image);
+    if (image && isNew(image)) place(box, image);
   });
   return box;
 }
@@ -65,7 +95,7 @@ export function art(track, { wait = 0 } = {}) {
 export function playlistArt(tracks) {
   const box = h('span', { class: 'art', 'aria-hidden': 'true', vars: tracks.length ? { '--c': colorOf(tracks[0]) } : {} });
   if (tracks.length && online.on()) whenSeen(box,
-    async () => { const found = await leadingCover(tracks, () => box.isConnected); if (found) box.append(found.image); });
+    async () => { const found = await leadingCover(tracks, () => box.isConnected); if (found) place(box, found.image); });
   return box;
 }
 
@@ -74,21 +104,54 @@ export function firstByEach(tracks) {
   const seen = new Set();
   return tracks.filter((t) => { const artist = artistKey(t.artist); return !seen.has(artist) && seen.add(artist); });
 }
-/** One big cover and three small ones beside it, by four artists where there are as many. Each is whole and nothing lies on top. */
-export function mosaic(tracks) {
-  const leads = firstByEach(tracks), rest = tracks.filter((t) => !leads.includes(t));
-  return h('span', { class: 'mosaic' }, [...leads, ...rest].slice(0, 4).map((t) => art(t)));
+/**
+ * For each playlist of a shelf, one big cover and three small ones, all whole. No cover shows twice on the shelf: the small ones
+ * go to artists no other place has, and when a cover still looks like an earlier one, the next song is tried. Big ones load first.
+ */
+export function mosaics(lists) {
+  const isNew = once(), big = [], bands = (t) => h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(t) } });
+  const used = new Set(lists.map(([lead]) => artistKey(lead.artist)));
+  return lists.map((tracks) => {
+    const by = artistKey(tracks[0].artist), others = firstByEach(tracks).filter((t) => artistKey(t.artist) !== by);
+    const fresh = others.filter((t) => !used.has(artistKey(t.artist))), first = [...fresh, ...others.filter((t) => !fresh.includes(t))];
+    const queue = [...first, ...tracks.slice(1).filter((t) => !first.includes(t))], small = queue.splice(0, 3);
+    for (const t of small) used.add(artistKey(t.artist));
+
+    const lead = bands(tracks[0]), fill = async (box, songs, patient) => {
+      const image = await newCover(songs, isNew, () => box.isConnected, patient);
+      if (image) place(box, image);
+      return !!image;
+    };
+    whenSeen(lead, () => {
+      const own = tracks.filter((t) => artistKey(t.artist) === by), quick = fill(lead, own);
+      big.push(quick);
+      quick.then((found) => found || fill(lead, own, true));
+    });
+    return h('span', { class: 'mosaic' }, lead, small.map((t) => {
+      const box = bands(t);
+      whenSeen(box, async () => {
+        await new Promise((r) => setTimeout(r)); // until every big one in sight has been asked for
+        await Promise.all(big);
+        const spare = queue.splice(0, 2);
+        await fill(box, [t, ...spare]);
+      });
+      return box;
+    }));
+  });
 }
 
+/** The colours of a picture made small, or null for one that belongs to another site and may not be read. */
+function pixels(image, size) {
+  const context = h('canvas', { width: size, height: size }).getContext('2d', { willReadFrequently: true });
+  try { context.drawImage(image, 0, 0, size, size); return context.getImageData(0, 0, size, size).data; } catch { return null; }
+}
 /**
  * The colour a cover is remembered by: its strongest hue, not its average, which is brown for most pictures.
  * Null for a black-and-white cover, or one that may not be read, so the artist's own colour is used.
  */
 export function toneOf(image) {
-  const size = 32, context = h('canvas', { width: size, height: size }).getContext('2d', { willReadFrequently: true });
-  let data;
-  try { context.drawImage(image, 0, 0, size, size); ({ data } = context.getImageData(0, 0, size, size)); } catch { return null;
-  } // pictures from Spotify belong to another site
+  const size = 32, data = pixels(image, size);
+  if (!data) return null;
   const hues = Array.from({ length: 12 }, () => [0, 0, 0, 0]);
   for (let i = 0; i < data.length; i += 4) {
     const [r, g, b] = data.subarray(i, i + 3), max = Math.max(r, g, b), spread = max - Math.min(r, g, b);

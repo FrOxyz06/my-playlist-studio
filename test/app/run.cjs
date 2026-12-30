@@ -12,13 +12,21 @@ app.on('browser-window-created', (_e, w) => w.webContents.on('console-message', 
 // Stand-ins for every outside service, so this test never touches the network.
 let coverless = null; // a song nobody has a cover for
 const lookups = [], spotify = { playlists: [], items: {} }, id = (text) => [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0') + '-0000-0000-0000-000000000000';
-const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), picture = () => new Response(PICTURE, { headers: { 'Content-Type': 'image/png' } });
+// Every artist has a cover of their own, the same for all their songs, so a cover shown twice can be noticed.
+const artistOf = {}, colour = (text) => { const [a, b, c] = require('node:crypto').createHash('md5').update(text).digest(); return Buffer.from([c, b >> 2, 128 + (a >> 1), 255]); };
+const picture = (name = '') => new Response(require('electron').nativeImage.createFromBitmap(colour(name), { width: 1, height: 1 }).toPNG(), { headers: { 'Content-Type': 'image/png' } });
 globalThis.fetch = async (url, options) => {
   const u = new URL(url); lookups.push(u.href); await sleep(120);
-  if (u.pathname.includes('acr-lookup')) return Response.json([{ recording_mbid: id(u.search), artist_mbids: [id('a')], release_mbid: u.searchParams.get('recording_name') === coverless ? null : id('cover') }]);
-  if (u.hostname === 'coverartarchive.org' || u.hostname === 'image-cdn-ak.spotifycdn.com') return picture();
-  if (options?.method === 'POST' && u.pathname.includes('spotify-id-from-metadata')) return Response.json(JSON.parse(options.body).map((t) => ({ ...t, spotify_track_ids: t.track_name === coverless ? [] : [id(t.track_name).replaceAll('-', '').slice(0, 22)] })));
-  if (u.pathname === '/oembed') return Response.json({ thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' });
+  if (u.pathname.includes('acr-lookup')) {
+    const release = id('cover' + u.searchParams.get('artist_credit_name')); artistOf[release] = u.searchParams.get('artist_credit_name');
+    return Response.json([{ recording_mbid: id(u.search), artist_mbids: [id('a')], release_mbid: u.searchParams.get('recording_name') === coverless ? null : release }]);
+  }
+  if (u.hostname === 'coverartarchive.org' || u.hostname === 'image-cdn-ak.spotifycdn.com') return picture(artistOf[u.pathname.split('/')[2]]);
+  if (options?.method === 'POST' && u.pathname.includes('spotify-id-from-metadata')) return Response.json(JSON.parse(options.body).map((t) => {
+    const track = id(t.track_name).replaceAll('-', '').slice(0, 22); artistOf[track] = t.artist_name;
+    return { ...t, spotify_track_ids: t.track_name === coverless ? [] : [track] };
+  }));
+  if (u.pathname === '/oembed') return Response.json({ thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/' + u.searchParams.get('url').split('/').at(-1) });
   if (u.pathname.includes('recording-search')) return Response.json([{ recording_name: 'Outside (Someone cover)', artist_credit_name: 'Someone' }, { recording_name: 'Outside', artist_credit_name: 'Elsewhere' }]);
   if (u.pathname.includes('similar-recordings')) return Response.json(Array.from({ length: 30 }, (_, i) => ({ recording_name: 'Fresh ' + i, artist_credit_name: 'Newcomer ' + i, score: 100 - i, recording_mbid: id('r' + i) })));
   return Response.json([]);
@@ -290,10 +298,53 @@ app.whenReady().then(async () => {
       window.fetch = (url, ...rest) => { const u = new URL(url, location.href); if (u.pathname !== '/api/artist-photo') return real(url, ...rest); const name = u.searchParams.get('artist'); window.photoAsked.push(name); if (name !== 'Artist 5') return Promise.resolve(new Response('', { status: 404 })); return Promise.resolve(Response.json({ image: '/api/artwork?artist=Artist+5&title=Song+5', author: 'Jo Doe', licence: 'CC BY 4.0', licenceUrl: 'https://creativecommons.org/licenses/by/4.0/', page: 'https://commons.wikimedia.org/wiki/File:X.jpg', source: 'commons' })); };
       await (await import('/src/ui/state.js')).online.set(true);
     });
-    await click('Artists and genres'); await until(() => document.querySelector('.people.many .person'), 'artists'); await run(() => { document.getElementById('main').scrollTop = 1e6; }); await within(160, () => { const faces = [...document.querySelectorAll('.people.many .person')].map((p) => [p.querySelector('b').textContent, p.querySelector('.face').className]).filter(([n]) => /^Artist/.test(n)); return faces.length === 10 && faces.every(([n, c]) => c === (n === 'Artist 5' ? 'face photo' : 'face cover')); }, 'one photo, nine covers');
+    await click('Artists and genres'); await until(() => document.querySelector('.people.many .person'), 'artists'); await run(() => { document.getElementById('main').scrollTop = 1e6; }); await within(400, () => { const faces = [...document.querySelectorAll('.people.many .person')].map((p) => [p.querySelector('b').textContent, p.querySelector('.face').className]).filter(([n]) => /^Artist/.test(n)); return faces.length === 10 && faces.every(([n, c]) => c === (n === 'Artist 5' ? 'face photo filled' : 'face cover filled')); }, 'one photo, nine covers');
     await run(() => [...document.querySelectorAll('.people.many .person')].find((p) => /Artist 5/.test(p.textContent)).click()); await until(() => /Photo by Jo Doe, CC BY 4.0, from Wikimedia Commons, cropped/.test(document.querySelector('.credit')?.textContent), 'credit'); assert.equal(await run(() => document.querySelector('.credit a').href), 'https://commons.wikimedia.org/wiki/File:X.jpg');
     await click('Home'); await sleep(800); const asked = await run(() => window.photoAsked); assert.equal(new Set(asked).size, asked.length, 'nobody is asked for twice');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await until(() => document.querySelector('.person') && !document.querySelector('main img'), 'no pictures once offline'); await click('Make a playlist'); await until(() => document.querySelector('.track') && !document.querySelector('.loading'), 'the playlist again');
+  });
+  await check('every cover shows once in each part of Home, and genre rows are full at every width', async () => {
+    await run(async () => {
+      const { ask, online } = await import('/src/ui/state.js'), names = ['Shoegaze', 'Jazz', 'Soul'];
+      for (let i = 0; i < 10; i++) await ask('setGenres', { artist: 'Artist ' + i, list: i < 7 ? ['shoegaze', 'jazz'] : i === 9 ? ['soul'] : ['jazz', 'shoegaze'] });
+      window.twice = (box) => {
+        const seen = [...box.querySelectorAll('img')].map((image) => { const c = document.createElement('canvas').getContext('2d'); c.drawImage(image, 0, 0, 1, 1); return c.getImageData(0, 0, 1, 1).data.join(); });
+        return [seen.length, seen.length - new Set(seen).size];
+      };
+      await online.set(true);
+    });
+    await click('Home'); await within(200, () => document.querySelectorAll('.tiles .mosaic > :first-child img').length >= 6, 'the big covers'); await sleep(3000);
+    for (const [covers, again] of await run(() => [...document.querySelectorAll('.today, .shelves > section')].filter((s) => s.querySelector('img')).map(window.twice))) { assert.ok(covers > 0); assert.equal(again, 0, 'a cover is there twice'); }
+    await click('Artists and genres'); await within(200, () => document.querySelectorAll('.genre-row img').length > 5, 'pictures'); await sleep(1500);
+    const people = await run(() => [...document.querySelectorAll('.genre-row .person b')].map((b) => b.textContent)); assert.equal(new Set(people).size, people.length, 'nobody stands in two rows');
+    const size = window.getSize();
+    try {
+      for (const width of [760, 1280, 1500, 1920]) {
+        window.setSize(width, 640); await sleep(300);
+        const gaps = await run(() => [...document.querySelectorAll('.genre-row')].map((row) => { const box = row.querySelector('.genre-people').getBoundingClientRect(); return Math.round(box.right - Math.max(...[...row.querySelectorAll('.genre-people > *')].map((n) => n.getBoundingClientRect().right))); }));
+        assert.ok(gaps.length >= 2 && gaps.every((g) => Math.abs(g) <= 1), 'rows are full at ' + width + ': ' + gaps);
+        assert.deepEqual(await run(() => [...document.querySelectorAll('.genre-row')].map((row) => new Set([...row.querySelectorAll('.genre-people > .person')].map((n) => Math.round(n.getBoundingClientRect().top))).size).filter((lines) => lines > 1)), [], 'one line of people each');
+      }
+    } finally { window.setSize(...size); await sleep(100); }
+    assert.equal(await run(() => document.querySelectorAll('.genre-people .art').length), 0, 'songs do not look like artists');
+  });
+  await check('Back always moves, also past a genre that is gone', async () => {
+    const heading = () => run(() => document.querySelector('main h1')?.textContent), go = (...to) => run(async (to) => { await (await import('/src/ui/route.js')).go(...to); }, to);
+    await go('home'); await go('genres'); await go('genres', 'soul'); assert.equal(await heading(), 'Soul'); await go('artist', 'artist9');
+    await run(async () => { await (await import('/src/ui/state.js')).ask('setGenres', { artist: 'Artist 9', list: ['jazz'] }); });
+    const seen = [await heading()];
+    for (let i = 0; i < 2; i++) { await click('Back (Alt Left)'); await sleep(400); seen.push(await heading()); }
+    assert.deepEqual(seen, ['Artist 9', 'Artists and genres', 'Home']);
+  });
+  await check('people who said yes before are asked once about artist photos, and none is fetched before that', async () => {
+    await run(() => { localStorage.setItem('studio-online', 'on'); localStorage.removeItem('studio-photos'); }); await reload();
+    await run(() => { const real = window.fetch; window.photoAsked = 0; window.fetch = (url, ...rest) => { if (String(url).startsWith('/api/artist-photo')) { window.photoAsked++; return Promise.resolve(new Response(null, { status: 204 })); } return real(url, ...rest); }; });
+    await click('Artists and genres'); await until(() => document.querySelector('.genre-row'), 'genres'); await click('Home');
+    await until(() => /Wikimedia/.test(document.querySelector('.photo-offer')?.innerText), 'the question'); await sleep(1500); assert.equal(await run(() => window.photoAsked), 0, 'not before a yes');
+    await click('Show artist photos'); await until(() => window.photoAsked > 0, 'photos are looked for'); assert.ok(await run(() => !document.querySelector('.photo-offer')), 'asked once');
+    await click('Settings'); await click('Home'); await until(() => document.querySelector('.person'), 'home'); assert.ok(await run(() => !document.querySelector('.photo-offer')), 'and not again');
+    await run(async () => { localStorage.removeItem('studio-photos'); await (await import('/src/ui/state.js')).online.set(false); await (await import('/src/ui/state.js')).online.set(true); }); assert.equal(await run(() => localStorage.getItem('studio-photos')), 'on', 'a new yes covers both');
+    await run(async () => { await (await import('/src/ui/state.js')).online.set(false); }); await click('Make a playlist'); await until(() => document.querySelector('.track') && !document.querySelector('.loading'), 'the playlist');
   });
   await check('edits and navigation during a search for new music are kept', async () => {
     await run(async () => (await import('/src/ui/state.js')).online.set(true)); await sleep(100);
@@ -302,7 +353,8 @@ app.whenReady().then(async () => {
     await click('Settings'); await sleep(200); await click('Make a playlist');
     await within(200, () => document.querySelectorAll('.track-new').length > 3 && !document.querySelector('.loading'), 'new music');
     const stranger = await run(() => { const b = document.querySelector('.track:has(.track-new) .by'); b.click(); return b.textContent; }); await until((n) => document.querySelector('.artist-page h1')?.textContent === n && /Not in your listening history yet/.test(document.querySelector('.artist-page')?.innerText), 'a page for an artist never played', stranger); await click('Back (Alt Left)'); await until(() => document.querySelector('.track'), 'back to the playlist');
-    // the app asks each free service about once a second assert.ok(!(await titles()).includes(first), 'the removed song stays removed');
+    // The app asks each free service about once a second.
+    assert.ok(!(await titles()).includes(first), 'the removed song stays removed');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await sleep(300); const count = lookups.length; await sleep(1500); assert.equal(lookups.length, count, 'nothing is looked up after turning it off');
   });
   await check('a new version found at startup is shown in the title bar', async () => {
@@ -317,6 +369,12 @@ app.whenReady().then(async () => {
   await check('deleting everything removes both the new and the old copy', async () => {
     await click('Settings'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Delete everything'), 'settings'); await click('Delete everything'); await run(() => document.querySelector('dialog .button.danger').click()); await until(() => document.querySelector('.welcome'), 'empty');
     await reload(); await until(() => document.querySelector('.welcome'), 'still empty'); assert.ok(!(await run(async () => (await indexedDB.databases()).some((d) => d.name === 'playlist-studio-history'))));
+  });
+  await check('Home says so when a history holds nothing to show', async () => {
+    const skipped = Array.from({ length: 30 }, (_, i) => ({ endTime: new Date(Date.now() - i * 3600000).toISOString().slice(0, 16).replace('T', ' '), artistName: 'Artist ' + i, trackName: 'Song ' + i, msPlayed: 1500 }));
+    await drop('StreamingHistory_music_0.json', JSON.stringify(skipped)); await until(() => document.querySelector('.home'), 'home'); await sleep(500); if (await run(() => !!document.querySelector('dialog.sheet'))) await click('Stay offline');
+    await until(() => !document.querySelector('.skeleton') && /Nothing to bring back/.test(document.querySelector('.home').innerText), 'one sentence'); assert.ok(await run(() => [...document.querySelectorAll('.home button')].some((b) => b.textContent === 'Import history')));
+    await click('Settings'); await click('Delete everything'); await run(() => document.querySelector('dialog .button.danger').click()); await until(() => document.querySelector('.welcome'), 'empty');
   });
   await check('the sample can open shared playlists and delete kept ones', async () => {
     await click('Try the sample'); await until(() => document.querySelectorAll('.tile').length === 6 && document.querySelector('.genre-row, .person'), 'sample'); await click('Artists and genres'); await until(() => document.querySelectorAll('.genre-row').length > 2, 'its genres'); await click('Make a playlist'); await until(() => document.querySelectorAll('.track').length === 25, 'sample playlist'); await click('Keep'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Make another like this'), 'kept');

@@ -1,16 +1,17 @@
 import { genreTitle } from '../core/portrait.js';
 import { backdrop } from './backdrop.js';
-import { mosaic } from './covers.js';
+import { once } from './covers.js';
 import { artistLink, artistName } from './face.js';
 import { button, download, fill, h, iconButton, menu, number, pickFile, plural, toast } from './kit.js';
 import { askOnline, enrich, genreProgress } from './lookups.js';
-import { listen, startWith } from './make.js';
-import { go, refresh } from './route.js';
+import { listen, startWith, titleLink } from './make.js';
+import { go, gone, refresh } from './route.js';
 import { ask, bus, colorOf, online, setSummary, state } from './state.js';
 
 const PAGE = 48;
 const percent = (share) => (share < 0.01 ? 'Under 1%' : Math.round(share * 100) + '%');
 const make = (name) => startWith({ seeds: [{ type: 'genre', name }] });
+let follow = null; // hears how far a search for genres is, for the page on screen only
 let view = null; // what was searched for and how much was unfolded, so Back finds the page as it was left
 
 /** Artists and genres: the genres that describe this listener as rows of the people in them, then every artist. `name` opens one genre. */
@@ -31,7 +32,7 @@ export async function renderGenres(main, name, returning) {
   const page = h('div', { class: 'page wide genre-page' },
     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Artists and genres'), status),
       iconButton('Genre files and lookups', 'more', (e) => files(e.currentTarget), { 'aria-haspopup': 'menu' })),
-    leading.length ? rows(leading)
+    leading.length ? rows(main, leading)
       : genreProgress() ? h('div', { class: 'empty' }, h('h2', {}, 'Finding your genres'),
         h('p', {}, 'They appear here in a moment.'))
         : h('div', { class: 'empty' }, h('h2', {}, 'No genres yet'),
@@ -43,7 +44,8 @@ export async function renderGenres(main, name, returning) {
     h('section', {}, h('div', { class: 'list-tools' }, h('h2', {}, 'Every artist'), filter, only, count), list, foot));
   fill(main, page);
   draw(); progress();
-  bus.addEventListener('genres', progress);
+  bus.removeEventListener('genres', follow);
+  bus.addEventListener('genres', follow = progress);
 
   function draw() {
     const words = view.query.trim().toLowerCase(), has = (text) => text.toLowerCase().includes(words);
@@ -79,32 +81,56 @@ export async function renderGenres(main, name, returning) {
   }
 }
 
-/** Genres with enough to show get a row of their own. The smaller ones share one, so no row stays half empty. */
-function rows(leading) {
-  const all = leading.map((g) => ({ ...g, size: Math.min(9, g.artists.length + g.songs.length) })), most = leading[0].share;
-  const list = (kind, some) => some.length > 0 && h('ul', { class: kind }, some.map((g) => row(g, most)));
-  return [list('genre-rows', all.filter((g) => g.size > 5)), list('genre-cards', all.filter((g) => g.size <= 5))];
+const PLACES = [[1360, 9], [1200, 7], [0, 6]]; // how many people a row holds, by the width of the page
+const LINES = 3; // songs under each other
+
+/** A row for each leading genre. How a row is filled depends on its width, so it is drawn again when that changes. */
+function rows(main, leading) {
+  const list = h('ul', { class: 'genre-rows' }), wanted = () => PLACES.find(([width]) => main.clientWidth >= width)[1];
+  let places = 0;
+  const draw = () => {
+    if (places === wanted()) return;
+    places = wanted();
+    fill(list, leading.map((g) => row(g, leading[0].share, places)));
+  };
+  draw();
+  const observer = new ResizeObserver(() => (list.isConnected ? draw() : observer.disconnect()));
+  observer.observe(main);
+  return list;
 }
-/** One genre: its name and share, then the people in it at a size that counts. Songs by them complete a row with few people. */
-const row = (g, most) => h('li', { class: 'genre-row',
-  vars: { '--tone': colorOf(g.artists[0].key), '--share': (100 * g.share) / most + '%', '--places': Math.max(7, g.size) } },
-  h('div', { class: 'genre-about' }, h('h2', {}, h('button', { type: 'button', onClick: () => go('genres', g.name) }, genreTitle(g.name))),
-    h('span', { class: 'bar' }), h('p', { class: 'hint' }, `${percent(g.share)} of your plays, ${plural(g.count, 'artist')}`),
-    button('Make a playlist', () => make(g.name), { 'aria-label': 'Make a playlist of ' + genreTitle(g.name) })),
-  h('div', { class: 'genre-people' }, [...g.artists.map((a) => artistLink(a, { detail: plural(a.plays, 'play') })),
-    ...g.songs.map(songTile)].slice(0, 9)));
-const songTile = (t) => h('div', { class: 'person' }, listen(t), h('b', {}, t.title), h('small', {}, artistName(t)));
+/** One genre: its name and share, then the people in it at a size that counts. Few people leave room for a list of their songs. */
+function row(g, most, places) {
+  const people = g.artists.slice(0, places), free = places - people.length, isNew = once();
+  return h('li', { class: 'genre-row', vars: { '--tone': colorOf(people[0].key), '--share': (100 * g.share) / most + '%' } },
+    h('div', { class: 'genre-about' }, h('h2', {}, h('button', { type: 'button', onClick: () => go('genres', g.name) }, genreTitle(g.name))),
+      h('span', { class: 'bar' }), h('p', { class: 'hint' }, `${percent(g.share)} of your plays, ${plural(g.count, 'artist')}`),
+      button('Make a playlist', () => make(g.name), { 'aria-label': 'Make a playlist of ' + genreTitle(g.name) })),
+    // One free place is no room for a list, so the people share it.
+    h('div', { class: 'genre-people', vars: { '--places': free > 1 ? places : people.length, '--from': people.length + 1 } },
+      people.map((a) => artistLink(a, { detail: plural(a.plays, 'play'), isNew })), free > 1 && songList(g.songs, Math.floor(free / 2))));
+}
+/** Songs as lines of text, so they are not taken for artists: as many as fill whole columns. */
+function songList(songs, room) {
+  let columns = 1, lines = 1;
+  for (let c = 1; c <= room; c++) {
+    const l = Math.min(LINES, Math.floor(songs.length / c));
+    if (c * l >= columns * lines) [columns, lines] = [c, l];
+  }
+  const shown = songs.slice(0, columns * lines), top = Math.max(...shown.map((t) => t.plays));
+  return h('ul', { class: 'genre-songs', vars: { '--columns': columns } }, shown.map((t) =>
+    h('li', { vars: { '--share': (100 * t.plays) / top + '%' } }, h('b', {}, titleLink(t)), h('span', { class: 'figures' }, number(t.plays)),
+      h('small', {}, artistName(t)), h('span', { class: 'bar' }))));
+}
 
 async function renderGenre(main, name) {
   const g = await ask('genre', { name });
   if (main.dataset.view !== 'genres ' + name) return;
-  if (!g) return go('genres');
+  if (!g) return gone('genres');
   fill(main, h('div', { class: 'genre-page', vars: { '--tone': colorOf(g.artists[0].key) } },
-    h('header', { class: 'genre-head' }, backdrop(colorOf(g.artists[0].key)), h('div', { class: 'genre-in' }, mosaic(g.songs),
-      h('div', {}, h('h1', {}, genreTitle(name)), h('p', {},
+    h('header', { class: 'genre-head' }, backdrop(colorOf(g.artists[0].key)), h('div', { class: 'genre-in' },  h('h1', {}, genreTitle(name)), h('p', {},
         `${percent(g.share)} of what you play, by ${plural(g.artists.length, 'artist')}`),
         h('div', { class: 'actions' }, button('Make a playlist', () => make(name), { kind: 'primary' }),
-          button('All genres', () => go('genres')))))),
+          button('All genres', () => go('genres'))))),
     h('div', { class: 'page wide artist-body' },
       h('section', {}, h('h2', {}, 'Artists'), h('div', { class: 'people many' },
         g.artists.map((a) => artistLink(a, { detail: plural(a.plays, 'play') })))),

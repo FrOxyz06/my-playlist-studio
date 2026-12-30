@@ -1,3 +1,4 @@
+import { genreTitle } from '../core/portrait.js';
 import { decodePlaylist } from '../core/share.js';
 import { button, confirmSheet, day, h, icon, iconButton, number, pickFile, plural, sheet, toast, link } from './kit.js';
 import { addPlaylist, ask, bus, changed, desktop, keep, loadPlaylists, newRecipe, online, lookupsReady, persist, removePlaylist, setSummary, spotify, state } from './state.js';
@@ -23,7 +24,7 @@ onRoute(async (view, id, returning) => {
   drawSidebar(); drawTitlebar();
   if (view === 'settings') return renderSettings(main, { importFiles, go });
   if (!state.summary.ready && !id && !(view === 'make' && state.draft?.recipe.seeds.length)) return renderWelcome();
-  if (view === 'home') return renderHome(main);
+  if (view === 'home') return renderHome(main, { importHistory });
   if (view === 'artist') return renderArtist(main, id);
   if (view === 'genres') return renderGenres(main, id, returning);
   if (view === 'listening') return renderListening(main);
@@ -31,14 +32,15 @@ onRoute(async (view, id, returning) => {
 });
 
 function drawSidebar() {
-  const item = (view, label, glyph) => h('button', { type: 'button', class: 'nav', title: label, 'aria-current': state.view === view || (view === 'genres' && state.view === 'artist') ? 'page' : null, onClick: () => go(view) }, icon(glyph), h('span', {}, label));
+  // `brief` is the name under the icon, where the window is too narrow for the one beside it.
+  const item = (view, label, glyph, brief = label) => h('button', { type: 'button', class: 'nav', title: label, 'aria-label': label, dataset: { brief }, 'aria-current': state.view === view || (view === 'genres' && state.view === 'artist') ? 'page' : null, onClick: () => go(view) }, icon(glyph), h('span', {}, label));
   const focused = sidebar.contains(document.activeElement) ? document.activeElement.title : null, scroll = sidebar.querySelector('.shelf')?.scrollTop || 0;
-  sidebar.replaceChildren(item('home', 'Home', 'home'), item('make', 'Make a playlist', 'make'), item('genres', 'Artists and genres', 'artist'), item('listening', 'Your listening', 'listening'),
+  sidebar.replaceChildren(item('home', 'Home', 'home'), item('make', 'Make a playlist', 'make', 'Make'), item('genres', 'Artists and genres', 'artist', 'Artists'), item('listening', 'Your listening', 'listening', 'Listening'),
     h('h2', {}, 'Kept playlists'),
     state.playlists.length ? h('ul', { class: 'shelf' }, state.playlists.map((p) => h('li', {}, h('button', { type: 'button', class: 'shelf-item', title: p.name, 'aria-current': state.openId === p.id ? 'page' : null, onClick: () => go('playlist', p.id) }, thumbnail(p), h('span', {}, h('b', {}, p.name), h('small', { class: 'figures' }, plural(p.tracks.length, 'song')))))))
       : h('div', { class: 'shelf' }, h('p', { class: 'hint shelf-empty' }, 'Playlists you keep appear here.')),
-    h('button', { type: 'button', class: 'nav', title: 'Import history', onClick: importHistory }, icon('upload'), h('span', {}, 'Import history')),
-    h('button', { type: 'button', class: 'nav', title: 'Open a shared playlist', onClick: openShared }, icon('file'), h('span', {}, 'Open a shared playlist')),
+    h('button', { type: 'button', class: 'nav', title: 'Import history', 'aria-label': 'Import history', dataset: { brief: 'Import' }, onClick: importHistory }, icon('upload'), h('span', {}, 'Import history')),
+    h('button', { type: 'button', class: 'nav', title: 'Open a shared playlist', 'aria-label': 'Open a shared playlist', dataset: { brief: 'Open' }, onClick: openShared }, icon('file'), h('span', {}, 'Open a shared playlist')),
     item('settings', 'Settings', 'settings'));
   sidebar.querySelector('.shelf').scrollTop = scroll;
   if (focused) sidebar.querySelector(`[title="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
@@ -168,7 +170,8 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
     function draw(outside, waiting) {
       const groups = songsOnly ? [['', found.songs.map((t) => ({ title: t.title, detail: t.artist, glyph: 'song', picture: () => art(t, { wait: 400 }), run: () => pick(t) }))], outside] : [
         ['Artists', found.artists.map((a) => ({ title: a.name, detail: 'Artist', plays: a.plays, glyph: 'artist', picture: () => face(a), run: () => visit(a) }))],
-        ['Make a playlist from', [...found.songs.slice(0, 6).map((t) => ({ title: t.title, detail: t.artist, plays: t.plays, glyph: 'song', picture: () => art(t, { wait: 400 }), run: () => startWith({ seeds: [{ type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.uri }] }) })), ...found.genres.map((g) => ({ title: g, detail: 'Genre', glyph: 'tag', run: () => startWith({ seeds: [{ type: 'genre', name: g }] }) }))]],
+        ['Genres', found.genres.map((g) => ({ title: genreTitle(g), detail: 'Genre', glyph: 'tag', run: () => go('genres', g) }))],
+        ['Make a playlist from', [...found.artists.slice(0, 2).map((a) => ({ title: a.name, detail: 'Artist', glyph: 'make', run: () => startWith({ seeds: [{ type: 'artist', key: a.key, name: a.name }] }) })), ...found.songs.slice(0, 6).map((t) => ({ title: t.title, detail: t.artist, plays: t.plays, glyph: 'song', picture: () => art(t, { wait: 400 }), run: () => startWith({ seeds: [{ type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.uri }] }) })), ...found.genres.map((g) => ({ title: genreTitle(g), detail: 'Genre', glyph: 'make', run: () => startWith({ seeds: [{ type: 'genre', name: g }] }) }))]],
         outside,
         ['Kept playlists', state.playlists.filter((p) => query && words.every((w) => p.name.toLowerCase().includes(w))).slice(0, 5).map((p) => ({ title: p.name, detail: plural(p.tracks.length, 'song'), glyph: 'keep', picture: () => playlistArt(p.tracks), run: () => go('playlist', p.id) }))],
         ['Commands', commands.filter((c) => !query || words.every((w) => c.title.toLowerCase().includes(w)))],
