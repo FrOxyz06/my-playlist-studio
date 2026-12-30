@@ -36,7 +36,7 @@ export async function renderHome(main, { importHistory }) {
     data.artists.length > 0 && shelf(data.stopped ? 'Who you play most' : 'Who you play most now', [
       h('div', { class: 'people' }, data.artists.map((a) => artistLink(a, { isNew }))), photoOffer()], 'All artists', () => go('genres')),
     kept.length >= KEPT && shelf('Playlists you kept',
-      tiles(kept.map((p) => ({ ...p, detail: plural(p.tracks.length, 'song'), run: () => go('playlist', p.id) })))),
+      tiles(kept.map((p) => ({ ...p, detail: plural(p.tracks.length, 'song'), run: () => go('playlist', p.id) })), { anyLead: true })),
     data.stopped && !state.summary.sample && h('p', { class: 'note' }, icon('upload'),
       h('span', {}, `Your history stops on ${day(data.until, { day: 'numeric', month: 'long', year: 'numeric' })}. `
         + 'A newer export keeps this page up to date.')),
@@ -89,16 +89,15 @@ function names(tracks) {
 const shelf = (title, body, action, run) => h('section', {},
   h('div', { class: 'shelf-head' }, h('h2', {}, title), action && button(action, run, { kind: 'quiet' })), body);
 /** Playlists as { name, detail, tracks, run }. */
-function tiles(list) {
-  const pictures = mosaics(list.map((p) => p.tracks));
+function tiles(list, options) {
+  const pictures = mosaics(list.map((p) => p.tracks), options);
   return h('div', { class: 'tiles' }, list.map(({ name, detail, run }, i) => h('article', { class: 'tile' },
     h('button', { type: 'button', onClick: run }, pictures[i], h('b', {}, name)), h('small', {}, detail))));
 }
 const empty = (title, text, action) => h('div', { class: 'empty' }, h('h2', {}, title), h('p', {}, text), action);
 /** Asked once, of people who said yes to lookups before artist photos existed. Any answer takes it away. */
 const photoOffer = () => online.on() && !online.photosAsked() && h('div', { class: 'photo-offer' },
-  h('p', { class: 'hint' }, 'Photos of artists need two more questions: their names go to Wikidata (Wikimedia) to find the right artist, '
-    + 'and Spotify is asked for the picture.'),
+  h('p', { class: 'hint' }, 'To show photos, the names of artists go to Wikidata (Wikimedia) to find the right one, and Spotify is asked for the picture.'),
   button('Show artist photos', () => online.setPhotos(true)), button('No, keep covers', () => online.setPhotos(false), { kind: 'quiet' }));
 
 /** The page's own shape while the first answer is on its way. It appears only if that takes longer than a moment. */

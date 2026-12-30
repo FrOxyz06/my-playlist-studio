@@ -428,6 +428,8 @@ a.button { color: inherit; text-decoration: none; }
 .artist-page:not(:has(.portrait .photo)) .song-facts li:only-child { grid-template-columns: minmax(0, 1.8fr) repeat(4, minmax(0, 1fr)); }
 .artist-page:not(:has(.portrait .photo)) .song-facts li:only-child .listen { display: none; }
 .song-facts h3 { font-size: 22px; font-stretch: 112%; overflow-wrap: anywhere; }
+.song-facts h3 a { color: inherit; text-decoration: none; }
+.song-facts h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .song-facts :is(b, small) { display: block; }
 .song-facts b { font-size: 20px; font-weight: 620; }
 .song-facts small { color: var(--ink-3); font-size: 13px; }

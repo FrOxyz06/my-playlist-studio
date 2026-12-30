@@ -2,7 +2,7 @@ import { genreTitle } from '../core/portrait.js';
 import { backdrop } from './backdrop.js';
 import { artistLink, face, strangerBy } from './face.js';
 import { button, day, duration, fill, h, icon, iconButton, link, menu, number, plural, popover, toast } from './kit.js';
-import { listen, seedOf, startWith } from './make.js';
+import { listen, seedOf, startWith, titleLink } from './make.js';
 import { go } from './route.js';
 import { ask, colorOf, setSummary } from './state.js';
 
@@ -121,7 +121,7 @@ function fewSongs({ top }) {
   const fact = (value, label) => h('div', {}, h('b', { class: 'figures' }, value), h('small', {}, label)),
     short = { day: 'numeric', month: 'short', year: 'numeric' };
   return h('ol', { class: 'song-facts', vars: { '--row': [160, 128, 104][top.length - 1] + 'px' } },
-    top.map((t) => h('li', {}, listen(t), h('h3', {}, t.title),
+    top.map((t) => h('li', {}, listen(t), h('h3', {}, titleLink(t)),
     fact(number(t.plays), t.plays === 1 ? 'play' : 'plays'), fact(duration(t.ms), 'of listening'),
       fact(day(t.first, short), 'first played'), fact(day(t.last, short), 'last played'))));
 }
