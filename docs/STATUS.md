@@ -14,10 +14,10 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Home, artist pages, Artists and genres | Approved, merged |
 | Reliability and editing | Approved in the second review, merged |
 | Lookups: genres, artist pictures, search, right covers | Approved in the third check, merged |
-| Artist page data: short text, albums, similar artists, links | Approved. Speed, links and stricter similar artists being improved |
-| Covers that do not wait for one slow service | Built, not reviewed yet. First big cover after 1.1 s in one live run |
-| Artist page with short text, albums and similar artists | Running |
-| Consent: say that song names go to Wikidata, and ask people who agreed to the older text once | Running, must be done before anything ships |
+| Artist page data: short text, albums, similar artists, links | Reviewed, merged |
+| Covers that do not wait for one slow service | Reviewed, merged. Still slow when genres and photos ask Wikidata at the same moment (first big cover 13 s in one live run of the whole app, 1.6 s for covers alone); being fixed |
+| Artist page with short text, albums and similar artists | Merged. Live: text 3 to 7 s, similar artists 20 to 24 s, one run each |
+| Consent: song names go to Wikidata and artist names to Wikipedia only after a yes to the newer text | Reviewed, merged. One gate that every request passes |
 | Permission rules for agents | Active, see [CLAUDE.md](../CLAUDE.md) |
 | Recommendations: guests, simple baselines, discovery test, fast reopening | Approved, merged. Artist countries come too late for the first list; being fixed in the lookups |
 | Saving to Spotify and YouTube | Approved in the fourth check, merged. Rejected twice before for losing songs added by hand. Simulated accounts only |
