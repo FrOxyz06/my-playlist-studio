@@ -1,41 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import { after, before, test } from 'node:test';
+import { test } from 'node:test';
 import { fillGenres } from '../src/core/fill.js';
 import { createTurns } from '../src/core/turns.js';
-import { createSources } from '../server/sources.js';
 import { createNet } from '../server/sources/net.js';
 import { leads, plainTitle } from '../server/sources/names.js';
+import { folder, lookup, mbid, picture, rows, sources, spotifyId } from './stand-ins.js';
 
 /* What the app looks up, with stand-ins for every outside service. */
-
-let dir, made = 0;
-before(async () => { dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-lookups-')); });
-after(() => fs.rm(dir, { recursive: true, force: true }));
-
-const PACE = Object.fromEntries(['labs.api.listenbrainz.org', 'api.listenbrainz.org', 'musicbrainz.org', 'query.wikidata.org', 'commons.wikimedia.org',
-  'upload.wikimedia.org', 'open.spotify.com', 'coverartarchive.org', 'image-cdn-ak.spotifycdn.com'].map((host) => [host, 0]));
-const mbid = (n) => String(n).padStart(8, '0') + '-0000-0000-0000-000000000000', spotifyId = (text) => text.replace(/[^A-Za-z0-9]/g, '').padEnd(22, 'x').slice(0, 22);
-const picture = (text) => new Response(text, { headers: { 'Content-Type': 'image/jpeg' } });
-const rows = (list) => Response.json({ results: { bindings: list.map((row) => Object.fromEntries(Object.entries(row).map(([k, value]) => [k, { value: String(value) }]))) } });
-/** `answer` gets { host, path, query, body, url } and returns a Response, plain JSON, or throws. */
-function sources(answer, options = {}) {
-  const calls = [], cacheDir = options.cacheDir || path.join(dir, 'c' + ++made);
-  const s = createSources({ cacheDir, pace: PACE, fetch: async (url, init) => {
-    const u = new URL(url), call = { url, host: u.hostname, path: u.pathname, query: u.searchParams, body: init.body && JSON.parse(init.body), signal: init.signal };
-    calls.push(call);
-    const value = await answer(call);
-    return value instanceof Response ? value : Response.json(value ?? []);
-  } });
-  return { s, calls, cacheDir, count: (part) => calls.filter((c) => c.url.includes(part)).length };
-}
-/** Songs as the database files them: "credit|title" → { artist, release }. */
-const lookup = (body, filed) => body.flatMap((q, index) => {
-  const song = filed[q.artist_credit_name + '|' + q.recording_name];
-  return song ? [{ index, recording_mbid: song.recording || mbid(900 + index), artist_mbids: [song.artist], release_mbid: mbid(1), release_name: song.release, artist_credit_name: song.credit || q.artist_credit_name }] : [];
-});
 
 test('the leading artist of a credit is compared exactly', () => {
   assert.ok(leads('Future', 'Future feat. Drake')); assert.ok(leads('Future', 'Future')); assert.ok(!leads('Future', 'Future Islands')); assert.ok(!leads('Future', 'Drake & Future'));
@@ -65,7 +37,7 @@ test('genres: a song filed under all its artists still tells who leads it', asyn
 test('genres: MusicBrainz is the last resort, waits when told to, and only a single artist of that name counts', async () => {
   let busy = 1, same = 1;
   const { s, count } = sources(({ host, path: p }) => {
-    if (host !== 'musicbrainz.org') return [];
+    if (host !== 'musicbrainz.org') return p === '/sparql' ? rows([]) : [];
     if (busy-- > 0) return new Response('{}', { status: 503, headers: { 'Retry-After': '1' } });
     return p.endsWith('/artist') ? { artists: Array.from({ length: same }, (_, i) => ({ id: mbid(10 + i), name: 'Khaled', aliases: [{ name: 'Cheb Khaled' }] })) } : { name: 'Khaled', genres: [{ name: 'raï', count: 3 }], relations: [] };
   });
@@ -77,14 +49,17 @@ test('genres: MusicBrainz is the last resort, waits when told to, and only a sin
 });
 test('genres: a failure is reported as a failure and asked about again, "nothing" is kept for a while', async () => {
   let up = false;
-  const { s, calls } = sources(() => { if (!up) throw new TypeError('fetch failed'); return []; }), asked = [{ name: 'A', songs: ['B'] }];
+  const { s, calls } = sources(({ path: p }) => {
+    if (!up) throw new TypeError('fetch failed');
+    return p === '/sparql' ? rows([]) : [];
+  }), asked = [{ name: 'A', songs: ['B'] }];
   const [first] = await s.genres(asked, { deep: true }); assert.equal(first.failed, true); assert.equal('genres' in first, false);
   up = true; assert.deepEqual(await s.genres(asked, { deep: true }), [{ genres: null }]);
   const before = calls.length; await s.genres(asked, { deep: true }); assert.equal(calls.length, before, 'the local service remembers');
 });
 test('a dropped connection is tried once more, and a page meant for browsers is respected', async () => {
   let drops = 1, asked = 0;
-  const run = (fetch) => { const net = createNet({ cacheDir: path.join(dir, 'net' + ++made), pace: {}, fetch }); return net.begin((url) => net.json(url)); };
+  const run = (fetch) => { const net = createNet({ cacheDir: folder('net'), pace: {}, fetch }); return net.begin((url) => net.json(url)); };
   const get = run(async () => { asked++; if (drops-- > 0) throw new TypeError('fetch failed'); return Response.json({ ok: 1 }); });
   assert.deepEqual(await get('https://a.example/x'), { ok: 1 }); assert.equal(asked, 2);
   drops = 9; asked = 0; await assert.rejects(get('https://a.example/x')); assert.equal(asked, 2);
@@ -96,21 +71,24 @@ const people = (n) => Array.from({ length: n }, (_, i) => ({ key: 'a' + i, name:
 const offer = (list) => { const has = new Set(); return { has, next: (amount, skip) => list.filter((a) => !has.has(a.key) && !skip.has(a.key)).slice(0, amount) }; };
 test('filling in genres: every group is handed over at once, past 80 artists, with progress and without storing failures', async () => {
   const { has, next } = offer(people(130)), groups = [], progress = [];
+  let clock = 0;
   const result = await fillGenres({
-    next, report: (p) => progress.push(p), pause: async () => true,
+    next, report: (p) => progress.push(p), now: () => clock * 1000, pause: async (s) => { clock += s; return true; },
     ask: async (group, deep) => group.map(({ key }) => (key === 'a3' ? { failed: true } : key === 'a5' ? (deep ? { genres: ['late'] } : { genres: null, more: true }) : key === 'a7' ? { genres: null } : { genres: ['pop'] })),
     found: async (entries) => { groups.push(entries.length); for (const [key, list] of entries) { assert.ok(list.length); has.add(key); } },
   });
   assert.equal(has.size, 128); assert.ok(!has.has('a3') && !has.has('a7')); assert.ok(groups.length >= 6);
-  assert.deepEqual(result, { done: 129, failed: 1 }); assert.deepEqual(progress.at(-1), { done: 130, total: 130, failed: 1 }); assert.ok(progress[0].done > 0 && progress[0].total === 130);
+  assert.ok(result.again > 0, 'the one that failed is not given up'); assert.deepEqual([result.done, result.failed], [129, 1]);
+  assert.deepEqual(progress.at(-1), { done: 129, total: 130, failed: 1 }); assert.ok(progress[0].done > 0 && progress[0].total === 130);
 });
 test('filling in genres: waits when told to, asks again, and stops when nothing answers', async () => {
-  const waits = [], { has, next } = offer(people(3)); let tries = 0;
-  await fillGenres({ next, report() {}, pause: async (s) => { waits.push(s); return true; }, found: async (e) => e.forEach(([k]) => has.add(k)), ask: async (group) => group.map(() => (tries++ < 3 ? { failed: true, wait: 20 } : { genres: ['pop'] })) });
+  const waits = [], { has, next } = offer(people(3)); let tries = 0, clock = 0;
+  const now = () => clock * 1000, pause = async (s) => { waits.push(s); clock += s; return true; };
+  await fillGenres({ next, report() {}, now, pause, found: async (e) => e.forEach(([k]) => has.add(k)), ask: async (group) => group.map(() => (tries++ < 3 ? { failed: true, wait: 20 } : { genres: ['pop'] })) });
   assert.equal(has.size, 3); assert.ok(waits.includes(20));
   let asked = 0; const dead = offer(people(500));
-  const { failed } = await fillGenres({ next: dead.next, report() {}, pause: async () => true, found: async () => assert.fail(), ask: async () => { asked++; throw new Error('offline'); } });
-  assert.equal(asked, 3); assert.equal(failed, 25);
+  const { failed, again } = await fillGenres({ next: dead.next, report() {}, now, pause, found: async () => assert.fail(), ask: async () => { asked++; throw new Error('offline'); } });
+  assert.equal(asked, 3); assert.equal(failed, 75); assert.ok(again > 0);
   let on = true, count = 0; const off = offer(people(100));
   await fillGenres({ next: off.next, report() {}, pause: async () => on, found: async (e) => { count++; on = false; e.forEach(([k]) => off.has.add(k)); }, ask: async (g) => g.map(() => ({ genres: ['pop'] })) });
   assert.equal(count, 1, 'turning lookups off ends it');
@@ -154,8 +132,8 @@ test('discovery: keeps what was found when a later step fails, never asks for po
   const { s, count } = sources(({ path: p, body, query }) => {
     if (p.includes('acr-lookup')) return lookup(body, { 'Rihanna|Umbrella': { artist: mbid(1), recording: mbid(7) } });
     if (p.includes('similar-recordings')) return similar(body[0].recording_mbids.includes(mbid(7)) ? ['One'] : ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight']);
-    if (p.includes('recording-search')) return query.get('query') === 'Rihanna' && !broken ? [11, 12, 13].map((n) => ({ recording_name: 'Own ' + n, artist_credit_name: 'Rihanna', recording_mbid: mbid(n) })) : new Response('', { status: 401 });
-    return new Response('', { status: 401 });
+    if (p.includes('recording-search')) return query.get('query') === 'Rihanna' && !broken ? [11, 12, 13].map((n) => ({ recording_name: 'Own ' + n, artist_credit_name: 'Rihanna', recording_mbid: mbid(n) })) : new Response('', { status: 500 });
+    return new Response('', { status: 500 });
   });
   const partial = await s.similar('Rihanna', 'Umbrella');
   assert.equal(partial.reached, true); assert.deepEqual(partial.lists[0].map((t) => t.title), ['One']);

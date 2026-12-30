@@ -127,11 +127,17 @@ export function askOnline(then) {
     h('div', { class: 'sheet-actions' }, button('Stay offline', () => { online.set(false); s.close(); }), button('Turn on lookups', async () => { await online.set(true); s.close(); then?.(); }, { kind: 'primary' }))]);
 }
 /** Genres arrive quietly in the background; nothing waits for them. */
-let enriching = null;
-export const enrich = () => (enriching ??= findGenres().finally(() => { enriching = null; }));
-async function findGenres() {
+let enriching = null, wanted = false, later = 0;
+export function enrich(fresh = false) {
+  clearTimeout(later);
+  if (enriching) { wanted = true; return enriching; } // the library may have changed under the run that is ending
+  return (enriching = findGenres(fresh).finally(() => { enriching = null; if (wanted) { wanted = false; enrich(); } }));
+}
+window.addEventListener('online', () => enrich(true));
+async function findGenres(fresh) {
   if (!online.on() || !state.summary.ready) return;
-  try { state.summary = { ...state.summary, ...(await ask('findGenres', {}, (progress) => bus.dispatchEvent(new CustomEvent('genres', { detail: progress })))) }; } catch { /* tried again next start */ }
+  try { state.summary = { ...state.summary, ...(await ask('findGenres', { fresh }, (progress) => bus.dispatchEvent(new CustomEvent('genres', { detail: progress })))) }; } catch { return; /* tried again next start */ }
+  if (state.summary.genresAgain) later = setTimeout(enrich, state.summary.genresAgain * 1000);
 }
 
 /* Search and commands */

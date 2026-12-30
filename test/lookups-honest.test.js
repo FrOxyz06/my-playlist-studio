@@ -1,0 +1,226 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { mock, test } from 'node:test';
+import { createNet } from '../server/sources/net.js';
+import { fillGenres } from '../src/core/fill.js';
+import { folder, lookup, mbid, picture, rows, sources, spotifyId } from './stand-ins.js';
+
+/* A wrong answer is worse than none, a failure is not an answer, and a service that says no is left alone. */
+
+const HOUR = 3600000, DAY = 24 * HOUR;
+const refuse = (status, after) => new Response('{}', { status, headers: after ? { 'Retry-After': after } : {} });
+const tag = (id, name) => ({ artist_mbid: id, tag: { artist: [{ tag: name, count: 3, genre_mbid: 'x' }] } });
+/** Runs a task as if time had passed. */
+async function after(ms, task) {
+  mock.timers.enable({ apis: ['Date'], now: Date.now() + ms });
+  try { return await task(); } finally { mock.timers.reset(); }
+}
+
+test('a name shared by many settles nothing unless a song does', async () => {
+  const people = (n, name = 'Prince') => Array.from({ length: n }, (_, i) => ({ id: mbid(10 + i), name }));
+  const ask = async (answer) => {
+    const { s, calls } = sources(({ host, path: p }) => {
+      if (host === 'musicbrainz.org' && p.endsWith('/artist')) return answer;
+      return host === 'musicbrainz.org' && p.includes('/artist/') ? { name: 'Prince', genres: [{ name: 'funk', count: 3 }], relations: [] } : p === '/sparql' ? rows([]) : [];
+    });
+    const [{ genres }] = await s.genres([{ name: 'Prince', songs: ['Obia'] }], { deep: true });
+    return { genres, asked: calls.find((c) => c.path.endsWith('/artist')).query.get('limit') };
+  };
+  assert.deepEqual(await ask({ count: 1156, artists: [...people(1), ...people(9, 'Prince Paul')] }), { genres: null, asked: '100' });
+  assert.equal((await ask({ count: 2, artists: people(2) })).genres, null);
+  assert.deepEqual((await ask({ count: 2, artists: [...people(1), { id: mbid(3), name: 'Prince Paul' }] })).genres, ['funk']);
+});
+test('two artists of one name each keep their own picture', async () => {
+  const world = { [mbid(1)]: spotifyId('composer'), [mbid(2)]: spotifyId('guitarist') };
+  const { s } = sources(({ path: p, body, query, host }) => {
+    if (p.includes('acr-lookup')) return lookup(body, { 'John Williams|Jaws': { artist: mbid(1) }, 'John Williams|Cavatina': { artist: mbid(2) } });
+    if (p === '/sparql') return rows(Object.entries(world).filter(([mb]) => query.get('query').includes(mb))
+      .flatMap(([mb, id]) => [{ mb, what: 'name', value: 'John Williams' }, { mb, what: 'spotify', value: id }]));
+    if (p === '/oembed') return { title: 'John Williams', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/' + query.get('url').split('/').pop() };
+    return host.endsWith('spotifycdn.com') ? picture(p.split('/').pop()) : [];
+  });
+  const [a, b] = [await s.artistPhoto('John Williams', 'Jaws'), await s.artistPhoto('John Williams', 'Cavatina')];
+  assert.equal(a.page.slice(-22), world[mbid(1)]); assert.equal(b.page.slice(-22), world[mbid(2)]);
+  assert.equal((await s.artistImage('John Williams', 'Jaws', 'spotify')).toString(), world[mbid(1)]);
+});
+
+test('a batch that is turned away is a failure, not "unknown"', async () => {
+  for (const status of [400, 404]) {
+    let bad = true;
+    const { s } = sources(({ path: p, body }) => {
+      if (p.includes('acr-lookup')) return bad ? refuse(status) : lookup(body, { 'A|S': { artist: mbid(1) } });
+      return p.includes('metadata/artist') ? [tag(mbid(1), 'pop')] : [];
+    });
+    assert.equal((await s.genres([{ name: 'A', songs: ['S'] }]))[0].failed, true);
+    bad = false;
+    assert.deepEqual(await s.genres([{ name: 'A', songs: ['S'] }]), [{ genres: ['pop'] }]);
+  }
+});
+test('one question a service cannot read does not spoil the others in its batch', async () => {
+  const { s } = sources(({ path: p, body, query }) => {
+    if (p.includes('acr-lookup')) return body.some((q) => q.recording_name === 'Bad') ? refuse(400) : lookup(body, { 'A|S': { artist: mbid(1) }, 'B|S': { artist: mbid(2) } });
+    return p.includes('metadata/artist') ? query.get('artist_mbids').split(',').map((id) => tag(id, 'pop')) : [];
+  });
+  const answers = await s.genres([{ name: 'A', songs: ['S'] }, { name: 'X', songs: ['Bad'] }, { name: 'B', songs: ['S'] }]);
+  assert.deepEqual(answers.map((a) => a.genres?.[0] || a.failed), ['pop', true, 'pop']);
+});
+test('an empty list is asked for again after a few days, like any other "nothing"', async () => {
+  const { s, count } = sources(({ path: p, body }) => (p.includes('acr-lookup') ? lookup(body, { 'A|S': { artist: mbid(1) } }) : p === '/sparql' ? rows([]) : []));
+  await s.similar('A', 'S');
+  const first = count('similar-recordings');
+  await after(3 * DAY, () => s.similar('A', 'S')); assert.equal(count('similar-recordings'), first);
+  await after(5 * DAY, () => s.similar('A', 'S')); assert.ok(count('similar-recordings') > first);
+});
+
+test('a service that says when to come back is left alone until then, also after a restart', async () => {
+  const cacheDir = folder('rest'), url = 'https://a.example/x';
+  let asked = 0, answer;
+  const start = () => { const net = createNet({ cacheDir, pace: {}, fetch: async () => { asked++; return answer(); } }); return net.begin((u) => net.json(u)); };
+  const quiet = async (get, ms) => { const before = asked; await after(ms, () => assert.rejects(get(url))); assert.equal(asked, before, 'not asked after ' + ms); };
+  const spoken = async (get, ms) => { const before = asked; await after(ms, () => get(url).catch(() => {})); assert.equal(asked, before + 1); };
+  answer = () => refuse(429, '3600');
+  let get = start();
+  await assert.rejects(get(url), (e) => e.wait > 3500); await quiet(get, HOUR - 5000);
+  get = start(); await quiet(get, HOUR - 5000);
+  answer = () => refuse(503, new Date(Date.now() + 5 * HOUR).toUTCString());
+  await spoken(get, HOUR + 5000); await quiet(get, 5 * HOUR - 10000);
+});
+test('a 401, a 403 and a page for browsers all mean no, for an hour at least', async () => {
+  for (const no of [() => refuse(401), () => refuse(403), () => new Response('<p>Verifying your browser', { headers: { 'Content-Type': 'text/html' } })]) {
+    let asked = 0;
+    const net = createNet({ cacheDir: folder('no'), pace: {}, fetch: async () => { asked++; return no(); } }), get = net.begin((u) => net.json(u));
+    for (let i = 0; i < 5; i++) await assert.rejects(get('https://b.example/' + i));
+    assert.equal(asked, 1);
+    await after(HOUR - 5000, () => assert.rejects(get('https://b.example/late'))); assert.equal(asked, 1);
+    await assert.rejects(get('https://c.example/')); assert.equal(asked, 2, 'other services go on');
+  }
+});
+test('one clock per service: what someone looks at goes first, but nothing goes faster', async () => {
+  const times = [], net = createNet({ cacheDir: folder('pace'), pace: { 'a.example': 40 }, fetch: async (url) => { times.push([url.slice(-2), Date.now()]); return Response.json(1); } });
+  const get = net.begin((name, lane) => net.json('https://a.example/' + name, { lane }));
+  await Promise.all([get('b1'), get('b2'), get('b3'), get('c1', 'covers'), get('s1', 'search')]);
+  assert.deepEqual(times.map(([name]) => name), ['s1', 'c1', 'b1', 'b2', 'b3']);
+  for (let i = 1; i < times.length; i++) assert.ok(times[i][1] - times[i - 1][1] >= 30, 'too close: ' + (times[i][1] - times[i - 1][1]));
+});
+
+/** The filling with the real service module behind it. Time is counted, not waited for. */
+async function fill(list, answer, { minutes = 600, state, start = 0 } = {}) {
+  let clock = start, on = true;
+  const { s, calls } = sources((call) => answer(call, clock)), has = new Map(), when = [];
+  const result = await fillGenres({
+    state, now: () => clock * 1000, report() {},
+    next: (amount, skip) => list.filter((a) => !has.has(a.key) && !skip.has(a.key)).slice(0, amount),
+    ask: async (group, deep) => { clock += deep ? 5 : 2; return s.genres(group.map(({ name, songs }) => ({ name, songs })), { deep }); },
+    found: async (entries) => { for (const [key, genres] of entries) { has.set(key, genres); when.push([key, clock]); } },
+    pause: async (seconds) => { clock += seconds; if (clock - start > minutes * 60) on = false; return on; },
+  });
+  return { result, has, when, calls, seconds: clock - start };
+}
+const crowd = (n) => Array.from({ length: n }, (_, i) => ({ key: 'a' + i, name: 'Artist ' + i, songs: ['Song'] }));
+const known = (body) => lookup(body, Object.fromEntries(body.map((q) => [q.artist_credit_name + '|Song', { artist: mbid(100 + Number(q.artist_credit_name.slice(7))) }])));
+const facts = (query, but = []) => rows([...query.matchAll(/"([0-9a-f-]{36})"/g)].filter(([, mb]) => !but.includes(mb))
+  .flatMap(([, mb]) => [{ mb, what: 'name', value: 'N' }, { mb, what: 'genre', value: 'pop music' }]));
+
+test('filling in genres: with ListenBrainz resting, Wikidata goes on at full speed', async () => {
+  const { has, seconds } = await fill(crowd(300), ({ host, path: p, body, query }) => {
+    if (host === 'api.listenbrainz.org') return refuse(429, '3600');
+    if (p.includes('acr-lookup')) return known(body);
+    return p === '/sparql' ? facts(query.get('query') || '', [mbid(103), mbid(140)]) : host === 'musicbrainz.org' ? { name: 'N', genres: [], relations: [] } : [];
+  });
+  assert.equal(has.size, 298); assert.ok(seconds < 90, seconds + ' seconds');
+});
+test('filling in genres: offline it stops, says when to go on, and starts again with the most played', async () => {
+  const state = {}, list = crowd(200);
+  const first = await fill(list, () => { throw new TypeError('fetch failed'); }, { state });
+  assert.ok(first.seconds < 300, first.seconds + ' seconds'); assert.equal(first.has.size, 0);
+  assert.ok(first.result.again > 0); assert.equal(first.result.done, 0);
+  const { when, has } = await fill(list, ({ path: p, body, query }) => (p.includes('acr-lookup') ? known(body) : p === '/sparql' ? facts(query.get('query')) : []),
+    { state, start: first.seconds + first.result.again });
+  assert.equal(has.size, 200, 'nobody was given up'); assert.ok(when.findIndex(([key]) => key === 'a0') < 25, 'the most played is among the first');
+});
+test('filling in genres: one that keeps failing does not hold up the rest', async () => {
+  const { has, result } = await fill(crowd(60), ({ path: p, host, body, query }) => {
+    if (p.includes('acr-lookup')) return body.some((q) => q.artist_credit_name === 'Artist 0') ? refuse(400) : known(body);
+    if (host === 'musicbrainz.org') throw new TypeError('fetch failed');
+    return p === '/sparql' ? facts(query.get('query')) : [];
+  }, { minutes: 120 });
+  assert.equal(has.size, 59); assert.equal(result.failed, 1); assert.ok(result.again > 0);
+});
+test('genres: when ListenBrainz cannot say who an artist is, Wikidata and MusicBrainz can, by a song', async () => {
+  const { s } = sources(({ host, path: p, query }) => {
+    if (host.includes('listenbrainz')) return refuse(403);
+    if (p === '/sparql') {
+      const q = query.get('query');
+      return q.includes('Drake') ? rows([{ artist: 'Drake', title: 'Passionfruit', mb: mbid(1) }]) : facts(q);
+    }
+    if (p.endsWith('/recording')) return { recordings: [{ title: 'Kaikai Kitan', 'artist-credit': [{ name: 'Eve', artist: { id: mbid(5), name: 'Eve' } }] }, { title: 'Kaikai Kitan', 'artist-credit': [{ name: 'Someone', artist: { id: mbid(6), name: 'Someone' } }] }] };
+    return [];
+  });
+  const asked = [{ name: 'Drake', songs: ['Passionfruit'] }, { name: 'Eve', songs: ['Kaikai Kitan'] }];
+  assert.deepEqual((await s.genres(asked))[0], { genres: ['pop'] });
+  assert.deepEqual(await s.genres(asked, { deep: true }), [{ genres: ['pop'] }, { genres: ['pop'] }]);
+});
+test('genres: a place is not a genre', async () => {
+  const { s } = sources(({ path: p, body }) => (p.includes('acr-lookup') ? lookup(body, { 'Fairuz|S': { artist: mbid(1) } }) : p === '/sparql'
+    ? rows([['name', 'Fairuz'], ['genre', 'music of Lebanon'], ['genre', 'Arabic pop music']].map(([what, value]) => ({ mb: mbid(1), what, value }))) : []));
+  assert.deepEqual(await s.genres([{ name: 'Fairuz', songs: ['S'] }]), [{ genres: ['arabic pop'] }]);
+});
+
+test('covers: when the archive is late, the page hears "later", never a collection’s cover', async () => {
+  let archive = () => new Promise(() => {});
+  const { s, count } = sources(async ({ host, path: p, body, query }) => {
+    if (p.includes('acr-lookup')) return lookup(body, { 'Elton John|Tiny Dancer': { artist: mbid(1), release: 'Madman Across the Water' } });
+    if (p.includes('spotify-id')) return body.map((q) => ({ ...q, spotify_track_ids: [spotifyId('hits'), spotifyId('more')] }));
+    if (p === '/oembed') return { title: 'Hits', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/' + query.get('url').split('/').pop() };
+    if (host === 'coverartarchive.org') return archive(p);
+    if (host === 'musicbrainz.org') return { 'release-group': { id: mbid(77) } };
+    return p === '/sparql' ? rows([]) : picture('collection');
+  });
+  await assert.rejects(s.artwork('Elton John', 'Tiny Dancer'), /late/);
+  s.stop();
+  archive = (p) => (p.includes('/release-group/' + mbid(77)) ? picture('group') : refuse(404));
+  assert.equal((await s.artwork('Elton John', 'Tiny Dancer')).toString(), 'group', 'the picture may belong to another edition of the same record');
+  assert.ok(count('release-group') >= 1);
+});
+
+test('search: between singers of one title, listeners decide together with fame', async () => {
+  const famous = (artist, fame) => ({ item: artist, title: 'Torn', artist, fame, weight: 5 });
+  const { s, cacheDir } = sources(({ path: p, body }) => {
+    if (p === '/sparql') return rows([famous('Ednaswap', 18), famous('Ava Max', 7), famous('Natalie Imbruglia', 1)]);
+    if (p.includes('acr-lookup')) return body.map((q, index) => ({ index, recording_mbid: mbid({ Ednaswap: 1, 'Ava Max': 2, 'Natalie Imbruglia': 3 }[q.artist_credit_name]), artist_mbids: [mbid(9)] }));
+    return p.includes('similar-recordings') ? [[1, 19], [2, 4000], [3, 30000]].map(([n, score]) => ({ recording_name: 'x', artist_credit_name: 'y', reference_mbid: mbid(n), score })) : [];
+  });
+  assert.equal((await s.search('torn'))[0].artist, 'Natalie Imbruglia');
+  await assert.rejects(fs.access(path.join(cacheDir, 'song')), 'nothing about a search is written down');
+});
+test('search: one song under an artist’s name in two scripts is one line', async () => {
+  const { s } = sources(({ path: p, body }) => {
+    if (p === '/sparql') return rows([{ item: 'q', title: 'Nour El Ain', artist: 'Amr Diab', fame: 6, weight: 40 }]);
+    if (p.includes('acr-lookup')) return body.map((_, index) => ({ index, recording_mbid: mbid(4), artist_mbids: [mbid(9)] }));
+    return p.includes('recording-search') ? [{ recording_name: 'Nour El Ain', artist_credit_name: 'عمرو دياب', recording_mbid: mbid(4) }] : [];
+  });
+  assert.deepEqual((await s.search('nour el ain')).map((t) => t.artist), ['Amr Diab']);
+});
+
+/** A PNG header that says how wide the picture is. */
+const png = (width, name) => { const b = Buffer.alloc(40); b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(0x0d0a1a0a, 4); b.write('IHDR', 12); b.writeUInt32BE(width, 16); b.writeUInt32BE(width, 20); b.write(name, 28); return b; };
+function faces({ width = 300, author = 'Ann', licence = 'CC BY 4.0' }) {
+  const id = spotifyId('nico');
+  return sources(({ host, path: p, body }) => {
+    if (p.includes('acr-lookup')) return lookup(body, { 'Nico|S': { artist: mbid(1) } });
+    if (p === '/sparql') return rows([['name', 'Nico'], ...(width ? [['spotify', id]] : []), ['photo', 'http://commons.wikimedia.org/wiki/Special:FilePath/N.jpg']].map(([what, value]) => ({ mb: mbid(1), what, value })));
+    if (p === '/oembed') return { title: 'Nico', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' };
+    if (host === 'commons.wikimedia.org') return { query: { pages: [{ title: 'File:N.jpg', imageinfo: [{ thumburl: 'https://upload.wikimedia.org/N.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:N.jpg',
+      extmetadata: { LicenseShortName: { value: licence }, ...(author && { Artist: { value: author } }) } }] }] } };
+    if (host === 'musicbrainz.org') return { name: 'Nico', genres: [], relations: [] };
+    return host.endsWith('spotifycdn.com') ? new Response(png(width, 'spotify'), { headers: { 'Content-Type': 'image/png' } }) : [];
+  }).s;
+}
+test('artist pictures: a tiny one gives way to a free photo, and a photo that must name its author does', async () => {
+  assert.equal((await faces({ width: 64 }).artistPhoto('Nico', 'S')).source, 'commons');
+  assert.equal((await faces({ width: 300 }).artistPhoto('Nico', 'S')).source, 'spotify');
+  assert.equal((await faces({ width: 64, author: null }).artistPhoto('Nico', 'S')).source, 'spotify', 'small is better than none');
+  assert.equal(await faces({ width: 0, author: null }).artistPhoto('Nico', 'S'), null);
+  assert.equal((await faces({ width: 0, author: null, licence: 'Public domain' }).artistPhoto('Nico', 'S')).source, 'commons');
+});

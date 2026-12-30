@@ -18,7 +18,7 @@ let library = emptyLibrary(), engine = null, sample = false, genres = table(), a
 const blankTaste = () => ({ songs: table(), artists: table(), shown: table(), names: table(), never: { songs: [], artists: [] }, muted: { songs: [], artists: [] } });
 let taste = blankTaste(), before = null; // the library as it was before the last import, for undo
 let epoch = 0; // rises whenever the library is replaced, so late background answers can tell they are out of date
-let pools = new Map();
+let pools = new Map(), filling = {}; // who has been asked about for genres, in this library
 let lookups = false; // set by the page; nothing below may contact the network while this is off
 const sets = (group) => ({ songs: new Set(group.songs), artists: new Set(group.artists) });
 
@@ -267,12 +267,16 @@ const actions = {
 
   /**
    * Look up genres for artists that have none, most played first. Runs quietly while the app is open and hands over each group as it
-   * arrives. An artist without an answer is asked about again at the next start; the local service remembers for a few days.
+   * arrives. An artist nobody knows is asked about again at the next start; the local service remembers for a few days. `again` says after
+   * how many seconds to call this again, because a service was silent or rests. `fresh`: the connection is back, so nobody has to wait.
    */
-  async findGenres(_, report) {
+  async findGenres({ fresh = false }, report) {
     if (!engine || sample) return summary();
     const mine = epoch, open = () => lookups && mine === epoch;
-    const { failed } = await fillGenres({
+    if (filling.epoch !== epoch) filling = { epoch };
+    if (fresh) for (const waiting of filling.aside?.values() || []) waiting.at = 0;
+    const { failed, again } = await fillGenres({
+      state: filling,
       next: (amount, skip) => (open() && engine ? withoutGenres(amount, skip) : []), report,
       ask: async (artists, deep) => (await api('genres', null, mine, { body: { artists: artists.map(({ name, songs }) => ({ name, songs })), deep } })).answers,
       async found(entries) {
@@ -287,7 +291,7 @@ const actions = {
         return open();
       },
     });
-    return { ...summary(), genresFailed: failed };
+    return { ...summary(), genresFailed: failed, genresAgain: open() ? again : 0 };
   },
   async setGenres({ artist, list }) { const key = artistKey(artist); if (list.length) genres[key] = list; else delete genres[key]; if (!sample) await store.put('kv', 'genres', genres); engine.genres = allGenres(); return summary(); },
   /** Every artist that counts, most played first, with the genres in use. */
