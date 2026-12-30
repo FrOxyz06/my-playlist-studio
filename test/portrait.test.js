@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createEngine } from '../src/core/engine.js';
 import { addPlays, emptyLibrary } from '../src/core/history.js';
-import { artistStory, everyArtist, genreMap, genreStory, genreTitle, home, songOfTheDay } from '../src/core/portrait.js';
+import { artistStory, everyArtist, genreMap, genreStory, genreTitle, home as shelves, songOfTheDay } from '../src/core/portrait.js';
 import { sampleLibrary } from '../src/core/sample.js';
 import { artistKey, table } from '../src/core/text.js';
 
+/** All of Home: the song of the day and the shelves under it. */
+const home = (engine, options) => ({ today: songOfTheDay(engine, options), ...shelves(engine, options) });
 const DAY = 86400000, NOW = Date.UTC(2026, 5, 1, 20), nothing = () => ({ songs: new Set(), artists: new Set() });
 /** plays: [artist, title, days ago, minutes into the session] */
 const build = (plays, genres = {}) => createEngine(addPlays(emptyLibrary(), plays.map(([artist, title, ago, minute = 0]) => (

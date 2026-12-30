@@ -16,9 +16,11 @@ export async function renderHome(main) {
   const back = backdrop(), hero = h('section', { class: 'today', 'aria-label': 'A song to bring back' }),
     rest = h('div', { class: 'page wide shelves' }, waitingTiles());
   fill(main, h('div', { class: 'home' }, back, h('h1', { class: 'hidden' }, 'Home'), hero, rest));
-  const data = await ask('home', { skip });
+  const first = await ask('songOfTheDay', { skip });
+  if (!hero.isConnected || !first) return;
+  drawSong(first); // at once: with a long history the playlists take a second longer
+  const data = await ask('home');
   if (!hero.isConnected || !data) return;
-  drawSong(data.today);
 
   const kept = state.playlists.slice(0, 6);
   fill(rest,

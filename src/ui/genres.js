@@ -1,4 +1,5 @@
 import { genreTitle } from '../core/portrait.js';
+import { backdrop } from './backdrop.js';
 import { mosaic } from './covers.js';
 import { artistLink, artistName } from './face.js';
 import { button, download, fill, h, iconButton, menu, number, pickFile, plural, toast } from './kit.js';
@@ -99,7 +100,7 @@ async function renderGenre(main, name) {
   if (main.dataset.view !== 'genres ' + name) return;
   if (!g) return go('genres');
   fill(main, h('div', { class: 'genre-page', vars: { '--tone': colorOf(g.artists[0].key) } },
-    h('header', { class: 'genre-head' }, h('div', { class: 'genre-in' }, mosaic(g.songs),
+    h('header', { class: 'genre-head' }, backdrop(colorOf(g.artists[0].key)), h('div', { class: 'genre-in' }, mosaic(g.songs),
       h('div', {}, h('h1', {}, genreTitle(name)), h('p', {},
         `${percent(g.share)} of what you play, by ${plural(g.artists.length, 'artist')}`),
         h('div', { class: 'actions' }, button('Make a playlist', () => make(name), { kind: 'primary' }),

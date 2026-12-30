@@ -14,6 +14,7 @@ import { artistKey, fold, songKey, table } from '../core/text.js';
 import { readHistoryZip } from '../core/zip.js';
 import * as store from './store.js';
 
+let shelves = {}; // what Home showed last
 let library = emptyLibrary(), engine = null, sample = false, genres = table(), autoGenres = table();
 const blankTaste = () => ({ songs: table(), artists: table(), shown: table(), names: table(), never: { songs: [], artists: [] }, muted: { songs: [], artists: [] } });
 let taste = blankTaste(), before = null; // the library as it was before the last import, for undo
@@ -228,8 +229,15 @@ const actions = {
   },
 
   search: ({ query }) => (engine ? { ...searchLibrary(engine, query), genres: genreList().filter((g) => g.includes(fold(query))).slice(0, 3) } : { songs: [], artists: [], genres: [] }),
-  home: ({ skip }) => (engine ? home(engine, { skip, now: Date.now(), never: sets(taste.never), genres: genreList() }) : null),
-  songOfTheDay: ({ skip }) => songOfTheDay(engine, { skip, now: Date.now(), never: sets(taste.never) }),
+  /** Made once an hour, or again after anything was learned, because its playlists take the longest of all pages. */
+  home: () => {
+    const hour = new Date().setMinutes(0, 0, 0);
+    if (engine && (shelves.genres !== engine.genres || shelves.hour !== hour)) {
+      shelves = { genres: engine.genres, hour, made: home(engine, { now: Date.now(), never: sets(taste.never), genres: genreList() }) };
+    }
+    return engine && shelves.made;
+  },
+  songOfTheDay: ({ skip }) => (engine ? songOfTheDay(engine, { skip, now: Date.now(), never: sets(taste.never) }) : null),
   artist: ({ key }) => (engine ? artistStory(engine, key) : null),
   genreMap: () => (engine ? genreMap(engine) : { leading: [], others: [] }),
   genre: ({ name }) => (engine ? genreStory(engine, name) : null),

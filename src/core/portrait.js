@@ -157,7 +157,6 @@ export function home(engine, options) {
     .sort((a, b) => artists[b].season - artists[a].season);
   return {
     until,
-    today: songOfTheDay(engine, options),
     mixes: readyPlaylists(engine, { ...daily(engine, options), now, genres, leaders }),
     artists: leaders.slice(0, 8).map((a) => person(engine, a)),
   };

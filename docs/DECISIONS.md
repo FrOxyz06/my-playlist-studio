@@ -68,7 +68,7 @@ The full review before release followed [Electron's checklist](https://www.elect
 | --- | --- |
 | The turntable as the main thing on the page, status eyebrows | The playlist itself. The idea of a record on show came back as the playlist's cover, see *Brought back* |
 | Separate Familiar, Discover and Blend modes | One slider from all yours to all new |
-| Typing genres by hand for every artist | Looked up when online lookups are on. Every artist can still be edited under *Your genres*, and version 1 labels and label files are kept |
+| Typing genres by hand for every artist | Looked up when online lookups are on. Every artist can still be edited on the artist's page, and version 1 labels and label files are kept |
 | Needing a Last.fm key | Optional |
 | Confirmation prompts for things that can be undone | Undo |
 
@@ -85,7 +85,7 @@ The owner found that 2.0 missed things 1.0.21 had. Comparing every control of bo
 | A cover on show | The cover of the first song that has one is the picture of the playlist. The owner wanted the cover to lead and the turntable as inspiration only. Without covers, the playlist's stripes stand in |
 | Typing an exact length | The number can be typed, 1 to 200 |
 | Finding a song inside a playlist | *Find in this playlist*, `Ctrl F` |
-| The genre screen, with export and import | *Your genres*. Opens version 1 files |
+| The genre screen, with export and import | *Artists and genres*. Opens version 1 files |
 | A file with a link per song | *Export song links* |
 | Covers from Spotify | The first place asked, with no sign-in needed. See *Where covers come from* |
 | Theme switch, import, remove and song links in plain sight | Title bar, sidebar and song rows |
@@ -101,7 +101,7 @@ A second walk through both apps side by side, with the owner's own history, show
 - Lengths of 10, 25 and 50 are one click. Any other number is typed. They replace the plus and minus buttons, which took five clicks from 25 to 50.
 - *Different songs* replaces *Shuffle again*, which sounded as if it only changed the order.
 - *Add a song* comes after the last song. *Share or export* is a button instead of hidden behind the three dots.
-- *Your genres* offers *Look up genres* on the page. It used to point to Settings.
+- *Artists and genres* offers *Look up genres* on the page. It used to point to Settings.
 - Genre lookups wait while a search for new music runs, because both use the same slow, free services.
 
 ## The cover leads the page

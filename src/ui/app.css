@@ -348,6 +348,7 @@ button.person:hover .face { outline: 2px solid var(--ink-2); outline-offset: 2px
 .band:nth-child(4) { --l: .87; --turn: -22; }
 .band:nth-child(5) { --l: .9; --turn: 4; }
 :root[data-theme=dark] .backdrop { --under: .34; --deep: .1; }
+:root[data-theme=dark] :is(.today, .artist-head, .genre-head, .home .shelf-head) { --ink-2: color-mix(in oklab, var(--ink) 88%, transparent); --ink-3: var(--ink-2); }
 :root[data-theme=dark] .band:nth-child(1) { --l: .37; }
 :root[data-theme=dark] .band:nth-child(2) { --l: .42; }
 :root[data-theme=dark] .band:nth-child(3) { --l: .39; }
@@ -399,7 +400,7 @@ a.button { color: inherit; text-decoration: none; }
 /* Artist */
 .artist-page { --portrait: 232px; }
 .artist-head { position: relative; padding-top: 40px; --backdrop: 100%; }
-.artist-head .backdrop::after { content: none; }
+:is(.artist-head, .genre-head) .backdrop::after { content: none; }
 .artist-in { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 36px; align-items: center; max-width: var(--page); margin: 0 auto; padding: 0 var(--gutter) 28px; }
 .artist-head h1, .genre-head h1 { font-size: 64px; font-stretch: 121%; letter-spacing: -.02em; line-height: 1.02; overflow-wrap: anywhere; }
 .artist-facts { max-width: 62ch; margin: 12px 0 14px; font-size: 15px; color: var(--ink-2); }
@@ -450,8 +451,8 @@ a.button { color: inherit; text-decoration: none; }
 .list-tools .hint { margin-left: auto; }
 .list-tools .button[aria-pressed=true] { background: var(--ink); color: var(--surface); }
 .people + div { padding-top: 24px; }
-.genre-head { background: oklch(from var(--tone) var(--tint-l) min(c, var(--tint-c)) h); }
-.genre-in { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 32px; align-items: end; max-width: var(--page); margin: 0 auto; padding: 32px var(--gutter); }
+.genre-head { position: relative; --backdrop: 100%; }
+.genre-in { position: relative; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 32px; align-items: end; max-width: var(--page); margin: 0 auto; padding: 32px var(--gutter); }
 .genre-head p { margin: 10px 0 20px; font-size: 15px; color: var(--ink-2); }
 
 /* Settings */

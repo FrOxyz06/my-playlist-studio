@@ -54,7 +54,7 @@ async function next() {
   const [{ about, key, done }] = queue.splice(Math.max(0, queue.findIndex((q) => q.wanted())), 1);
   busy++;
   const again = () => { setTimeout(() => photos.delete(key), FORGET); return null; };
-  const photo = await fetch('/api/artist-photo?' + about).then((r) => (r.ok ? r.json() : r.status === 404 ? null : again())).catch(again);
+  const photo = await fetch('/api/artist-photo?' + about).then((r) => ([204, 404].includes(r.status) ? null : r.ok ? r.json() : again())).catch(again);
   busy--;
   done(photo && String(photo.image).startsWith('/api/') ? photo : null);
   next();
