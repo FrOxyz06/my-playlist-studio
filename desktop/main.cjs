@@ -59,7 +59,7 @@ async function start() {
   });
   handle('spotify', async (action, value) => {
     if (!SPOTIFY_ACTIONS.includes(action)) return { ok: false, error: 'Unknown Spotify step.' };
-    try { return { ok: true, value: await spotify[action](value), status: spotify.status() }; } catch (error) { return { ok: false, error: error.message, code: error.status, status: spotify.status() }; }
+    try { return { ok: true, value: await spotify[action](value), status: spotify.status() }; } catch (error) { return { ok: false, error: error.message, code: error.status, ambiguous: !!error.ambiguous, status: spotify.status() }; }
   });
 
   // YouTube. 1.x kept only the Google client in youtube-client.bin; 2.0 keeps it with the resumable save.
@@ -69,14 +69,15 @@ async function start() {
     store: { load: async () => (await store.load().catch(() => null)) || { config: await oldClient.load().catch(() => null) }, save: store.save },
     onProgress: (value) => { if (window && !window.isDestroyed()) window.webContents.send('youtube:progress', value); },
   });
-  const actions = ['status', 'configure', 'connect', 'cancel', 'disconnect', 'search', 'lookup', 'save', 'resume', 'abandon'];
+  setInterval(() => youtube.status().catch(() => {}), 6 * 3600000).unref(); // also drops what may no longer be kept
+  const actions = ['status', 'configure', 'connect', 'cancel', 'disconnect', 'search', 'videos', 'lookup', 'save', 'resume', 'abandon'];
   handle('youtube', async (action, value) => {
     if (!actions.includes(action)) return { ok: false, error: 'Unknown YouTube step.' };
-    try { return { ok: true, value: await youtube[action](value) }; } catch (error) { return { ok: false, error: error.message, quota: !!error.quota, unfinished: !!error.unfinished, gone: !!error.gone }; }
+    try { return { ok: true, value: await youtube[action](value) }; } catch (error) { return { ok: false, error: error.message, quota: !!error.quota, unfinished: !!error.unfinished, gone: !!error.gone, known: error.known, changes: error.changes, shown: error.shown, url: error.url, off: !!error.off }; }
   });
   handle('chrome:appearance', (name) => { if (CHROME[name]) { window.setTitleBarOverlay({ ...CHROME[name], height: 48 }); window.setBackgroundColor(CHROME[name].color); } });
   handle('open', (url) => external(url));
-  handle('data:forget', async () => { await youtube.abandon(); await window.webContents.session.clearCache(); });
+  handle('data:forget', async () => { await youtube.forget(); await window.webContents.session.clearCache(); });
 
   // Other programs on this computer can reach the local server too. Only this window knows the secret it asks for.
   const { createServer } = await import('../server/server.js'), secret = crypto.randomBytes(32).toString('base64url');

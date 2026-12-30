@@ -3,7 +3,8 @@ import { artistName } from './face.js';
 import {
   button, confirmSheet, day, download, field, fill, h, icon, iconButton, link, menu, number, pickFile, plural, segmented, sheet, toast, toggle,
 } from './kit.js';
-import { chooseClient, clientSteps, connectButton, youtube } from './send.js';
+import { problem } from './send-parts.js';
+import { chooseClient, connectButton, setupSteps, youtube, youtubeSignIn } from './send.js';
 import { ask, bus, changed, desktop, forgetSaves, forgetSent, online, recentStarts, setSummary, spotify, state, working } from './state.js';
 
 const SECTIONS = [['accounts', 'Accounts', accounts], ['lookups', 'Online lookups', lookups], ['history', 'Your history', history],
@@ -85,7 +86,8 @@ async function spotifyAccounts() {
   return [service({
     glyph: 'song', picture: me?.images?.at(-1)?.url, name: spotifyMark(), on: spotify.connected(),
     state: me ? me.display_name : spotify.connected() ? 'Connected' : 'Not connected',
-    about: spotify.connected() ? 'Your playlists are saved here. Spotify asks you to sign in again every six months.'
+    about: spotify.connected() ? 'Your playlists are saved here. Spotify asks you to sign in again every six months. '
+      + 'Disconnecting forgets which playlists were saved. They stay on Spotify, but sending one again makes a new one.'
       : 'Save playlists to your account, and search all of Spotify.',
     action: spotify.connected() ? button('Disconnect', async () => {
       if (await leave(spotify.disconnect())) toast('Disconnected. The sign-in was removed from this computer.');
@@ -118,25 +120,27 @@ async function youtubeAccount(draw) {
   const base = { glyph: 'play', name: 'YouTube', state: 'Not connected' };
   if (!desktop) return service({ ...base, about: 'Available in the Windows app.' });
   const s = await youtube('status').catch(() => ({}));
-  const load = async () => { try { return await chooseClient(); } catch (error) { fail(error); } };
-  const step = (label, action, kind) => button(label, async (e) => {
-    e.currentTarget.disabled = true;
-    try { await youtube(action); } catch (error) { fail(error); }
-    draw();
-  }, { kind });
-  const replace = { label: 'Replace the client file', glyph: 'file', run: async () => { if (await load()) draw(); } };
-  if (s.connected) return service({ ...base, state: s.channel || 'Connected', on: true, action: step('Disconnect', 'disconnect'),
-    more: [replace],
-    about: `${s.searchesLeft} of 100 searches left today. If your Google project is still in testing, the sign-in ends after seven days.` });
-  if (s.configured) return service({ ...base, about: 'Set up and ready to connect.', action: step('Connect YouTube', 'connect', 'primary'),
-    more: [replace] });
-  return service({ ...base, about: 'Save playlists to your channel. Free, with a short setup the first time.',
-    action: button('Set up YouTube', () => {
-      const setup = sheet('Set up YouTube', [h('p', {}, 'Free, using your own Google project. No payment details are needed.'),
-        clientSteps(),
-        h('div', { class: 'sheet-actions' }, button('Load the JSON file', async () => { if (await load()) { setup.close(); draw(); } },
-          { kind: 'primary' }))]);
-    }) });
+  const replace = { label: 'Replace the key', glyph: 'file', run: async () => {
+    try { if (await chooseClient()) draw(); } catch (error) { fail(error); }
+  } };
+  if (s.connected) return service({ ...base, state: s.channel || 'Connected', on: true, more: [replace],
+    about: `Your playlists are saved here. ${s.searchesLeft} of 100 searches left today.`,
+    action: button('Disconnect', async () => { await youtube('disconnect').catch(fail); draw(); }) });
+  return service({ ...base, about: s.configured ? 'The key is here. What is left is to switch YouTube on and sign in.'
+    : 'Save playlists to your channel. Free, with a key of your own from Google.', more: s.configured && [replace],
+  action: button(s.configured ? 'Connect YouTube' : 'Set up YouTube', () => setUpYouTube(draw), { kind: s.configured ? 'primary' : 'plain' }) });
+}
+/** The same steps as when sending a playlist, in a window of their own. It closes once YouTube is connected. */
+function setUpYouTube(draw) {
+  const body = h('div', { class: 'stack' }), signIn = youtubeSignIn();
+  const setup = sheet('Set up YouTube', body, { wide: true, onClose: () => { signIn.cancel(); draw(); } });
+  const show = async (error) => {
+    const { configured = false, project = null } = await youtube('status').catch(() => ({}));
+    fill(body, error && problem(error), h('p', {}, 'Only needed once. No payment details are asked for.'),
+      setupSteps({ configured, project, off: !!error?.off, onLoaded: () => show(), onProblem: show,
+        connect: signIn.button({ off: !!error?.off, disabled: !configured, onDone: () => setup.close(), onProblem: show }) }));
+  };
+  show();
 }
 
 /* Online lookups */
