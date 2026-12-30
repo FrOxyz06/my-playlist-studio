@@ -1,4 +1,5 @@
 import { compose, daysSince, DEFAULT_RECIPE, describe, DORMANT_DAYS, MOMENTS, preference } from './compose.js';
+import { yearAgo } from './insights.js';
 import { DAY } from './profile.js';
 import { artistKey } from './text.js';
 
@@ -9,6 +10,8 @@ import { artistKey } from './text.js';
 
 const MIXES = 6; // ready playlists on Home, a full row or two at every window size
 const FEWEST = 6; // songs a ready playlist needs to be worth opening
+const STOPPED = 45; // days without a play after which a history no longer speaks of now
+const SPARE = 3; // more songs of an artist, for a cover that is already on show
 const CURVE_STEPS = 64;
 const CURVE_DAYS = 45; // a shorter history has no shape to draw yet
 
@@ -35,6 +38,11 @@ function person(engine, a) {
   const { artists, loved } = engine.profile, own = ownSongs(engine, a);
   const best = own.reduce((x, s) => (loved[s] > loved[x] ? s : x), own[0]);
   return { key: artists[a].key, name: artists[a].name, plays: artists[a].counted, best: own.length ? describe(engine, best) : null };
+}
+/** The same, with more of their songs, where no cover may be on show twice. */
+function personWithMore(engine, a) {
+  const someone = person(engine, a), others = ownSongs(engine, a).filter((s) => engine.library.tracks[s].key !== someone.best?.key);
+  return { ...someone, more: others.sort(byPlays(engine)).slice(0, SPARE).map((s) => describe(engine, s)) };
 }
 
 /** Every artist that counts, most played first, with the genres in use. */
@@ -110,8 +118,7 @@ function pickSong(engine, { today, skip, blocked }) {
 
 /** Ideas for ready playlists, best first. More than are shown, because some will turn out too short. */
 function wishes(engine, { today, now, genres, leaders }) {
-  const { artists } = engine.profile, hour = new Date(now).getHours(), lastYear = new Date(engine.profile.now);
-  lastYear.setFullYear(lastYear.getFullYear() - 1);
+  const { artists } = engine.profile, hour = new Date(now).getHours(), lastYear = yearAgo(engine, now);
   const moment = Object.keys(MOMENTS).find((k) => k !== 'weekend' && MOMENTS[k].test(hour));
   const names = { morning: 'For the morning', afternoon: 'For the afternoon', evening: 'For the evening', night: 'For late at night' };
   const genre = genres[today % Math.min(8, genres.length)];
@@ -120,23 +127,28 @@ function wishes(engine, { today, now, genres, leaders }) {
     { name: names[moment], recipe: { moment } },
     { name: 'On repeat', recipe: { flavor: 'lately' } },
     { name: 'Songs you drifted from', recipe: { flavor: 'forgotten' } },
-    { name: 'This time last year', recipe: { period: { from: +lastYear - 21 * DAY, to: +lastYear + 21 * DAY } } },
+    lastYear && { name: 'This time last year', recipe: { period: { from: lastYear.from, to: lastYear.to } } },
     genre && { name: 'Your ' + spokenGenre(genre), recipe: { seeds: [{ type: 'genre', name: genre }] } },
-    ...around.map((a) => ({ name: 'Around ' + artists[a].name,
+    ...around.map((a) => ({ name: 'Around ' + artists[a].name, by: artists[a].key,
       recipe: { seeds: [{ type: 'artist', key: artists[a].key, name: artists[a].name }] } })),
   ].filter(Boolean);
 }
 
-/** Finished playlists, each led by another artist's cover. The songs come along, so opening one shows exactly these. */
+/**
+ * Finished playlists, each led by another artist's cover. The songs come along, so opening one shows exactly these.
+ * A playlist around an artist is always led by that artist, so it is only made for someone who leads none yet.
+ */
 function readyPlaylists(engine, options) {
   const out = [], led = new Set();
   for (const wish of wishes(engine, options)) {
     if (out.length === MIXES) break;
+    if (led.has(wish.by)) continue;
     const recipe = { ...DEFAULT_RECIPE, adventure: 0.5, ...wish.recipe, salt: (options.today % 100000) + 1 };
     const { tracks } = compose({ ...engine, clock: options.now }, recipe);
     if (tracks.length < FEWEST) continue;
     const leads = onePerArtist(tracks, (t) => artistKey(t.artist), tracks.length);
-    const first = leads.find((t) => !led.has(artistKey(t.artist))) || leads[0];
+    const first = leads.find((t) => (wish.by ? artistKey(t.artist) === wish.by : !led.has(artistKey(t.artist))));
+    if (!first) continue;
     led.add(artistKey(first.artist));
     out.push({ name: wish.name, recipe, tracks: [first, ...tracks.filter((t) => t !== first)] });
   }
@@ -155,10 +167,12 @@ export function home(engine, options) {
   const { artists, now: until } = engine.profile, { now, never, genres = [] } = options;
   const leaders = [...artists.keys()].filter((a) => artists[a].season > 0 && !never.artists.has(artists[a].key))
     .sort((a, b) => artists[b].season - artists[a].season);
+  const stopped = now - until > STOPPED * DAY;
+  const people = stopped ? [...leaders].sort((a, b) => artists[b].counted - artists[a].counted) : leaders;
   return {
-    until,
+    until, stopped,
     mixes: readyPlaylists(engine, { ...daily(engine, options), now, genres, leaders }),
-    artists: leaders.slice(0, 8).map((a) => person(engine, a)),
+    artists: people.slice(0, 8).map((a) => personWithMore(engine, a)),
   };
 }
 
@@ -210,27 +224,30 @@ function genreShares(engine) {
 /**
  * The few genres that describe someone best, and the names of the others. Databases file one artist under many near-identical
  * names (R&B, contemporary R&B, neo soul), so a genre only leads if at least half of the plays behind it belong to artists
- * no earlier one has shown. Each comes with people, and with songs by them to complete a row that has few people.
+ * no earlier one has shown. Each artist then stands with one of them: the genre named first for them.
  */
-export function genreMap(engine, { amount = 6, people = 9 } = {}) {
-  const { artists } = engine.profile, shown = new Set(), leading = [], others = [], shares = genreShares(engine);
+export function genreMap(engine, { amount = 6, people = 9, songs = 12 } = {}) {
+  const { artists } = engine.profile, shown = new Set(), chosen = [], others = [], shares = genreShares(engine);
   // One artist with one song is no picture of a genre, unless that is all there is.
   const thin = (g) => g.artists.length === 1 && ownSongs(engine, g.artists[0]).length === 1;
   const allThin = shares.every(thin);
   for (const g of shares) {
     const fresh = g.artists.filter((a) => !shown.has(a)).reduce((sum, a) => sum + artists[a].counted, 0);
-    if (leading.length === amount || fresh < g.plays / 2 || (thin(g) && !allThin)) { others.push(g.name); continue; }
-    const row = [...g.artists].sort((x, y) => shown.has(x) - shown.has(y)).slice(0, people).map((a) => person(engine, a));
+    if (chosen.length === amount || fresh < g.plays / 2 || (thin(g) && !allThin)) { others.push(g.name); continue; }
     for (const a of g.artists) shown.add(a);
-    leading.push({ name: g.name, share: g.share, count: g.artists.length, artists: row,
-      songs: moreSongs(engine, g, new Set(row.map((a) => a.best.key)), people) });
+    chosen.push(g);
   }
+  const homeOf = (a) => engine.genres[artists[a].key].map((name) => name.toLowerCase()).find((name) => chosen.some((g) => g.name === name));
+  const leading = chosen.map((g) => {
+    const own = g.artists.filter((a) => homeOf(a) === g.name), row = (own.length ? own : g.artists).slice(0, people);
+    return { name: g.name, share: g.share, count: g.artists.length,
+      artists: row.map((a) => personWithMore(engine, a)), songs: songsInTurn(engine, row, songs) };
+  });
   return { leading, others: others.slice(0, 30) };
 }
-/** Songs by the people of a genre to stand beside them: everyone's first one, then everyone's second, so no artist fills the row. */
-function moreSongs(engine, g, shown, amount) {
-  const others = (a) => ownSongs(engine, a).filter((s) => !shown.has(engine.library.tracks[s].key)).sort(byPlays(engine));
-  const turns = g.artists.flatMap((a) => others(a).map((s, turn) => ({ s, turn })));
+/** Songs by some artists: everyone's first one, then everyone's second, so nobody fills the list. */
+function songsInTurn(engine, artists, amount) {
+  const turns = artists.flatMap((a) => [...ownSongs(engine, a)].sort(byPlays(engine)).map((s, turn) => ({ s, turn })));
   return turns.sort((x, y) => x.turn - y.turn || byPlays(engine)(x.s, y.s)).slice(0, amount).map(({ s }) => song(engine, s));
 }
 const genreSongs = (engine, g, amount) => g.artists.flatMap((a) => ownSongs(engine, a))

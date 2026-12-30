@@ -48,7 +48,7 @@ function summary() {
   for (const ms of library.ms) hours += ms / 3600000;
   return {
     ready: true, sample, plays: library.song.length, songs, artists, hours, first: library.date[0], last: library.date.at(-1),
-    timeline: timeline(engine), ideas: ideas(engine), genres: genreList(), never: describeTaste('never'), muted: describeTaste('muted'),
+    timeline: timeline(engine), ideas: ideas(engine, Date.now()), genres: genreList(), never: describeTaste('never'), muted: describeTaste('muted'),
   };
 }
 function genreList() {

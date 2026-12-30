@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createEngine } from '../src/core/engine.js';
+import { ideas } from '../src/core/insights.js';
+import { related } from '../src/core/neighbors.js';
 import { addPlays, emptyLibrary } from '../src/core/history.js';
 import { artistStory, everyArtist, genreMap, genreStory, genreTitle, home as shelves, songOfTheDay } from '../src/core/portrait.js';
 import { sampleLibrary } from '../src/core/sample.js';
@@ -97,6 +99,60 @@ test('artists named like parts of JavaScript are ordinary artists', () => {
   const { leading } = genreMap(build(plays, named));
   assert.equal(leading.length, 2); assert.equal(genreStory(build(plays, named), '__proto__').artists[0].name, '__proto__');
 });
+test('“This time last year” counts back from today, not from the last play in the file', () => {
+  const at = (name, ago) => Array.from({ length: 14 }, (_, i) => [name + ' ' + i, name + ' song ' + i, ago + (i % 5)]);
+  const stopped = [...at('Recent', 90), ...at('Then', 365), ...at('Wrong', 455)];
+  const tile = (plays) => home(build(plays), today()).mixes.find((m) => m.name === 'This time last year');
+  assert.ok(tile(stopped).tracks.every((t) => t.artist.startsWith('Then')), tile(stopped).tracks.map((t) => t.artist).join());
+  assert.equal(tile([...at('Recent', 90), ...at('Wrong', 455)]), undefined, 'no tile without plays from then');
+  const idea = (plays) => ideas(build(plays), NOW).find((x) => x.id === 'year-ago');
+  assert.match(idea(stopped).detail, /June 2025/); assert.equal(idea([...at('Recent', 90), ...at('Wrong', 455)]), undefined);
+});
+test('“Around X” is led by X, and nobody leads two playlists while there are others', () => {
+  // Three artists are played together all the time, so they lead the first tiles too.
+  const plays = [];
+  for (let d = 0; d < 120; d++) for (let i = 0; i < 9; i++) plays.push(['Artist ' + ((d + i) % 9), 'Song ' + ((d * 5 + i * 7) % 63), d, i * 4]);
+  for (const engine of [sample, build(plays)]) for (let day = 0; day < 6; day++) {
+    const { mixes } = home(engine, today({ now: NOW + day * DAY, genres: ['house'] })), around = mixes.filter((m) => m.name.startsWith('Around '));
+    assert.ok(around.length > 0);
+    for (const m of around) assert.equal('Around ' + m.tracks[0].artist, m.name);
+    assert.equal(new Set(mixes.map((m) => artistKey(m.tracks[0].artist))).size, mixes.length);
+  }
+});
+test('an artist stands in one genre row only, the one that fits them best', () => {
+  const plays = [], tags = { a: ['soul', 'r&b'], b: ['r&b'], c: ['r&b'], d: ['soul'], e: ['soul'], f: ['r&b'] };
+  for (let d = 0; d < 10; d++) for (const name of ['A', 'B', 'C', 'D', 'E', 'F']) for (const song of ['One', 'Two']) plays.push([name, song, d, plays.length % 50]);
+  const engine = build(plays, tags), rows = Object.fromEntries(genreMap(engine).leading.map((g) => [g.name, g]));
+  const all = Object.values(rows).flatMap((g) => g.artists.map((a) => a.name));
+  assert.equal(new Set(all).size, all.length, all.join());
+  assert.ok(rows.soul.artists.some((a) => a.name === 'A'), 'soul comes first for A');
+  for (const g of Object.values(rows)) {
+    assert.ok(g.artists.length > 0, g.name);
+    for (const t of g.songs) assert.ok(g.artists.some((a) => a.name === t.artist), 'songs belong to the people of the row');
+  }
+});
+test('a row that would be left without people keeps them, even if they stand elsewhere', () => {
+  const plays = [], tags = { a: ['soul', 'jazz'], b: ['soul', 'jazz'], c: ['jazz', 'soul'], d: ['soul'] };
+  const often = { A: 1, B: 1, C: 9, D: 9 };
+  for (let d = 0; d < 10; d++) for (const [name, n] of Object.entries(often)) for (let i = 0; i < n; i++) plays.push([name, 'Song ' + i, d, plays.length % 50]);
+  for (const g of genreMap(build(plays, tags)).leading) assert.ok(g.artists.length > 0, g.name);
+});
+test('the faster search for related songs gives exactly the same answer, in the same order', () => {
+  /** How it was worked out before. */
+  const before = (neighbors, seed) => {
+    const source = neighbors.links[seed], out = new Map();
+    if (!source) return out;
+    for (const [mid, v] of source.row) for (const [s, w] of neighbors.links[mid]?.row || []) if (s !== seed) out.set(s, (out.get(s) || 0) + v * w);
+    let strongest = 0;
+    for (const v of source.row.values()) strongest = Math.max(strongest, v);
+    for (const [s, dot] of out) out.set(s, dot / (source.norm * neighbors.links[s].norm));
+    for (const [s, v] of source.row) out.set(s, (out.get(s) || 0) + v / strongest);
+    return out;
+  };
+  let compared = 0;
+  sample.neighbors.links.forEach((_, s) => { const old = [...before(sample.neighbors, s)]; compared += old.length; assert.deepEqual([...related(sample.neighbors, s)], old); });
+  assert.ok(compared > 1000);
+});
 test('a genre leads only if it brings people no earlier one has shown', () => {
   const plays = [], tags = { a: ['r&b', 'neo soul'], b: ['r&b', 'neo soul'], c: ['r&b'], d: ['rock'], e: ['rock', 'grunge'] };
   for (let d = 0; d < 10; d++) for (const name of ['A', 'B', 'C', 'D', 'E']) for (const song of ['One', 'Two']) plays.push([name, song, d,
@@ -104,8 +160,7 @@ test('a genre leads only if it brings people no earlier one has shown', () => {
   const engine = build(plays, tags), { leading, others } = genreMap(engine);
   assert.deepEqual(leading.map((g) => g.name), ['r&b', 'rock']); assert.deepEqual(others.sort(), ['grunge', 'neo soul']);
   assert.equal(leading[0].share, 0.6); assert.equal(leading[0].count, 3);
-  assert.equal(new Set(leading[0].songs.map((s) => s.artist)).size, 3, 'nobody fills the row alone');
-  assert.ok(!leading[0].songs.some((s) => leading[0].artists.some((a) => a.best.key === s.key)), 'no cover twice');
+  assert.deepEqual(leading[0].songs.slice(0, 3).map((s) => s.artist).sort(), ['A', 'B', 'C'], 'nobody fills the row alone');
   assert.equal(genreStory(engine, 'grunge').artists.length, 1);
 });
 test('genre names are written the way they are said', () => {

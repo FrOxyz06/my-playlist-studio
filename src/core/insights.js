@@ -98,18 +98,28 @@ export function searchLibrary(engine, query, limit = 8) {
   };
 }
 
+/** The six weeks around this day last year, or null when too little was played then. An export may have stopped long before today. */
+export function yearAgo({ profile, library, signals }, now) {
+  const ago = new Date(now);
+  ago.setFullYear(ago.getFullYear() - 1);
+  ago.setHours(0, 0, 0, 0); // the same all day
+  const from = ago.getTime() - 21 * DAY, to = ago.getTime() + 21 * DAY, then = new Set();
+  for (let i = 0; i < profile.end; i++) {
+    if (signals.value[i] && library.date[i] >= from && library.date[i] < to) then.add(library.song[i]);
+  }
+  return then.size >= 10 ? { from, to, middle: ago } : null;
+}
 /** Ready-made starting points drawn from this listener's own history. Only offered when the data supports them. */
-export function ideas(engine) {
-  const { profile, library, signals } = engine, out = [], now = profile.now;
+export function ideas(engine, now = engine.profile.now) {
+  const { profile, library, signals } = engine, out = [];
   if (!profile.end) return out;
   let dormant = 0;
   for (let s = 0; s < profile.count; s++) if (profile.days[s] >= 3 && daysSince(profile, s) > 60) dormant++;
   if (dormant >= 15) out.push({ id: 'forgotten', title: 'Songs you drifted from', detail: dormant + ' favorites you have not played in two months', recipe: { flavor: 'forgotten' } });
-  const ago = new Date(now); ago.setFullYear(ago.getFullYear() - 1);
-  const from = ago.getTime() - 21 * DAY, to = ago.getTime() + 21 * DAY, then = new Set();
-  for (let i = 0; i < profile.end; i++) if (signals.value[i] && library.date[i] >= from && library.date[i] < to) then.add(library.song[i]);
-  if (then.size >= 10) {
-    out.push({ id: 'year-ago', title: 'This time last year', detail: ago.toLocaleDateString('en', { month: 'long', year: 'numeric' }), recipe: { period: { from, to } } });
+  const then = yearAgo(engine, now);
+  if (then) {
+    const { from, to, middle } = then, detail = middle.toLocaleDateString('en', { month: 'long', year: 'numeric' });
+    out.push({ id: 'year-ago', title: 'This time last year', detail, recipe: { period: { from, to } } });
   }
   const share = Object.fromEntries(Object.keys(MOMENTS).map((k) => [k, 0]));
   let total = 0;
