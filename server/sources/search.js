@@ -30,19 +30,24 @@ export function rank(query, found) {
   const holds = (list, word) => list.some((w) => alike(w, word));
   for (const [order, t] of found.entries()) {
     const title = words(core(t.title)), by = words(t.artist), all = [...words(t.title), ...by];
-    const spelled = title.every((word) => asked.includes(word)), rest = asked.filter((word) => !by.includes(word)); // "kate" is not a slip for "Kite" when Kate Bush is meant
+    const spelled = title.every((word) => asked.includes(word));
+    const rest = asked.filter((word) => !by.includes(word)); // "kate" is not a slip for "Kite" when Kate Bush is meant
     const entry = {
       ...t, order, version: wantsVersion ? splitTitle(t.title).versions.join() : '',
-      missing: asked.filter((word) => !holds(all, word)).length, plain: spelled || title.every((word) => holds(rest, word)), spelled, fame: t.fame || 0, extra: all.filter((word) => !asked.includes(word)).length,
+      missing: asked.filter((word) => !holds(all, word)).length, plain: spelled || title.every((word) => holds(rest, word)), spelled,
+      fame: t.fame || 0, extra: all.filter((word) => !asked.includes(word)).length,
     };
-    const same = songs.find((s) => s.version === entry.version && (leads(s.artist, t.artist) || leads(t.artist, s.artist)) && alike(squash(core(s.title)), squash(core(t.title))));
+    const same = songs.find((s) => s.version === entry.version && (leads(s.artist, t.artist) || leads(t.artist, s.artist))
+      && alike(squash(core(s.title)), squash(core(t.title))));
     if (!same) { songs.push(entry); continue; }
     // The more famous entry has the right spelling; the other may know the record.
     const [best, other] = entry.fame > same.fame ? [entry, same] : [same, entry];
-    Object.assign(same, best, { album: best.album || (squash(best.title) === squash(other.title) ? other.album : undefined), order: Math.min(same.order, order), plain: same.plain || entry.plain, spelled: same.spelled || entry.spelled });
+    const album = best.album || (squash(best.title) === squash(other.title) ? other.album : undefined);
+    Object.assign(same, best, { album, order: Math.min(same.order, order), plain: same.plain || entry.plain, spelled: same.spelled || entry.spelled });
   }
   const known = (s) => (s.fame >= 5 ? 1 : 0);
-  return songs.sort((a, b) => a.missing - b.missing || b.plain - a.plain || known(b) - known(a) || b.spelled - a.spelled || b.fame - a.fame || a.extra - b.extra || a.order - b.order)
+  return songs.sort((a, b) => a.missing - b.missing || b.plain - a.plain || known(b) - known(a) || b.spelled - a.spelled
+    || b.fame - a.fame || a.extra - b.extra || a.order - b.order)
     .map(({ title, artist, album }) => ({ title, artist, album }));
 }
 

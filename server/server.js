@@ -102,7 +102,11 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
         if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');
         if (!allowed) return send(403, 'Lookups are off.');
         const body = await readBody(req, 200_000);
-        if (route === '/api/prepare') { const songs = readSongs(body); if (songs) sources.prepare(songs).catch(() => {}); return send(songs ? 204 : 400); }
+        if (route === '/api/prepare') {
+          const songs = readSongs(body);
+          if (songs) sources.prepare(songs).catch(() => {});
+          return send(songs ? 204 : 400);
+        }
         const asked = readArtists(body);
         if (!asked) return reply(400, { error: 'Invalid artists.' });
         try { return reply(200, { answers: await sources.genres(asked.artists, { deep: asked.deep }) }); } catch { return reply(502, { error: 'The music service could not be reached.' }); }

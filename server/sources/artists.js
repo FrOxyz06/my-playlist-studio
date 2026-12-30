@@ -6,7 +6,10 @@ import { askWikidata, FACTS, SPOTIFY_ID } from './wikidata.js';
 const TOP = 4; // genres kept per artist
 /** Wikidata's names for genres, written the way MusicBrainz and listeners write them. */
 const SPELLED = { 'hip-hop': 'hip hop', 'rhythm and blues': 'r&b', 'popular music': 'pop', 'electronic dance music': 'edm' };
-const genreName = (name) => { const plain = name.toLowerCase().replace(/ music$/, ''); return SPELLED[plain] || SPELLED[name.toLowerCase()] || plain; };
+function genreName(name) {
+  const whole = name.toLowerCase(), plain = whole.replace(/ music$/, '');
+  return SPELLED[plain] || SPELLED[whole] || plain;
+}
 const byVotes = (tags) => tags.sort((a, b) => b.count - a.count).slice(0, TOP);
 
 /** Who an artist is, and what is known about them. Every answer belongs to a MusicBrainz id, so two artists of one name stay apart. */
@@ -21,7 +24,10 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
     found.forEach((f) => vote(f.value));
     if (!votes.size && found.some((f) => f.status === 'rejected')) throw found.find((f) => f.reason).reason;
     // Songs with guests are filed under everyone on them. The search by name says under whom, and then the lookup works.
-    if (!votes.size) for (const other of (await alsoFiledAs(artist, titles[0])).filter((r) => leads(artist, r.artist)).slice(0, 2)) vote(await identify(other.artist, other.title, lane));
+    if (!votes.size) {
+      const others = (await alsoFiledAs(artist, titles[0])).filter((r) => leads(artist, r.artist)).slice(0, 2);
+      for (const other of others) vote(await identify(other.artist, other.title, lane));
+    }
     return [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
   }, Boolean);
 

@@ -6,7 +6,9 @@ import { within } from './net.js';
 
 const IN_BACKGROUND = 3000; // how long a question waits for MusicBrainz before it is told to come back
 const SESSION = 12 * 3600000;
-const text = (html) => String(html || '').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+const SIGNS = { '&amp;': '&', '&quot;': '"', '&#39;': "'", '&#039;': "'", '&nbsp;': ' ' };
+const text = (html) => String(html || '').replace(/<[^>]*>/g, '').replace(/&(amp|quot|#0?39|nbsp);/g, (sign) => SIGNS[sign])
+  .replace(/\s+/g, ' ').trim().slice(0, 200);
 const web = (address) => (/^https?:\/\//.test(address || '') ? address.replace(/^http:/, 'https:') : null);
 
 /** Pictures of artists, each with where it is from and who made it. */
@@ -20,7 +22,8 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
       const saved = cards.get(id), found = saved?.until > Date.now() ? saved.found : await card('artist:' + id);
       cards.set(id, { found, until: Date.now() + SESSION });
       if (cards.size > 2000) cards.delete(cards.keys().next().value);
-      if (found && known.has(artistKey(found.title))) return { source: 'spotify', id, image: found.image, page: 'https://open.spotify.com/artist/' + id, author: null, licence: null, licenceUrl: null };
+      if (!found || !known.has(artistKey(found.title))) continue;
+      return { source: 'spotify', id, image: found.image, page: 'https://open.spotify.com/artist/' + id, author: null, licence: null, licenceUrl: null };
     }
     return null;
   }

@@ -9,11 +9,17 @@ const ENOUGH = 8, NEAR = 4, EACH = 3;
 
 /** Songs that other people play beside a song. */
 export function createDiscovery({ begin, json, cached }, { identify, loadLastfmKey }) {
-  const songs = (rows) => (rows || []).map((r) => ({ title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined, mbid: r.recording_mbid })).filter(named);
+  const songs = (rows) => (rows || []).map((r) => ({
+    title: r.recording_name, artist: r.artist_credit_name, album: r.release_name || undefined, mbid: r.recording_mbid,
+  })).filter(named);
   /** What is played beside any of these recordings, closest first. */
   async function beside(recordings) {
-    const rows = (await json(LABS + 'similar-recordings/json', post([{ recording_mbids: recordings, algorithm: SIMILAR_RECORDINGS }]))) || [], once = new Map();
-    for (const t of songs(rows.sort((a, b) => b.score - a.score))) { const key = songKey(t.artist, t.title); if (!once.has(key)) once.set(key, t); }
+    const question = post([{ recording_mbids: recordings, algorithm: SIMILAR_RECORDINGS }]);
+    const rows = (await json(LABS + 'similar-recordings/json', question)) || [], once = new Map();
+    for (const t of songs(rows.sort((a, b) => b.score - a.score))) {
+      const key = songKey(t.artist, t.title);
+      if (!once.has(key)) once.set(key, t);
+    }
     return [...once.values()];
   }
   /** A few songs led by an artist, from the search by name. No remixes or live cuts. */

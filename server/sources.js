@@ -14,7 +14,8 @@ export function createSources({ loadLastfmKey = async () => null, ...options }) 
   const net = createNet(options), songs = createSongs(net), artists = createArtists(net, songs), photos = createPhotos(net, songs, artists);
   const { similar } = createDiscovery(net, { ...songs, loadLastfmKey }), { search } = createSearch(net);
   return {
-    search, similar, genres: artists.genres, spotifyUri: songs.spotifyUri, prepare: songs.prepare, artwork: songs.artwork, archiveArtwork: songs.archiveArtwork,
+    search, similar, genres: artists.genres, spotifyUri: songs.spotifyUri, prepare: songs.prepare,
+    artwork: songs.artwork, archiveArtwork: songs.archiveArtwork,
     artistPhoto: photos.artistPhoto, artistImage: photos.artistImage,
     /** Give up everything queued or under way, for when lookups are turned off. */
     stop() { net.stop(); },

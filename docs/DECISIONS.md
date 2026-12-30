@@ -43,7 +43,9 @@ Read directly in the linked pages. These are individual complaints, not measured
 
 **No machine-learned model.** One was tried and measured. It added 1.6 points where the app was already good and nothing where it was weak, in exchange for results nobody can explain.
 
-**ListenBrainz for new songs.** It is open, free and needs no key. It replaces a design that needed a Last.fm key *and* a Spotify sign-in. Part of it runs on their experimental server, so failures fall back to your own songs with a message.
+**ListenBrainz for new songs.** It is open, free and needs no key. It replaces a design that needed a Last.fm key *and* a Spotify sign-in. Part of it runs on their experimental server, so failures fall back to your own songs with a message. Its list of popular songs started to refuse programs without an account, so the app no longer asks for it: other songs by the same artist, and well-known songs by similar artists, take its place.
+
+**Wikidata, MusicBrainz and Wikimedia Commons behind it.** Wikidata tells genres, Spotify numbers of artists and albums, and how well known a song is, for dozens of artists in one request. MusicBrainz knows more small artists but answers one question a second and is often busy, so it comes last, in the background. A page that asks to verify the browser is taken as a no, and that service is left alone for ten minutes.
 
 **Old data is copied, not moved.** 2.0 reads the 1.x history once and leaves the original in place until you choose *Delete everything*.
 
@@ -121,6 +123,8 @@ The owner cares about what the app does and how it looks, more than about how it
 The owner tried 2.0 and asked where the covers were. They were off until online lookups were allowed, and only the main page offered that. A test with 24 famous songs then showed that allowing them would have disappointed too: the Cover Art Archive gave 3 covers in 23 seconds, and the rest timed out.
 
 - Covers now come from the public card Spotify offers for every song ([oEmbed](https://developer.spotify.com/documentation/embeds/tutorials/using-the-oembed-api)), which needs no account or key. ListenBrainz says which song it is, for a whole list in one request. The same 24 songs gave 22 covers in 1.4 seconds.
+- One song is on many records, and the first one listed was often a collection. The app now looks for the record it first came out on, and shows that. Of 40 famous songs, 39 had their original album or single; *Lose Yourself* got another Eminem single.
+- Pictures of artists come from Spotify's card too, only when the name on it matches. Until one is found, a free photo from Wikimedia Commons is offered with its author and licence.
 - A connected Spotify account and then the archive fill in what is missing, one song at a time, so they hold nothing up.
 - A history from Spotify names only the first artist, while songs are filed under all of them, so most songs with guests had no cover: 1 of 24 famous ones was found. The app now also asks with the guests in the title, then with the names the song is filed under. The same title, version and artist are required, so another song's cover is never shown. In a mixed list of 29 songs with guests or little-known artists, 28 now get a cover; the other was a song the test had under the wrong artist.
 - *Show covers* is a button on the picture itself and on *Your listening*. Nothing is sent before a yes.

@@ -64,7 +64,8 @@ let asking = new AbortController(); // everything under way, given up at once wh
 async function api(route, song, mine, { limit, body } = {}) {
   if (!lookups || mine !== epoch) throw new Error('Lookups are off.');
   const signal = limit ? AbortSignal.any([asking.signal, limit]) : asking.signal;
-  const response = await (body ? fetch('/api/' + route, { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const post = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const response = await (body ? fetch('/api/' + route, { signal, ...post })
     : fetch('/api/' + route + '?' + new URLSearchParams({ artist: song.artist, title: song.title }), { signal }));
   if (!response.ok) throw new Error('offline');
   return response.json();
@@ -74,12 +75,14 @@ const PATIENCE = 14000; // milliseconds someone waits for new music. A list that
 /** Played artists that have no genre yet, most played first, each with their most played songs to tell who is meant. */
 function withoutGenres(amount, skip) {
   const { profile } = engine, songs = new Map();
-  const wanted = profile.artists.map((a, i) => ({ key: a.key, name: a.name, loved: a.loved, i })).filter((a) => a.loved && a.name.length <= 300 && !engine.genres[a.key]?.length && !skip.has(a.key))
+  const wanted = profile.artists.map((a, i) => ({ key: a.key, name: a.name, loved: a.loved, i }))
+    .filter((a) => a.loved && a.name.length <= 300 && !engine.genres[a.key]?.length && !skip.has(a.key))
     .sort((a, b) => b.loved - a.loved).slice(0, amount);
   if (amount === Infinity) return wanted; // only to be counted
   for (const a of wanted) songs.set(a.i, []);
   for (let s = 0; s < profile.count; s++) if (profile.loved[s] && library.tracks[s].title.length <= 300) songs.get(profile.artistOf[s])?.push(s);
-  return wanted.map(({ key, name, i }) => ({ key, name, songs: songs.get(i).sort((x, y) => profile.loved[y] - profile.loved[x]).slice(0, 3).map((s) => library.tracks[s].title) })).filter((a) => a.songs.length);
+  const best = (i) => songs.get(i).sort((x, y) => profile.loved[y] - profile.loved[x]).slice(0, 3).map((s) => library.tracks[s].title);
+  return wanted.map(({ key, name, i }) => ({ key, name, songs: best(i) })).filter((a) => a.songs.length);
 }
 
 /** The covers of a new list are about to be asked for, a few at a time. Naming its songs in one go first makes them come sooner. */
