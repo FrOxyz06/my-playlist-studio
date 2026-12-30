@@ -64,7 +64,7 @@ YouTube needs your own free Google project. The app walks you through it once. G
 - Your history never leaves your computer. There is no server, account or analytics.
 - Online lookups are off until you say yes. When on, the app sends the titles and artists it needs, and what you type to find a song, to [ListenBrainz](https://listenbrainz.org) and the [Cover Art Archive](https://coverartarchive.org), and to Last.fm if you add a key. It asks Spotify for the covers of the songs you see, without an account. It never sends dates, play counts or who you are.
 - YouTube sees only the songs you send it. Spotify also gets what you type when you search for a song while connected, and, while connected, song names for covers that are still missing if lookups are on.
-- Sign-ins are encrypted with Windows, kept away from the page that draws the app, and expire after 30 days. **Settings, Delete everything** removes the history, playlists and saved lookups.
+- Sign-ins are encrypted with Windows, kept away from the page that draws the app, and last at most six months, as Spotify requires. *Disconnect* removes them. **Settings, Delete everything** removes the history, playlists and saved lookups.
 
 [How the app is protected, and how to report a problem](SECURITY.md).
 

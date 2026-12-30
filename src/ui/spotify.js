@@ -8,10 +8,15 @@ const write = (key, value) => (value === null ? sessionStorage.removeItem(key) :
 /** The browser version keeps its sign-in only for as long as the tab is open. */
 const tabStore = { load: () => read(KEY), save: (v) => write(KEY, v), clear: () => write(KEY, null), loadAccounts: () => read(KEY + '-accounts'), saveAccounts: (v) => write(KEY + '-accounts', v), loadPending: () => read(KEY + '-pending'), savePending: (v) => write(KEY + '-pending', v) };
 
-export function createSpotify({ desktop = globalThis.desktop, wait } = {}) {
+export function createSpotify({ desktop = globalThis.desktop, wait, onChange = () => {} } = {}) {
   const local = desktop ? null : createSpotifySession({ store: tabStore, open: (url) => location.assign(url), wait });
   let status = { connected: false, profile: null, clientId: DEFAULT_CLIENT, canSave: false, canPublish: false }, target = null;
-  function update(next) { status = next; if (status.connected) localStorage.setItem(KEY + '-client', status.clientId); }
+  function update(next) {
+    const other = next.connected !== status.connected || next.profile?.id !== status.profile?.id;
+    status = next;
+    if (status.connected) localStorage.setItem(KEY + '-client', status.clientId);
+    if (other) onChange(); // a sign-in can also end by itself, in the middle of a request
+  }
   async function call(action, value) {
     if (local) { try { return await local[action](value); } finally { update(local.status()); } }
     const answer = await desktop.spotify(action, value);
@@ -47,7 +52,14 @@ export function createSpotify({ desktop = globalThis.desktop, wait } = {}) {
   async function save({ name, uris, isPublic = false, job = null, onJob = () => {}, onProgress = () => {} }) {
     if (!uris.length) throw new Error('None of these songs were found on Spotify.');
     const account = (status.profile || (await call('loadProfile'))).id, print = JSON.stringify([account, name, isPublic, uris]);
-    if (job?.print !== print) { job = { print, id: await call('create', { name, isPublic }), complete: false }; await onJob(job); }
+    if (job?.print !== print) {
+      // A save that stopped halfway left a playlist behind. Finish that one with today's songs instead of adding another.
+      const half = job && !job.complete && JSON.parse(job.print)[0] === account ? job.id : null;
+      // If it is gone or may not be changed, a new one is made.
+      const again = half && (await call('rename', { id: half, name, isPublic }).then(() => half, (error) => { if (error.status >= 400 && error.status < 429) return null; throw error; }));
+      job = { print, id: again || (await call('create', { name, isPublic })), complete: false };
+      await onJob(job);
+    }
     const already = job.complete;
     if (!already) {
       for (let at = 0; at < uris.length; at += 100) { onProgress({ done: at, total: uris.length }); await call('fill', { id: job.id, uris: uris.slice(at, at + 100), first: at === 0 }); }

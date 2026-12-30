@@ -95,6 +95,10 @@ async function start() {
   });
   window.once('ready-to-show', () => window.show());
   window.on('close', () => { if (!window.isMinimized()) try { require('node:fs').writeFileSync(at('window.json'), JSON.stringify({ ...window.getNormalBounds(), maximized: window.isMaximized() })); } catch { /* position is a nicety */ } });
+  let written = () => {};
+  handle('closing:saved', () => written());
+  handle('window:close', () => window.close());
+  require('./closing.cjs').saveBeforeClosing(window, () => new Promise((resolve) => { written = resolve; window.webContents.send('closing'); }));
   window.webContents.setWindowOpenHandler(({ url }) => { external(url); return { action: 'deny' }; });
   window.webContents.on('will-navigate', (event, url) => { if (new URL(url).origin !== ORIGIN) { event.preventDefault(); external(url); } });
   const browser = window.webContents.session, permitted = (permission) => permission === 'clipboard-sanitized-write';

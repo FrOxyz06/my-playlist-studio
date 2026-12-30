@@ -98,7 +98,7 @@ async function importFiles(files) {
   try {
     const result = await ask('import', { files }, (p) => { label.textContent = p.stage === 'learning' ? 'Learning what you finish, skip and return to' : 'Reading ' + p.name; if (p.plays) count.textContent = number(p.plays) + ' plays so far'; });
     importing = false; s.close();
-    if (!result.ready || (!result.added && !result.duplicates)) { if (state.summary.sample) { setSummary(result); state.draft = null; await loadPlaylists(); go('make'); } problemSheet('No listening history found', result.notes); return; }
+    if (!result.ready || (!result.added && !result.duplicates)) return void problemSheet('No listening history found', result.notes); // what was here, sample or history, stays
     const first = !state.summary.ready || state.summary.sample;
     setSummary(result);
     if (first) {
@@ -258,5 +258,5 @@ async function welcomeBack(problem, signedIn) {
   changed('accounts');
   if (state.view === 'settings' && signedIn) go('settings');
 }
-spotify.onReturn((problem) => welcomeBack(problem, !problem));
+spotify.onReturn((problem) => { changed('returned'); welcomeBack(problem, !problem); });
 start();
