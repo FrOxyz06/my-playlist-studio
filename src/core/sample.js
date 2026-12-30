@@ -12,6 +12,7 @@ const SCENES = [
   { genre: 'folk', hours: [8, 13], artists: ['Wren Hollow', 'Isaac Thorne', 'The Paper Moons', 'Alder & Ash'] },
   { genre: 'hip-hop', hours: [12, 19], artists: ['Cass Meridian', 'Young Almanac', 'Dela Noor', 'Third Rail'] },
 ];
+export const inventedArtists = new Set(SCENES.flatMap((scene) => scene.artists));
 const FIRST = ['Slow', 'Golden', 'Paper', 'Midnight', 'Copper', 'Second', 'Hollow', 'Electric', 'Quiet', 'Northern', 'Velvet', 'Broken', 'Silver', 'Distant', 'Summer', 'Winter', 'Borrowed', 'Open', 'Little', 'Last'];
 const SECOND = ['Weather', 'Signal', 'Avenue', 'Hours', 'Tide', 'Letters', 'Machines', 'Gardens', 'Motel', 'Static', 'Daylight', 'Company', 'Rooms', 'Satellites', 'Thunder', 'Kites', 'Harbor', 'Mirrors', 'Train', 'Fever'];
 

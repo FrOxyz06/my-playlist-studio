@@ -95,6 +95,12 @@ export function menu(anchor, items, options) {
   return panel;
 }
 
+/** What a page says when it has nothing to show: what is missing in one sentence, and one way on. */
+export const empty = (title, text, action) => h('div', { class: 'empty' }, title && h('h2', {}, title), h('p', {}, text), action);
+/** A part of a page with its name, and one quiet way to more of it. */
+export const shelf = (title, body, action, run) => h('section', {},
+  h('div', { class: 'shelf-head' }, h('h2', {}, title), action && button(action, run, { kind: 'quiet' })), body);
+
 /** Modal sheet. Closes on Escape and backdrop click unless `busy()` says work is in progress. */
 export function sheet(title, body, { wide = false, busy = () => false, onClose, glyph } = {}) {
   const dialog = h('dialog', { class: 'sheet' + (wide ? ' wide' : ''), 'aria-labelledby': 'sheet-title' },
@@ -105,6 +111,12 @@ export function sheet(title, body, { wide = false, busy = () => false, onClose, 
   dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); });
   document.body.append(dialog);
   dialog.showModal();
+  // The keyboard starts on the first choice, not on the cross. Some sheets are filled only after they open.
+  queueMicrotask(() => {
+    const inside = dialog.lastChild;
+    if (inside.contains(document.activeElement)) return;
+    inside.querySelector('button:not(:disabled), input, select, summary, a[href]')?.focus();
+  });
   return { dialog, close };
 }
 export function confirmSheet(title, text, action, run) {

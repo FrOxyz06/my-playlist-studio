@@ -1,9 +1,13 @@
 import { artistKey } from '../core/text.js';
+import { createTurns } from '../core/turns.js';
+import { drawnCover, isInvented } from './drawn.js';
 import { h } from './kit.js';
 import { catalog, colorOf, online } from './state.js';
 
 /* Pictures of songs: where they come from, the colour they are remembered by, and the small square that shows one. */
 
+/** Everything that waits for the app's own service to fetch a picture takes its turn here. */
+export const inTurn = createTurns(3);
 const TRIED = 4; // songs of a playlist that may lend it their cover
 
 /** A loaded picture, or null. */
@@ -13,6 +17,9 @@ export const loadImage = (src) => new Promise((done) => {
   image.onload = () => done(image); image.onerror = () => done(null);
   image.src = src;
 });
+
+/** Can this song have a cover without asking anyone's leave first? */
+const mayShow = (track) => online.on() || isInvented(track) || catalog.hasCover(track);
 
 /** Run something once a node comes near the screen. */
 export function whenSeen(node, run) { waiting.set(node, run); observer.observe(node); }
@@ -27,7 +34,9 @@ const observer = new IntersectionObserver((entries) => {
  */
 let archiveLine = Promise.resolve();
 export async function coverOf(track, wanted = () => true, patient = true) {
-  const { artist, title, uri } = track, artwork = (more) => loadImage('/api/artwork?' + new URLSearchParams({ artist, title, ...more }));
+  if (isInvented(track)) return loadImage(drawnCover(track));
+  const { artist, title, uri } = track, artwork = (more) => inTurn(() =>
+    (wanted() ? loadImage('/api/artwork?' + new URLSearchParams({ artist, title, ...more })) : null));
   if (!catalog.hasCover(track)) {
     if (!online.on()) return null;
     const quick = await artwork(uri ? { uri } : {});
@@ -81,10 +90,10 @@ export async function newCover(tracks, isNew, wanted, patient = false) {
  */
 export function art(track, { wait = 0, after = null, isNew = () => true } = {}) {
   const box = h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(track) } }), here = () => box.isConnected;
-  if (!catalog.hasCover(track) && !online.on()) return box;
+  if (!mayShow(track)) return box;
   whenSeen(box, async () => {
     // A list that changes with every letter typed only asks for what is still there after a pause.
-    if (wait && !catalog.hasCover(track)) { await new Promise((r) => setTimeout(r, wait)); if (!here()) return; }
+    if (wait && online.on() && !catalog.hasCover(track)) { await new Promise((r) => setTimeout(r, wait)); if (!here()) return; }
     await after;
     const image = await coverOf(track, here);
     if (image && isNew(image)) place(box, image);
@@ -94,7 +103,7 @@ export function art(track, { wait = 0, after = null, isNew = () => true } = {}) 
 /** The small square of a playlist: the same cover that leads its page. */
 export function playlistArt(tracks) {
   const box = h('span', { class: 'art', 'aria-hidden': 'true', vars: tracks.length ? { '--c': colorOf(tracks[0]) } : {} });
-  if (tracks.length && online.on()) whenSeen(box,
+  if (tracks.some(mayShow)) whenSeen(box,
     async () => { const found = await leadingCover(tracks, () => box.isConnected); if (found) place(box, found.image); });
   return box;
 }
@@ -118,8 +127,9 @@ export function mosaics(lists, { anyLead = false } = {}) {
     const queue = [...first, ...tracks.slice(1).filter((t) => !first.includes(t))], small = queue.splice(0, 3);
     for (const t of small) used.add(artistKey(t.artist));
 
-    const lead = bands(tracks[0]), fill = async (box, songs, patient) => {
-      const image = await newCover(songs, isNew, () => box.isConnected, patient);
+    const lead = bands(tracks[0]), inTile = once(); // no cover twice in one playlist, whatever happens
+    const fill = async (box, songs, patient, repeat = false) => {
+      const image = await newCover(songs, (cover) => (repeat || isNew(cover)) && inTile(cover), () => box.isConnected, patient);
       if (image) place(box, image);
       return !!image;
     };
@@ -128,7 +138,7 @@ export function mosaics(lists, { anyLead = false } = {}) {
       if (anyLead) own.splice(1, Infinity, ...others);
       const quick = fill(lead, own);
       big.push(quick);
-      quick.then((found) => found || fill(lead, own, true));
+      quick.then(async (found) => found || await fill(lead, own, true) || fill(lead, own, false, true));
     });
     return h('span', { class: 'mosaic' }, lead, small.map((t) => {
       const box = bands(t);
@@ -136,7 +146,8 @@ export function mosaics(lists, { anyLead = false } = {}) {
         await new Promise((r) => setTimeout(r)); // until every big one in sight has been asked for
         await Promise.all(big);
         const spare = queue.splice(0, 2);
-        await fill(box, [t, ...spare]);
+        // Few artists have few covers. Better one that another playlist shows too than a plain block.
+        await fill(box, [t, ...spare]) || fill(box, [t, ...firstByEach(tracks).filter((x) => x !== t)], false, true);
       });
       return box;
     }));

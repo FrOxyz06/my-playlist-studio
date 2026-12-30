@@ -2,7 +2,7 @@ import { spotifyUrl } from '../core/share.js';
 import { backdrop } from './backdrop.js';
 import { art, coverOf, firstByEach, mosaics, once, toneOf } from './covers.js';
 import { artistLink, artistName } from './face.js';
-import { button, day, fill, h, icon, iconButton, plural } from './kit.js';
+import { button, day, empty, fill, h, icon, iconButton, plural, shelf } from './kit.js';
 import { askOnline } from './lookups.js';
 import { listen, openReady, seedOf, startWith } from './make.js';
 import { go, refresh } from './route.js';
@@ -74,7 +74,7 @@ export async function renderHome(main, { importHistory }) {
 
 const toSpotify = (track) => ({ href: spotifyUrl(track), target: '_blank', rel: 'noopener noreferrer' });
 /** Only facts that were counted. A year is named once it is not this one. */
-function story({ forgotten, plays, peak, last }) {
+export function story({ forgotten, plays, peak, last }) {
   const date = day(last, { day: 'numeric', month: 'long',
     ...(new Date(last).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
   if (forgotten) return `You played this ${plural(plays, 'time')}, most of all in ${day(peak, { month: 'long', year: 'numeric' })}. The last time was ${date}.`;
@@ -86,18 +86,15 @@ function names(tracks) {
   const each = firstByEach(tracks), shown = each.slice(0, 3);
   return [shown.map((t, i) => [i > 0 && ', ', artistName(t)]), each.length > shown.length && ' and more'];
 }
-const shelf = (title, body, action, run) => h('section', {},
-  h('div', { class: 'shelf-head' }, h('h2', {}, title), action && button(action, run, { kind: 'quiet' })), body);
 /** Playlists as { name, detail, tracks, run }. */
-function tiles(list, options) {
+export function tiles(list, options) {
   const pictures = mosaics(list.map((p) => p.tracks), options);
   return h('div', { class: 'tiles' }, list.map(({ name, detail, run }, i) => h('article', { class: 'tile' },
     h('button', { type: 'button', onClick: run }, pictures[i], h('b', {}, name)), h('small', {}, detail))));
 }
-const empty = (title, text, action) => h('div', { class: 'empty' }, h('h2', {}, title), h('p', {}, text), action);
 /** Asked once, of people who said yes to lookups before artist photos existed. Any answer takes it away. */
 const photoOffer = () => online.on() && !online.photosAsked() && h('div', { class: 'photo-offer' },
-  h('p', { class: 'hint' }, 'To show photos, the names of artists go to Wikidata (Wikimedia) to find the right one, and Spotify is asked for the picture.'),
+  h('p', { class: 'hint' }, 'To show photos, the names of artists go to Wikidata to find the right one. Spotify and Wikimedia Commons are asked for the picture.'),
   button('Show artist photos', () => online.setPhotos(true)), button('No, keep covers', () => online.setPhotos(false), { kind: 'quiet' }));
 
 /** The page's own shape while the first answer is on its way. It appears only if that takes longer than a moment. */

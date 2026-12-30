@@ -1,0 +1,122 @@
+import { genreTitle } from '../core/portrait.js';
+import { importHistory, openShared, shortcuts, switchTheme } from './app.js';
+import { art, playlistArt } from './covers.js';
+import { face, visit } from './face.js';
+import { h, icon, plural } from './kit.js';
+import { everywhere, songItem, startWith } from './make.js';
+import { go } from './route.js';
+import { ask, state } from './state.js';
+
+/* Ctrl K: songs, artists, genres, kept playlists and everything the app can do, in one list. */
+
+/** `also` holds other words someone may type for it. */
+const PAGES = [
+  { title: 'Home', glyph: 'home', keys: 'Ctrl 1', also: 'start today', run: () => go('home') },
+  { title: 'Make a new playlist', glyph: 'make', keys: 'Ctrl 2', also: 'create editor mix', run: () => startWith({}) },
+  { title: 'Artists and genres', glyph: 'artist', keys: 'Ctrl 3', also: 'bands styles', run: () => go('genres') },
+  { title: 'Your listening', glyph: 'listening', keys: 'Ctrl 4', also: 'stats statistics top history chart time', run: () => go('listening') },
+  { title: 'Settings', glyph: 'settings', keys: 'Ctrl ,', also: 'options preferences', run: () => go('settings') },
+];
+const COMMANDS = [
+  { title: 'Import history', glyph: 'upload', also: 'add file zip json spotify data', run: () => importHistory() },
+  { title: 'Open a shared playlist', glyph: 'file', also: 'friend file', run: () => openShared() },
+  { title: 'Blend with a friend', glyph: 'friend', also: 'taste card together', run: () => openShared() },
+  { title: 'Spotify and YouTube accounts', glyph: 'send', also: 'connect sign in out login disconnect', run: () => go('settings', 'accounts') },
+  { title: 'Online lookups and artist photos', glyph: 'image', also: 'covers pictures internet offline privacy last.fm',
+    run: () => go('settings', 'lookups') },
+  { title: 'Songs and artists you never want', glyph: 'close', also: 'taste muted hidden blocked never suggest', run: () => go('settings', 'taste') },
+  { title: 'Switch between light and dark', glyph: 'moon', also: 'theme appearance mode color', run: () => switchTheme() },
+  { title: 'Delete everything', glyph: 'alert', also: 'remove history reset clear', run: () => go('settings', 'delete') },
+  { title: 'Keyboard shortcuts', glyph: 'more', also: 'keys help', run: () => shortcuts() },
+];
+const KEPT = 3; // kept playlists on show before anything is typed
+
+export function openSearch({ title = 'Search', songsOnly = false, pick = null, query: first = '' } = {}) {
+  document.querySelector('.palette')?.close();
+  const input = h('input', {
+    type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'palette-list', 'aria-label': title, value: first,
+    placeholder: songsOnly ? 'Find any song' : 'Search songs, artists and commands', autocomplete: 'off', spellcheck: false,
+  });
+  const list = h('div', { class: 'palette-list', id: 'palette-list', role: 'listbox', 'aria-label': 'Results' });
+  const dialog = h('dialog', { class: 'palette', 'aria-label': title }, h('div', { class: 'palette-field' }, icon('search'), input), list);
+  let items = [], active = 0, run = 0;
+
+  const mark = (n) => {
+    active = n;
+    input.removeAttribute('aria-activedescendant');
+    [...list.querySelectorAll('.result')].forEach((node, i) => {
+      node.setAttribute('aria-selected', String(i === n));
+      if (i !== n) return;
+      node.scrollIntoView({ block: 'nearest' });
+      input.setAttribute('aria-activedescendant', node.id);
+    });
+  };
+  const choose = (item) => { dialog.close(); item.run(); };
+
+  async function show() {
+    const mine = ++run, query = input.value.trim(), late = () => mine !== run || !dialog.open;
+    const found = query && state.summary.ready ? await ask('search', { query }) : { songs: [], artists: [], genres: [] };
+    if (mine !== run) return;
+    const again = () => openSearch({ title, songsOnly, pick, query: input.value.trim() });
+    const more = everywhere(query, found.songs, late, again);
+    draw(query, found, ['', more.offer ? [more.offer] : []], more.waiting);
+    mark(items.length ? 0 : -1);
+    const { found: others, problem } = await more.result;
+    if (mine !== run || !more.waiting) return;
+    draw(query, found, [more.title, others.map((t) => songResult(t, () => (songsOnly ? pick(t) : from(songItem(t).seed))))], problem);
+    mark(items.length ? Math.max(0, Math.min(active, items.length - 1)) : -1);
+  }
+  function draw(query, found, outside, message) {
+    const groups = songsOnly ? [['', found.songs.map((t) => songResult(t, () => pick(t)))], outside] : everything(query, found, outside);
+    items = groups.flatMap(([, group]) => group);
+    let n = 0;
+    list.replaceChildren(...groups.filter(([, group]) => group.length).flatMap(([name, group]) =>
+      [name && h('h3', { role: 'presentation' }, name), ...group.map((item) => result(item, 'palette-' + n++, choose))]).filter(Boolean));
+    const said = message || (!items.length && query && `Nothing matches “${query}”.`);
+    if (said) list.append(h('p', { class: 'result hint', role: 'option', 'aria-disabled': 'true' }, said));
+  }
+
+  input.addEventListener('input', show);
+  dialog.addEventListener('keydown', (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step && items.length) { e.preventDefault(); mark((active + step + items.length) % items.length); }
+    if (e.key === 'Enter' && items[active]) { e.preventDefault(); choose(items[active]); }
+  });
+  dialog.addEventListener('mousedown', (e) => { if (e.target === dialog) dialog.close(); });
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  input.focus();
+  show();
+}
+
+const from = (seed) => startWith({ seeds: [seed] });
+const songResult = (t, run) => ({ title: t.title, detail: t.artist, plays: t.plays, picture: () => art(t, { wait: 400 }), run });
+const result = (item, id, choose) => h('div', { class: 'result', role: 'option', id, onClick: () => choose(item) },
+  item.picture?.() || icon(item.glyph), h('span', {}, h('b', {}, item.title), item.detail && h('small', {}, item.detail)),
+  item.plays ? h('em', { class: 'figures' }, plural(item.plays, 'play')) : item.keys ? h('kbd', {}, item.keys) : h('span', {}));
+
+/** Everything that matches, in groups. A command someone is clearly typing the name of comes before the music. */
+function everything(query, { songs, artists, genres }, outside) {
+  const typed = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const fits = (text) => { const words = text.toLowerCase().split(/\s+/); return typed.every((t) => words.some((w) => w.startsWith(t))); };
+  const todo = [...PAGES, ...COMMANDS].filter((c) => fits(c.title + ' ' + c.also));
+  const named = query.length > 2 && todo.some((c) => c.title.toLowerCase().startsWith(query.toLowerCase()));
+  const kept = state.playlists.filter((p) => fits(p.name)).slice(0, query ? 5 : KEPT).map((p) => (
+    { title: p.name, detail: plural(p.tracks.length, 'song'), picture: () => playlistArt(p.tracks), run: () => go('playlist', p.id) }));
+  if (!query) return [['Go to', PAGES], ['Kept playlists', kept], ['Do', COMMANDS]];
+  const actions = ['Commands', todo];
+  return [
+    ...(named ? [actions] : []),
+    ['Artists', artists.map((a) => ({ title: a.name, detail: 'Artist', plays: a.plays, picture: () => face(a), run: () => visit(a) }))],
+    ['Genres', genres.map((g) => ({ title: genreTitle(g), detail: 'Genre', glyph: 'tag', run: () => go('genres', g) }))],
+    ['Make a playlist from', [
+      ...artists.slice(0, 2).map((a) => (
+        { title: a.name, detail: 'Artist', glyph: 'make', run: () => from({ type: 'artist', key: a.key, name: a.name }) })),
+      ...songs.slice(0, 6).map((t) => songResult(t, () => from(songItem(t).seed))),
+      ...genres.map((g) => ({ title: genreTitle(g), detail: 'Genre', glyph: 'make', run: () => from({ type: 'genre', name: g }) }))]],
+    outside,
+    ['Kept playlists', kept],
+    ...(named ? [] : [actions]),
+  ];
+}

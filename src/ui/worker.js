@@ -175,6 +175,11 @@ const actions = {
   },
   async undoImport() { if (!before || sample) return summary(); library = before; before = null; epoch++; pools.clear(); learn(); await saveLibrary(); return summary(); },
   sample() { before = null; ({ library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 })); sample = true; epoch++; taste = blankTaste(); autoGenres = table(); pools.clear(); learn(); return summary(); },
+  /** A look at the made-up listener's Home for the first screen, without opening their library. */
+  preview() {
+    const { library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 }), made = createEngine(library, { genres }), now = Date.now();
+    return { ...home(made, { now, never: sets(blankTaste().never), genres: [] }), today: songOfTheDay(made, { skip: 0, now, never: sets(blankTaste().never) }), timeline: timeline(made) };
+  },
   async clear() {
     epoch++; before = null;
     library = emptyLibrary(); genres = table(); autoGenres = table(); sample = false; pools.clear(); taste = blankTaste();

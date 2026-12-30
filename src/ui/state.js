@@ -93,8 +93,11 @@ export const recentStarts = {
 let lead = new Map();
 export function setSummary(summary) {
   state.summary = summary;
-  lead = new Map((summary.timeline?.layers || []).slice().sort((a, b) => b.hours - a.hours).map((l, i) => [l.key, `var(--c${i + 1})`]));
+  setColors(summary.timeline);
   changed('summary');
+}
+export function setColors(timeline) {
+  lead = new Map((timeline?.layers || []).slice().sort((a, b) => b.hours - a.hours).map((l, i) => [l.key, `var(--c${i + 1})`]));
 }
 export function colorOf(value) {
   const key = typeof value === 'string' ? value : artistKey(value.artist);

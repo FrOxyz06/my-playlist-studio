@@ -1,79 +1,194 @@
-import { button, confirmSheet, day, download, field, fill, h, icon, iconButton, link, number, pickFile, plural, segmented, toast, toggle } from './kit.js';
-import { ask, bus, changed, desktop, forgetSaves, online, recentStarts, setSummary, spotify, state, working } from './state.js';
+import { spotifyMark } from './brand.js';
 import { artistName } from './face.js';
+import {
+  button, confirmSheet, day, download, field, fill, h, icon, iconButton, link, menu, number, pickFile, plural, segmented, sheet, toast, toggle,
+} from './kit.js';
 import { chooseClient, clientSteps, connectButton, youtube } from './send.js';
+import { ask, bus, changed, desktop, forgetSaves, online, recentStarts, setSummary, spotify, state, working } from './state.js';
 
-export function renderSettings(main, { importFiles, go }) {
-  const sections = [accounts, youtubeSection, lookups, taste, history, look, about];
-  main.replaceChildren(h('div', { class: 'page settings' }, h('div', { class: 'page-head' }, h('h1', {}, 'Settings')), sections.map((make) => { const node = h('section', {}); make(node, { importFiles, go }); return node; })));
+const SECTIONS = [['accounts', 'Accounts', accounts], ['lookups', 'Online lookups', lookups], ['history', 'Your history', history],
+  ['taste', 'Your taste', taste], ['appearance', 'Appearance', appearance], ['about', 'About', about], ['delete', 'Delete everything', removal]];
+let follow = null; // hears of accounts changed elsewhere, for the page on screen only
+
+/** One page of settings. `id` is the section to start at. */
+export async function renderSettings(main, { id, returning, importFiles, go }) {
+  const parts = SECTIONS.filter(([name]) => state.summary.ready || !['taste', 'delete'].includes(name)).map(([name, title, make]) => {
+    const body = h('div', { class: 'setting-list' }), node = h('section', { dataset: { name } }, h('h2', { tabIndex: -1 }, title), body);
+    return { name, title, node, draw: () => make(body, { importFiles, go }) };
+  });
+  const list = h('nav', { class: 'settings-nav', 'aria-label': 'Settings' }, parts.map(({ name, title }) =>
+    h('button', { type: 'button', dataset: { name }, onClick: () => open(name) }, title)));
+  const open = (name) => {
+    const { node } = parts.find((p) => p.name === name) || parts[0];
+    node.scrollIntoView();
+    node.firstChild.focus({ preventScroll: true });
+    mark(name);
+  };
+  const mark = (name) => { for (const b of list.children) b.dataset.name === name ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); };
+  const page = h('div', { class: 'page settings' }, h('div', { class: 'page-head' }, h('h1', {}, 'Settings')),
+    h('div', { class: 'settings-in' }, list, h('div', {}, parts.map((p) => p.node))));
+
+  bus.removeEventListener('accounts', follow);
+  bus.addEventListener('accounts', follow = () => (page.isConnected ? parts[0].draw() : bus.removeEventListener('accounts', follow)));
+  await parts[0].draw(); // the accounts first, so nothing below them moves once it is on screen
+  for (const p of parts.slice(1)) p.draw();
+  main.replaceChildren(page);
+  mark(parts[0].name);
+  // The section at the top of the window is the one named in the list.
+  const seen = new IntersectionObserver((entries) => {
+    const now = entries.filter((e) => e.isIntersecting).at(-1);
+    if (now) mark(now.target.dataset.name);
+  }, { root: main, rootMargin: '-10% 0px -80%' });
+  for (const p of parts) seen.observe(p.node);
+  if (id && !returning) requestAnimationFrame(() => open(id));
 }
 const fail = (error) => toast(error.message);
-const head = (title, status, on) => h('h2', {}, title, status && h('span', { class: 'state' + (on ? ' on' : '') }, status));
+/** One thing to set: what it is, one line about it, and what can be done. */
+const setting = (name, about, ...actions) => h('div', { class: 'setting' }, h('div', {}, h('h3', {}, name), about && h('p', { class: 'hint' }, about)),
+  h('div', { class: 'row' }, actions));
 
+/* Accounts */
 async function accounts(node) {
-  const draw = async () => {
-    const list = await spotify.accounts().catch(() => []);
-    const id = h('input', { type: 'text', value: spotify.client() === spotify.defaultClient ? '' : spotify.client(), placeholder: '32 letters and numbers', spellcheck: false, autocomplete: 'off' });
-    fill(node, head('Spotify', spotify.connected() ? 'Connected' : 'Not connected', spotify.connected()),
-      h('p', { class: 'hint' }, 'Creates the playlists you send and answers when you search for a song. With online lookups on, it also fills in missing covers. Spotify asks you to sign in again every 30 days.'),
-      list.length > 0 && h('ul', { class: 'list' }, list.map((a) => h('li', {}, a.images.length ? h('img', { class: 'avatar', src: a.images.at(-1).url, alt: '' }) : icon('artist'), h('span', {}, a.display_name), a.active ? h('span', { class: 'state on' }, 'In use') : a.expired ? connectButton('Sign in again', fail, { another: true }, 'plain') : button('Use', async () => { try { await working(() => spotify.switchTo(a.id)); changed('accounts'); } catch (e) { fail(e); } draw(); }), iconButton('Remove ' + a.display_name, 'close', async () => { await spotify.removeAccount(a.id); if (a.active) await spotify.disconnect(); changed('accounts'); draw(); })))),
-      h('div', { class: 'row' }, connectButton(spotify.connected() ? 'Add another account' : 'Connect Spotify', fail, { another: list.length > 0 }, spotify.connected() ? 'plain' : 'primary'), spotify.connected() && button('Disconnect', async () => { await spotify.disconnect(); changed('accounts'); draw(); })),
-      h('details', {}, h('summary', {}, 'Use your own Spotify app'), h('div', { class: 'stack' },
-        h('p', { class: 'hint' }, 'Spotify limits small apps to five invited people, so your account may not be allowed on the built-in one. Create a free app at the ', link('Spotify dashboard', 'https://developer.spotify.com/dashboard'), ' (its owner needs Premium), add http://127.0.0.1:8791/callback as the redirect address, and paste its Client ID here. Never paste the Client Secret.'),
-        field('Client ID', id), h('div', {}, button('Connect with this app', () => spotify.connect({ clientId: id.value.trim() || spotify.defaultClient }).catch(fail))))));
-  };
-  await draw();
+  const parts = await Promise.all([spotifyAccounts(), youtubeAccount(() => accounts(node))]);
+  fill(node, parts);
+}
+/** A service: its sign or the picture of who is signed in, what is connected, one button, and the rest in a menu. */
+function service({ picture, glyph, name, state: now, on, about, action, more }) {
+  return h('div', { class: 'service' }, picture ? h('img', { class: 'service-sign', src: picture, alt: '' }) : h('span', { class: 'service-sign' }, icon(glyph, 22)),
+    h('div', {}, h('h3', {}, name, h('span', { class: 'state' + (on ? ' on' : '') }, now)), h('p', { class: 'hint' }, about)),
+    h('div', { class: 'row' }, action,
+      more?.length > 0 && iconButton('More', 'more', (e) => menu(e.currentTarget, more, { align: 'end', label: 'Account' }), { 'aria-haspopup': 'menu' })));
+}
+const done = () => changed('accounts');
+async function spotifyAccounts() {
+  const list = await spotify.accounts().catch(() => []), me = spotify.connected() && spotify.profile(), connect = (options) => spotify.connect(options).catch(fail);
+  const ownApp = { label: 'Use your own Spotify app', glyph: 'settings', run: ownClient };
+  const others = list.filter((a) => !a.active);
+  return [service({
+    glyph: 'song', picture: me?.images?.at(-1)?.url, name: spotifyMark(), on: spotify.connected(),
+    state: me ? me.display_name : spotify.connected() ? 'Connected' : 'Not connected',
+    about: spotify.connected() ? 'Your playlists are saved here. Spotify asks you to sign in again every 30 days.'
+      : 'Save playlists to your account, and search all of Spotify.',
+    action: spotify.connected() ? button('Disconnect', async () => { await spotify.disconnect().catch(fail); done(); })
+      : connectButton('Connect Spotify', fail, { another: list.length > 0 }, 'primary'),
+    more: [spotify.connected() && { label: 'Add another account', glyph: 'plus', run: () => connect({ another: true }) }, ownApp].filter(Boolean),
+  }), others.length > 0 && h('ul', { class: 'list accounts' }, others.map((a) => h('li', {},
+    a.images.length ? h('img', { class: 'avatar', src: a.images.at(-1).url, alt: '' }) : icon('artist'), h('span', {}, a.display_name),
+    a.expired ? connectButton('Sign in again', fail, { another: true }, 'plain')
+      : button('Use', async () => { await working(() => spotify.switchTo(a.id)).catch(fail); done(); }),
+    iconButton('Remove ' + a.display_name, 'close', async () => { await spotify.removeAccount(a.id).catch(fail); done(); }))))];
+}
+function ownClient() {
+  const id = h('input', { type: 'text', value: spotify.client() === spotify.defaultClient ? '' : spotify.client(),
+    placeholder: '32 letters and numbers', spellcheck: false, autocomplete: 'off' });
+  sheet('Use your own Spotify app', [
+    h('p', {}, 'Spotify limits small apps to five invited people. If your account is refused, make a free app of your own.'),
+    h('ol', { class: 'steps' },
+      h('li', {}, 'Create an app at the ', link('Spotify dashboard', 'https://developer.spotify.com/dashboard'), '. Its owner needs Premium.'),
+      h('li', {}, 'Add this redirect address: ', h('code', {}, 'http://127.0.0.1:8791/callback')),
+      h('li', {}, 'Paste its Client ID below. Never paste the Client Secret.')),
+    field('Client ID', id),
+    h('div', { class: 'sheet-actions' }, button('Connect with this app',
+      () => spotify.connect({ clientId: id.value.trim() || spotify.defaultClient }).catch(fail), { kind: 'primary' }))]);
+  id.focus();
+}
+async function youtubeAccount(draw) {
+  const base = { glyph: 'play', name: 'YouTube', state: 'Not connected' };
+  if (!desktop) return service({ ...base, about: 'Available in the Windows app.' });
+  const s = await youtube('status').catch(() => ({}));
+  const load = async () => { try { return await chooseClient(); } catch (error) { fail(error); } };
+  const step = (label, action, kind) => button(label, async (e) => {
+    e.currentTarget.disabled = true;
+    try { await youtube(action); } catch (error) { fail(error); }
+    draw();
+  }, { kind });
+  const replace = { label: 'Replace the client file', glyph: 'file', run: async () => { if (await load()) draw(); } };
+  if (s.connected) return service({ ...base, state: s.channel || 'Connected', on: true, action: step('Disconnect', 'disconnect'), more: [replace],
+    about: `${s.searchesLeft} of 100 searches left today. If your Google project is still in testing, the sign-in ends after seven days.` });
+  if (s.configured) return service({ ...base, about: 'Set up and ready to connect.', action: step('Connect YouTube', 'connect', 'primary'), more: [replace] });
+  return service({ ...base, about: 'Save playlists to your channel. Free, with a short setup the first time.',
+    action: button('Set up YouTube', () => {
+      const setup = sheet('Set up YouTube', [h('p', {}, 'Free, using your own Google project. No payment details are needed.'), clientSteps(),
+        h('div', { class: 'sheet-actions' }, button('Load the JSON file', async () => { if (await load()) { setup.close(); draw(); } }, { kind: 'primary' }))]);
+    }) });
 }
 
-async function youtubeSection(node) {
-  if (!desktop) return fill(node, head('YouTube'), h('p', { class: 'hint' }, 'Available in the Windows app.'));
-  const draw = async () => {
-    const s = await youtube('status').catch(() => ({}));
-    const load = (label) => button(label, async () => { try { if (await chooseClient()) draw(); } catch (e) { fail(e); } });
-    const step = (label, action, kind) => button(label, async (e) => { const b = e.currentTarget; b.disabled = true; try { await youtube(action); } catch (error) { fail(error); } draw(); }, { kind });
-    fill(node, head('YouTube', s.connected ? 'Connected' : 'Not connected', s.connected),
-      h('p', { class: 'hint' }, s.connected ? `Playlists are saved to ${s.channel}. ${s.searchesLeft} of 100 searches left today.` : 'Free, using your own Google project. No payment details are needed.'),
-      !s.configured && clientSteps(),
-      h('div', { class: 'row' }, !s.configured ? load('Load the JSON file') : s.connected ? step('Disconnect', 'disconnect') : step('Connect YouTube', 'connect', 'primary'), s.configured && load('Replace the client file')),
-      s.connected && h('p', { class: 'hint' }, 'If your Google project is still in testing, Google ends the sign-in after seven days.'));
-  };
-  await draw();
-}
-
-async function lookups(node) {
-  let configured = false;
-  const call = async (method, body) => { const r = await fetch('/api/lastfm', { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }), data = await r.json(); if (!r.ok) throw new Error(data.error); return data; };
-  const draw = () => {
-    const key = h('input', { type: 'password', placeholder: '32 letters and numbers', autocomplete: 'off' });
-    fill(node, head('Online lookups'),
-      toggle('Find new music, covers, artist photos and genres', 'Sends song and artist names to ListenBrainz, MusicBrainz and the Cover Art Archive, and artist names to Wikidata (Wikimedia) to find the right artist. Asks Spotify for covers and for pictures of artists. These are free and need no account. Your plays and dates never leave this computer.', localStorage.getItem('studio-online') === 'on', (v) => { online.set(v); draw(); }),
-      online.on() && toggle('Show artist photos', 'Without this, artists are shown by the cover of a song, and their names are not sent to Wikidata.', online.photos(), (v) => online.setPhotos(v)),
-      h('details', {}, h('summary', {}, 'Add Last.fm for more suggestions'), h('div', { class: 'stack' }, h('p', { class: 'hint' }, 'Optional. A free key from ', link('Last.fm', 'https://www.last.fm/api/account/create'), ' adds a second opinion on which songs belong together.'),
-        configured ? h('div', { class: 'row' }, h('span', { class: 'state on' }, 'Key saved on this computer'), button('Remove key', async () => { try { configured = (await call('DELETE')).configured; draw(); } catch (e) { fail(e); } }))
-          : h('form', { class: 'stack', onSubmit: async (e) => { e.preventDefault(); try { configured = (await call('POST', { key: key.value.trim() })).configured; draw(); toast('Last.fm is on.'); } catch (error) { fail(error); } } }, field('API key', key), h('div', {}, h('button', { class: 'button', type: 'submit' }, 'Check and save'))))));
-  };
+/* Online lookups */
+let lastfm = false;
+const callLastfm = async (method, body) => {
+  const r = await fetch('/api/lastfm', { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }), data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  lastfm = data.configured;
+};
+function lookups(node) {
+  const allowed = localStorage.getItem('studio-online') === 'on';
+  const draw = () => fill(node,
+    toggle('Find new music, covers, artist photos and genres', 'Free, and without an account.', allowed, (v) => { online.set(v); lookups(node); }),
+    allowed && toggle('Show artist photos', 'Without this, artists are shown by the cover of a song, and their names are not sent to Wikidata.',
+      localStorage.getItem('studio-photos') === 'on', (v) => online.setPhotos(v)),
+    setting(['Last.fm', lastfm && h('span', { class: 'state on' }, 'On')], 'A second opinion on which songs belong together, with a free key.',
+      lastfm ? button('Remove key', () => callLastfm('DELETE').then(draw, fail)) : button('Add a key', () => lastfmKey(draw))),
+    h('details', {}, h('summary', {}, 'What is sent, and to whom'), h('p', { class: 'hint' }, 'Song and artist names go to ListenBrainz, '
+      + 'MusicBrainz and the Cover Art Archive. Artist names, and what you type in a search, also go to Wikidata to find the right artist. '
+      + 'Spotify is asked for covers and pictures of artists, and Wikimedia Commons for photos. '
+      + 'Your plays and dates never leave this computer.')));
   draw();
-  configured = await call('GET').then((r) => r.configured, () => false);
-  if (configured) draw();
+  callLastfm('GET').then(() => { if (lastfm) draw(); }, () => {});
 }
-
-function taste(node) {
-  const draw = () => {
-    const { never, muted, ready } = state.summary;
-    if (!ready) { node.remove(); return; }
-    const list = (title, hint, group, type) => (state.summary[group][type].length ? h('div', { class: 'stack' }, h('div', {}, h('h3', {}, title), h('p', { class: 'hint' }, hint)), h('ul', { class: 'list' }, state.summary[group][type].map((t) => h('li', {}, h('span', {}, type === 'artists' ? artistName(t) : t.name), button('Bring back', async () => { setSummary(await ask('taste', { group, type, key: t.key, on: false })); draw(); }))))) : null);
-    const any = [never.songs, never.artists, muted.songs, muted.artists].some((l) => l.length);
-    fill(node, head('Your taste'), !any && h('p', { class: 'hint' }, 'Songs and artists you never want suggested will be listed here. Choose them from any song’s menu.'),
-      list('Never suggest these songs', 'They still count as listening.', 'never', 'songs'), list('Never suggest these artists', 'They still count as listening.', 'never', 'artists'), list('Left out of your taste', 'These plays no longer shape your playlists.', 'muted', 'songs'), list('Artists left out of your taste', 'These plays no longer shape your playlists.', 'muted', 'artists'),
-      h('div', { class: 'row' }, h('span', { class: 'grow hint' }, 'Share a taste card to blend with a friend. It lists up to 300 favorite songs, with no dates, counts or times.'), button('Export taste card', async () => { try { download('My taste', '.playlist.json', await ask('tasteCard', { name: spotify.profile()?.display_name || 'A friend' }), 'application/json'); } catch (e) { fail(e); } })));
+function lastfmKey(draw) {
+  const key = h('input', { type: 'password', placeholder: '32 letters and numbers', autocomplete: 'off' });
+  const save = async (e) => {
+    e.preventDefault();
+    try { await callLastfm('POST', { key: key.value.trim() }); s.close(); draw(); toast('Last.fm is on.'); } catch (error) { fail(error); }
   };
-  draw();
+  const s = sheet('Add Last.fm', h('form', { class: 'stack', onSubmit: save },
+    h('p', {}, 'Get a free key from ', link('Last.fm', 'https://www.last.fm/api/account/create'), ' and paste it here. It stays on this computer.'),
+    field('API key', key), h('div', { class: 'sheet-actions' }, h('button', { class: 'button primary', type: 'submit' }, 'Check and save'))));
+  key.focus();
 }
 
-function history(node, { importFiles, go }) {
+/* What the app knows */
+function history(node, { importFiles }) {
   const { summary } = state;
-  fill(node, head('Listening history'), h('p', { class: 'hint' }, !summary.ready ? 'Nothing imported yet.' : summary.sample ? 'You are looking at a fictional listener. Import your own history to replace it.' : `${number(summary.plays)} plays from ${day(summary.first)} to ${day(summary.last)}, stored on this computer.`),
-    h('div', { class: 'row' }, button('Import more history', async () => importFiles(await pickFile('.json,.zip', { multiple: true })), { glyph: 'upload' }), summary.ready && button('Delete everything', () => confirmSheet('Delete your history and playlists?', `This removes ${plural(summary.plays, 'play')}, your ${plural(state.playlists.length, 'kept playlist')}, all taste settings and saved lookups from this computer. It cannot be undone. Playlists already on Spotify or YouTube stay there.`, 'Delete everything', () => deleteEverything(go)), { kind: 'danger' })));
+  fill(node, setting(!summary.ready ? 'Nothing imported yet' : summary.sample ? 'A made-up listener' : plural(summary.plays, 'play'),
+    !summary.ready ? 'Bring the file Spotify sends you.' : summary.sample ? 'Import your own history to replace it.'
+      : `From ${day(summary.first)} to ${day(summary.last)}, stored on this computer.`,
+    button(summary.ready && !summary.sample ? 'Import more' : 'Import history',
+      async () => importFiles(await pickFile('.json,.zip', { multiple: true })), { glyph: 'upload' })));
+}
+function taste(node) {
+  const groups = [['Never suggest these songs', 'never', 'songs'], ['Never suggest these artists', 'never', 'artists'],
+    ['Songs left out of your taste', 'muted', 'songs'], ['Artists left out of your taste', 'muted', 'artists']]
+    .map(([title, group, type]) => ({ title, group, type, items: state.summary[group][type] })).filter((g) => g.items.length);
+  const back = async ({ group, type }, key) => { setSummary(await ask('taste', { group, type, key, on: false })); taste(node); };
+  fill(node,
+    groups.map((g) => h('div', {}, h('h3', {}, g.title), h('ul', { class: 'list' }, g.items.map((t) => h('li', {},
+      h('span', {}, g.type === 'artists' ? artistName(t) : t.name), button('Bring back', () => back(g, t.key))))))),
+    !groups.length && h('p', { class: 'hint' }, 'Songs and artists you never want suggested are listed here. Choose them from any song’s menu.'),
+    setting('Taste card', 'Up to 300 favorite songs in a file, to blend with a friend. No dates, counts or times.',
+      button('Export taste card', async () => {
+        try { download('My taste', '.playlist.json', await ask('tasteCard', { name: spotify.profile()?.display_name || 'A friend' }), 'application/json'); }
+        catch (error) { fail(error); }
+      })));
+}
+
+function appearance(node) { fill(node, setting('Colors', null, segmented('appearance', 'Appearance',
+  [['system', 'Match Windows'], ['light', 'Light'], ['dark', 'Dark']], globalThis.theme.get(), (v) => globalThis.theme.set(v)))); }
+
+async function about(node) {
+  const u = await desktop?.updateStatus().catch(() => null);
+  fill(node, setting('Playlist Studio' + (u ? ' ' + u.current : ''), ['Free, with no account, ads or tracking. Music data comes from ',
+    link('ListenBrainz', 'https://listenbrainz.org'), ' and MusicBrainz, and covers from ', spotifyMark(),
+    ' and the Cover Art Archive. It is not made or endorsed by Spotify, YouTube or Last.fm.'],
+  desktop && button('Check for updates', () => desktop.checkForUpdates()), button('Keyboard shortcuts', () => bus.dispatchEvent(new Event('shortcuts')))));
+}
+
+function removal(node, { go }) {
+  const { plays } = state.summary, kept = state.playlists.length;
+  fill(node, setting('Start over with nothing', 'Your history, kept playlists, taste and saved lookups, removed from this computer.',
+    button('Delete everything', () => confirmSheet('Delete your history and playlists?',
+      `This removes ${plural(plays, 'play')}, your ${plural(kept, 'kept playlist')}, all taste settings and saved lookups from this computer. `
+      + 'It cannot be undone. Playlists already on Spotify or YouTube stay there.', 'Delete everything', () => deleteEverything(go)), { kind: 'danger' })));
 }
 export async function deleteEverything(go) {
   if (state.busy) return toast('Finish the current import or save first.');
@@ -85,12 +200,4 @@ export async function deleteEverything(go) {
     await desktop?.forget(); // cover images kept by the browser engine, and the last YouTube save
   } catch (error) { toast('Not everything could be deleted. ' + error.message); }
   state.playlists = []; changed('playlists'); go('make');
-}
-
-const look = (node) => fill(node, head('Appearance'), h('div', {}, segmented('appearance', 'Appearance', [['system', 'Match Windows'], ['light', 'Light'], ['dark', 'Dark']], globalThis.theme.get(), (v) => globalThis.theme.set(v))));
-
-async function about(node) {
-  const u = await desktop?.updateStatus().catch(() => null);
-  fill(node, head('About'), h('p', { class: 'hint' }, 'Playlist Studio' + (u ? ' ' + u.current : '') + ' is free, with no account, ads or tracking. Music data comes from ', link('ListenBrainz', 'https://listenbrainz.org'), ' and MusicBrainz, and covers from Spotify and the Cover Art Archive. It is not made or endorsed by Spotify, YouTube or Last.fm.'),
-    h('div', { class: 'row' }, desktop && button('Check for updates', () => desktop.checkForUpdates()), button('Keyboard shortcuts', () => bus.dispatchEvent(new Event('shortcuts')))));
 }

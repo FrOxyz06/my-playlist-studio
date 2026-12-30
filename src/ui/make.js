@@ -6,9 +6,10 @@ import { addPlaylist, ask, catalog, colorOf, keep, nameFor, newRecipe, online, p
 import { art } from './covers.js';
 import { artistName, visit } from './face.js';
 import { askOnline } from './lookups.js';
+import { openSearch } from './search.js';
 import { go } from './route.js';
 import { sleeve } from './sleeve.js';
-import { openShared, openSearch } from './app.js';
+import { openShared } from './app.js';
 import { sendToSpotify, sendToYouTube } from './send.js';
 
 const FLAVORS = [['favorites', 'Favorites', 'The ones you return to'], ['lately', 'Lately', 'Most played in your latest weeks'], ['forgotten', 'Forgotten', 'Loved, but not played for two months'], ['surprise', 'Surprise me', 'Anything you know, mixed up']];
