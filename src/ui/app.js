@@ -175,8 +175,9 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
       const artist = ({ key, name, plays, near }) => ({ title: name, detail: 'Artist', plays, near, glyph: 'artist', run: () => build({ type: 'artist', key, name }) });
       const genre = (g) => ({ title: g, detail: 'Genre', glyph: 'tag', run: () => build({ type: 'genre', name: g }) });
       const kept = () => state.playlists.filter((p) => query && words.every((w) => p.name.toLowerCase().includes(w))).slice(0, 5);
-      const groups = songsOnly ? arrange(query, ['', found.songs.map(song)], outside) : [
-        ...arrange(query, ['Build around', [...found.artists.map(artist), ...found.songs.slice(0, 6).map(song), ...found.genres.map(genre)]], outside),
+      const order = (group) => (more.offer ? [...arrange(query, group), outside] : arrange(query, group, outside));
+      const groups = songsOnly ? order(['', found.songs.map(song)]) : [
+        ...order(['Build around', [...found.artists.map(artist), ...found.songs.slice(0, 6).map(song), ...found.genres.map(genre)]]),
         ['Kept playlists', kept().map((p) => ({ title: p.name, detail: plural(p.tracks.length, 'song'), glyph: 'keep', run: () => go('playlist', p.id) }))],
         ['Commands', commands.filter((c) => !query || words.every((w) => c.title.toLowerCase().includes(w)))],
       ];
