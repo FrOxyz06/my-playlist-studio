@@ -1,5 +1,6 @@
 import { artistKey, songKey } from './text.js';
 import { resolveSong } from './compose.js';
+import { actsIn, alreadyPlayed, isJoint } from './credits.js';
 
 /**
  * Which songs should discovery start from? Chosen songs first. Otherwise, a spread of current favorites with
@@ -46,14 +47,17 @@ export function anchors(engine, recipe, amount = 8) {
  * and agreement between lists is what separates a real fit from a song that merely shares an artist.
  */
 export function mergeCandidates(engine, lists, { adventure = 0.5 } = {}) {
-  const pool = new Map(), { profile, index } = engine;
+  const pool = new Map(), { profile } = engine;
+  // A name that stands alone somewhere in these lists is one act, which tells how to read the joint credits.
+  const names = lists.flatMap((l) => l.tracks.map((t) => t?.artist)).filter((name) => name && !isJoint(name));
+  const acts = actsIn(profile, engine.never, new Set(names.map(artistKey)));
   const seeds = new Set(lists.map((l) => l.anchor.key));
   for (const { anchor, tracks } of lists) {
     tracks.forEach((t, rank) => {
       if (!t?.title || !t?.artist) return;
-      const key = songKey(t.artist, t.title), s = index.get(key);
-      if (seeds.has(key) || (s !== undefined && profile.plays[s])) return; // already played, even if only to skip it: not a discovery
-      const entry = pool.get(key) || { ...t, key, score: 0, links: new Map(), via: anchor.key }, gain = anchor.weight / (20 + rank);
+      const lead = acts.lead(t.artist), key = songKey(lead, t.title);
+      if (seeds.has(key) || alreadyPlayed(engine, t.artist, t.title)) return; // already played, even if only to skip it: not a discovery
+      const entry = pool.get(key) || { ...t, key, act: artistKey(lead), score: 0, links: new Map(), via: anchor.key }, gain = anchor.weight / (20 + rank);
       entry.score += gain;
       const name = anchor.title || anchor.artist;
       entry.links.set(name, (entry.links.get(name) || 0) + gain);
@@ -65,7 +69,7 @@ export function mergeCandidates(engine, lists, { adventure = 0.5 } = {}) {
   for (const t of pool.values()) top = Math.max(top, t.score);
   return [...pool.values()].map(({ links, ...t }) => {
     const because = [...links].sort((a, b) => b[1] - a[1]).map(([name]) => name); // strongest link first
-    const a = profile.artistIndex.get(artistKey(t.artist)), known = a !== undefined && profile.artists[a].loved > 0;
+    const a = profile.artistIndex.get(t.act), known = a !== undefined && profile.artists[a].loved > 0;
     // "How adventurous" moves weight between new songs by known artists and artists never played.
     const reach = known ? 1.25 - 0.9 * adventure : 0.75 + 0.5 * adventure;
     return { ...t, because, knownArtist: known, score: (t.score / top) * reach * (1 + 0.25 * (because.length - 1)) };

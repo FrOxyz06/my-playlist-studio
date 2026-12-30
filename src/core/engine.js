@@ -1,5 +1,6 @@
 import { buildProfile, engagement, estimateDurations } from './profile.js';
 import { buildNeighbors } from './neighbors.js';
+import { actsIn } from './credits.js';
 import { table } from './text.js';
 
 /** Everything the recommender needs, computed once per library. `asOf` rewinds it for backtests. */
@@ -9,7 +10,7 @@ export function createEngine(library, { asOf, genres = {}, feedback = null, neve
   if (muted && (muted.songs?.size || muted.artists?.size)) signals = mute(library, signals, muted);
   const profile = buildProfile(library, { asOf, signals });
   return {
-    library, signals, heard, profile, genres: table(genres), feedback, never,
+    library, signals, heard, profile, genres: table(genres), feedback, never, acts: actsIn(profile, never),
     neighbors: buildNeighbors(library, signals, { end: profile.end }),
     index: new Map(library.tracks.map((t, i) => [t.key, i])),
   };

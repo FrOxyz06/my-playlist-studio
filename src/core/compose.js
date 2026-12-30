@@ -1,3 +1,4 @@
+import { alreadyPlayed, unwanted } from './credits.js';
 import { artistKey, songKey } from './text.js';
 import { DAY, FEATURES, RECENT_DAYS } from './profile.js';
 import { related, similarity } from './neighbors.js';
@@ -194,7 +195,8 @@ export function compose(engine, options = {}, pool = []) {
 
   // Locked songs hold their positions. Chosen songs open the playlist.
   const slots = new Array(length).fill(null), used = new Set(recipe.exclude), perArtist = new Map();
-  const claim = (track) => { used.add(track.key); const a = artistKey(track.artist); perArtist.set(a, (perArtist.get(a) || 0) + 1); };
+  const actOf = (track) => track.act ?? engine.acts.key(track.artist);
+  const claim = (track) => { used.add(track.key); const a = actOf(track); perArtist.set(a, (perArtist.get(a) || 0) + 1); };
   for (const track of recipe.beside || []) claim(track); // songs already in the playlist, when looking for a replacement
   placeLocked(slots, recipe.locked, claim);
   for (const seed of recipe.beside ? [] : recipe.seeds) {
@@ -213,7 +215,7 @@ export function compose(engine, options = {}, pool = []) {
   const familiar = [];
   for (let s = 0; s < profile.count; s++) {
     const track = library.tracks[s], artist = profile.artists[profile.artistOf[s]];
-    if (!profile.loved[s] || used.has(track.key) || never.songs.has(track.key) || never.artists.has(artist.key)) continue;
+    if (!profile.loved[s] || used.has(track.key) || unwanted(never, track)) continue;
     let score = base[s];
     if (window) {
       if (!window.inside[s]) continue;
@@ -226,8 +228,8 @@ export function compose(engine, options = {}, pool = []) {
     familiar.push({ s, own: chosenArtists.has(artist.key), songArtist: songArtists.has(artist.key), score: score * feedbackWeight(feedback, track.key, artist.key, clock) * jitter() });
   }
   const fresh = pool
-    .filter((t) => { const s = engine.index.get(t.key); return !used.has(t.key) && !never.songs.has(t.key) && !never.artists.has(artistKey(t.artist)) && (s === undefined || !profile.plays[s]); })
-    .map((t) => ({ track: t, score: t.score * feedbackWeight(feedback, t.key, artistKey(t.artist), clock) * jitter() }));
+    .filter((t) => !used.has(t.key) && !unwanted(never, t) && !alreadyPlayed(engine, t.artist, t.title))
+    .map((t) => ({ track: t, score: t.score * feedbackWeight(feedback, t.key, actOf(t), clock) * jitter() }));
 
   const wantNew = only ? 0 : Math.round(open * Math.max(0, Math.min(1, recipe.newness)));
   const newArtistCap = Math.min(cap, 2);
@@ -260,7 +262,7 @@ export function compose(engine, options = {}, pool = []) {
       for (const c of list) {
         if (c.score <= bestScore) break; // sorted, and the artist discount only lowers a score
         if (c.done) continue;
-        const key = artistKey(trackOf(c).artist), count = perArtist.get(key) || 0;
+        const key = actOf(trackOf(c)), count = perArtist.get(key) || 0;
         if (count >= (songArtists.has(key) ? Math.max(limit, ownLimit) : limit) || used.has(trackOf(c).key)) continue;
         const score = c.score / (limit === Infinity ? 1 : 1 + discount * count);
         if (score > bestScore) { best = c; bestScore = score; }
@@ -315,7 +317,7 @@ export function sequence(engine, slots, tracks, order, random = Math.random, ope
   if (list.length < 3) return list;
 
   const songs = list.map((t) => engine.index.get(t.key) ?? engine.index.get(t.via));
-  const artists = list.map((t) => artistKey(t.artist)), cache = new Map();
+  const artists = list.map((t) => t.act ?? engine.acts.key(t.artist)), cache = new Map();
   const distance = (a, b) => {
     const id = a < b ? a * 1000 + b : b * 1000 + a;
     let d = cache.get(id);

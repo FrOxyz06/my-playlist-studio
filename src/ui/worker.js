@@ -94,14 +94,14 @@ async function discover(engine, recipe, report) {
 }
 
 /** What other listeners play beside chosen songs that are not in this history: strengths by song and by artist. */
-async function nearby(strangers) {
+async function nearby(known, strangers) {
   const near = new Map(), mine = epoch;
   if (!lookups || sample) return near;
   await Promise.all(strangers.map(async (seed) => {
     const answer = await api('similar', seed, mine).catch(() => null), songs = new Map(), artists = new Map();
     for (const list of answer?.lists || []) list.forEach((t, rank) => {
       const strength = 1 / (1 + rank / 10), raise = (map, key) => map.set(key, Math.max(map.get(key) || 0, strength));
-      raise(songs, songKey(t.artist, t.title)); raise(artists, artistKey(t.artist));
+      raise(songs, songKey(t.artist, t.title)); raise(artists, known.acts.key(t.artist));
     });
     if (songs.size) near.set(seed.key ?? songKey(seed.artist, seed.title), { songs, artists });
   }));
@@ -198,7 +198,7 @@ const actions = {
     let pool = [], reached = true;
     if (recipe.newness > 0 && !sample && lookups) ({ pool, reached } = await discover(known, recipe, report));
     const strangers = engine ? recipe.seeds.filter((s) => s.type === 'song' && resolveSong(engine, s) === undefined && !engine.profile.artistIndex.has(artistKey(s.artist))) : [];
-    const near = strangers.length ? await nearby(strangers) : null;
+    const near = strangers.length ? await nearby(known, strangers) : null;
     const result = compose({ ...known, near, clock: Date.now() }, recipe, pool);
     // Say so when a chosen song has nothing to do with the rest, instead of letting it look like a match.
     const lost = strangers.find((s) => !library.tracks.some((t) => { const n = near.get(s.key); return n && (n.songs.has(t.key) || n.artists.has(artistKey(t.artist))); }));
@@ -220,7 +220,7 @@ const actions = {
     await saveTaste();
   },
   async feedback({ track, value }) {
-    const artist = artistKey(track.artist), clamp = (n) => Math.max(-4, Math.min(4, n));
+    const artist = track.act ?? (engine || bare()).acts.key(track.artist), clamp = (n) => Math.max(-4, Math.min(4, n));
     taste.songs[track.key] = clamp((taste.songs[track.key] || 0) + value);
     taste.artists[artist] = clamp((taste.artists[artist] || 0) + value / 3);
     if (value > 0) delete taste.shown[track.key];
