@@ -12,7 +12,7 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | --- | --- |
 | Baseline: engineering, design, testing, independent ratings | Done |
 | Home, artist pages, Artists and genres | Built, rejected by review (7 important problems), being fixed |
-| Reliability and editing | Built, in review |
+| Reliability and editing | Approved in the second review, merged |
 | Lookups: genres, artist pictures, discovery, search, right covers | Running |
 | Recommendations: guests, simple baselines, discovery test, fast reopening | Running |
 | Saving to Spotify and YouTube | Running |
