@@ -11,14 +11,17 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Task | State |
 | --- | --- |
 | Baseline: engineering, design, testing, independent ratings | Done |
-| Home, artist pages, Artists and genres | Approved, being joined with saving |
+| Home, artist pages, Artists and genres | Approved, merged |
 | Reliability and editing | Approved in the second review, merged |
 | Lookups: genres, artist pictures, search, right covers | Approved in the third check, merged |
 | Artist page data: short text, albums, similar artists, links | Approved. Speed, links and stricter similar artists being improved |
-| Covers that do not wait for one slow service | Running |
+| Covers that do not wait for one slow service | Built, not reviewed yet. First big cover after 1.1 s in one live run |
+| Artist page with short text, albums and similar artists | Running |
+| Consent: say that song names go to Wikidata, and ask people who agreed to the older text once | Running, must be done before anything ships |
+| Permission rules for agents | Active, see [CLAUDE.md](../CLAUDE.md) |
 | Recommendations: guests, simple baselines, discovery test, fast reopening | Approved, merged. Artist countries come too late for the first list; being fixed in the lookups |
 | Saving to Spotify and YouTube | Approved in the fourth check, merged. Rejected twice before for losing songs added by hand. Simulated accounts only |
-| Settings, search, *Your listening* and *Make* after the design specification | Approved, being joined with saving |
+| Settings, search, *Your listening* and *Make* after the design specification | Approved, merged |
 | Combining, full test, second rating | Later |
 
 ## Decisions of this round
@@ -36,7 +39,7 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Problem | Found by | State |
 | --- | --- | --- |
 | Famous artists have no genre although lookups are on | Owner | One song decides per artist: songs with guests find nothing, and that answer is never retried. Three errors in a row also stop the lookup without a word. Fixed: 15 of 15 right in the reviewer's live test |
-| No artist has a picture, and *Your genres* is a bare form | Owner | Pictures found: 14 of 15 right, none wrong, in the reviewer's live test. Screens in review |
+| No artist has a picture, and *Your genres* is a bare form | Owner | Pictures found: 14 of 15 right, none wrong, in the reviewer's live test. Screens merged |
 
 ## Ratings
 
@@ -50,7 +53,7 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 ## Waiting for the owner
 
 - Whether the app may name this public repository when it asks MusicBrainz and Wikimedia, as both request
-- Uploading the new main page and cover fix to the 2.0 branch
+- Uploading everything since the last upload to the 2.0 branch
 - YouTube sign-in with a real account, and one save to a real test playlist on each service
 - Spotify's official logo file, which someone has to download after accepting its rules
 - Signed updates: own offline key, or SignPath, which needs an open-source license
