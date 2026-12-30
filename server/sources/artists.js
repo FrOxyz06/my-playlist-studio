@@ -49,8 +49,8 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
   }
 
   const inQuotes = (text) => '"' + text.replace(/["\\]/g, ' ') + '"';
-  /** MusicBrainz' answer to who leads a song of this title. Null when two artists of the name do. */
-  const byRecording = (artist, title) => cached('artist-by-song', artist + '\n' + title, async () => {
+  /** MusicBrainz' answer to who leads a song of this title: { id }, { several } when two artists of the name do, or null. */
+  const byRecording = (artist, title) => cached('song-leader', artist + '\n' + title, async () => {
     const query = `recording:${inQuotes(plainTitle(title))} AND artist:${inQuotes(artist)}`;
     const { recordings = [] } = (await patiently(MUSICBRAINZ + 'recording?' + new URLSearchParams({ query, limit: '50', fmt: 'json' }))) || {};
     const wanted = songKey(artist, plainTitle(title)), me = artistKey(artist), ids = new Set();
@@ -59,7 +59,7 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
       const fits = typeof name === 'string' && songKey(artist, name) === wanted && names.some((n) => artistKey(n) === me);
       if (fits && MBID.test(first.artist?.id)) ids.add(first.artist.id);
     }
-    return ids.size === 1 ? [...ids][0] : null;
+    return ids.size > 1 ? { several: true } : ids.size ? { id: [...ids][0] } : null;
   });
   /** The only artist of this name or alias in MusicBrainz. If the list is longer than one answer, or holds two, nobody can tell. */
   const byName = (artist) => cached('only-artist', artist, async () => {
@@ -70,7 +70,10 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
     return same.length === 1 && count <= 100 ? same[0].id : null;
   });
   /** The slow way to tell who is meant: by a song, and only then by a name nobody else has. */
-  const slowlyWho = async (artist, title) => (await byRecording(artist, title)) || byName(artist);
+  async function slowlyWho(artist, title) {
+    const lead = await byRecording(artist, title);
+    return lead ? lead.id || null : byName(artist);
+  }
 
   const askFacts = together(async (ids) => {
     const rows = await askWikidata(json, FACTS([...new Set(ids)])), common = new Map();

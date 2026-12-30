@@ -8,6 +8,7 @@ import { ALBUMS, askWikidata, SPOTIFY_ID } from './wikidata.js';
 
 const SPOTIFY_IMAGES = /^https:\/\/([a-z0-9-]+\.)+(spotifycdn\.com|scdn\.co)\//;
 const SPOTIFY = 'https://open.spotify.com/', TOGETHER = 25, IN_MEMORY = 300;
+const ARCHIVE = 'coverartarchive.org';
 // A list on screen does not wait longer to learn which record was the original, or for its cover.
 const ALBUM_PATIENCE = 3000, ARCHIVE_PATIENCE = 4000;
 const COLLECTION = new RegExp('\\b(hits|best of|greatest|essentials?|ultimate|anthology|collection|tribute|karaoke|undercover|various|'
@@ -137,10 +138,12 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
         // any collection.
         const [on, any] = await Promise.all([song.album, ''].map((album) => spotifyIds([artist, plainTitle(title), album]))).catch(() => []);
         if (any?.length > 1 && on?.join() === any.join()) {
-          // The original is known and only its picture is late. Better none now than a collection's: the page asks again.
-          const late = new Error('late'), image = await within(ARCHIVE_PATIENCE, archived(song.release).catch(() => late), late);
-          if (image === late) throw late;
-          if (image) return 'archive:' + song.release;
+          // The original is known and only its picture is late. Better none now than a collection's: the page asks again. But when the
+          // archive will not give it for a long time, Spotify's card stands in, and the archive is asked again another day.
+          const late = new Error('late'), image = await within(ARCHIVE_PATIENCE, archived(song.release).catch((error) => error), late);
+          const away = image?.host === ARCHIVE && (image.refused || image.wait > 60);
+          if (away) sure = false; else if (image instanceof Error) throw late;
+          else if (image) return 'archive:' + song.release;
         }
       }
       return (await spotifyUri(artist, title))?.replace('spotify:', '') || null;
@@ -167,7 +170,7 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     return found ? fs.readFile(target).catch(() => null) : null;
   }
   async function archivePicture(what) {
-    const response = await polite('https://coverartarchive.org/' + what + '/front-250', { lane: 'covers' });
+    const response = await polite('https://' + ARCHIVE + '/' + what + '/front-250', { lane: 'covers' });
     if (response.status === 404) return null;
     if (!response.ok || !/^image\/(jpeg|png)/.test(response.headers.get('Content-Type') || '')) throw new Error('No image');
     return readBytes(response, 2_000_000);

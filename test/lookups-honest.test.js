@@ -285,3 +285,43 @@ test('artist pictures: a tiny one gives way to a free photo, and a photo that mu
   assert.equal(await faces({ width: 0, author: null }).artistPhoto('Nico', 'S'), null);
   assert.equal((await faces({ width: 0, author: null, licence: 'Public domain' }).artistPhoto('Nico', 'S')).source, 'commons');
 });
+
+test('one refused picture is one failure; three different ones in a row mean the host says no', async () => {
+  for (const host of ['coverartarchive.org', 'thumb.wikimedia.org', 'upload.wikimedia.org', 'image-cdn-ak.spotifycdn.com']) {
+    let asked = 0;
+    const fetch = async (url) => { asked++; return url.includes('bad') ? refuse(403) : picture('ok'); };
+    const net = createNet({ cacheDir: folder('pic'), pace: { [host]: 0 }, fetch }), get = net.begin((what) => net.polite(`https://${host}/${what}`));
+    for (let i = 0; i < 4; i++) await assert.rejects(get('bad1'));
+    assert.equal((await get('good')).status, 200, host);
+    await assert.rejects(get('bad1')); await assert.rejects(get('bad2')); await get('good');
+    for (const bad of ['bad1', 'bad2', 'bad3']) await assert.rejects(get(bad));
+    const before = asked;
+    await assert.rejects(get('good'), (error) => error.wait > 3500); assert.equal(asked, before);
+  }
+});
+test('covers: while the archive rests, Spotify’s card stands in and is not remembered', async () => {
+  let resting = true;
+  const { s } = sources(({ host, path: p, body, query }) => {
+    if (p.includes('acr-lookup')) return lookup(body, Object.fromEntries(['A', 'B'].map((t) => ['Elton John|' + t, { artist: mbid(1), release: 'Record' }])));
+    if (p.includes('spotify-id')) return body.map((q) => ({ ...q, spotify_track_ids: [spotifyId('hits'), spotifyId('more')] }));
+    if (p === '/oembed') return { title: 'Hits', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/' + query.get('url').split('/').pop() };
+    if (host === 'coverartarchive.org') return resting ? refuse(429, '3600') : picture('original');
+    return p === '/sparql' ? rows([]) : picture('card');
+  });
+  await s.artwork('Elton John', 'A').catch(() => {});
+  assert.equal((await s.artwork('Elton John', 'B')).toString(), 'card');
+  resting = false;
+  assert.equal((await after(2 * HOUR, () => s.artwork('Elton John', 'B'))).toString(), 'original');
+});
+test('a service that cannot read anything is not asked in ever smaller pieces', async () => {
+  const { s, count } = sources(({ path: p }) => (p.includes('acr-lookup') ? refuse(400) : p === '/sparql' ? rows([]) : []));
+  const group = Array.from({ length: 25 }, (_, i) => ({ name: 'Artist ' + i, songs: ['Song'] }));
+  assert.ok((await s.genres(group)).every((a) => a.failed));
+  assert.equal(count('acr-lookup'), 3);
+});
+test('genres: two artists of one name found by the song are not looked for by name as well', async () => {
+  const by = (id) => ({ title: 'Obia', 'artist-credit': [{ name: 'Prince', artist: { id: mbid(id), name: 'Prince' } }] });
+  const { s, calls } = sources(({ path: p }) => (p === '/sparql' ? rows([]) : p.endsWith('/recording') ? { recordings: [by(1), by(2)] } : []));
+  assert.deepEqual(await s.genres([{ name: 'Prince', songs: ['Obia'] }], { deep: true }), [{ genres: null }]);
+  assert.deepEqual(calls.filter((c) => c.host === 'musicbrainz.org').map((c) => c.path.split('/').pop()), ['recording']);
+});
