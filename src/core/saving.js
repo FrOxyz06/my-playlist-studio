@@ -50,7 +50,9 @@ export function changes(before, now) {
   for (const id of before) count.set(id, (count.get(id) || 0) + 1);
   for (const id of now) if (count.get(id)) count.set(id, count.get(id) - 1); else added.push(id);
   const removed = [...count].flatMap(([id, n]) => Array(n).fill(id));
-  const moved = minus(before, removed).join() !== minus(now, added).join();
+  // Of two copies either may be the new one, so both are tried before this is called another order.
+  const rests = (list, gone) => [minus(list, gone), minus([...list].reverse(), gone).reverse()].map((x) => x.join());
+  const moved = !rests(before, removed).some((x) => rests(now, added).includes(x));
   return { added, removed, moved, size: added.length + removed.length + (moved ? 1 : 0) };
 }
 
@@ -92,7 +94,7 @@ export function summary(record, address) {
 }
 
 /**
- * `service`: name, address(id), create(plan), find(doubt, known) → { id } when certain, { maybe } or {}, read(id) → { name, privacy, list } or null, describe(id, changes),
+ * `service`: name, address(id), create(plan), find(doubt, known) → { id } when certain, { maybe } or {}, read(id) → { name, privacy, list, version } or null, version(id), describe(id, changes),
  * next(list, target, record) → { step, value } or null, apply(id, step, value, record), fixed(id), and what its errors mean: `trouble(error)`
  * gives 'busy', 'missing', 'unordered', 'there', 'refused', 'unavailable' or null. `load(key)` and `store(key, record)` keep the records.
  */
@@ -152,9 +154,16 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
       moved: ask.moved || found.moved, name: found.name ?? (ask.name === now.name ? ask.name : null),
       privacy: found.privacy ?? (ask.privacy === now.privacy ? ask.privacy : null) };
   }
-  const ask = (now, r, c, more) => known('changed', `“${now.name}” was changed on ${where}.`, { url: address(r.id), shown: print(now),
-    changes: { added: c.added.length, removed: c.removed.length, moved: c.moved, name: c.name, privacy: c.privacy,
-      fixed: now.list.filter((e) => service.fixed?.(e.id)).length, ...more } });
+  /** The question. `changes` also says how many songs Replace would `lose`, and whether nothing would be left with Keep. */
+  function ask(now, r, plan, found, c = found) {
+    const kept = structuredClone(r), ours = new Set([...r.placed, ...(found.sure ? r.step?.fresh || [r.step?.add] : []), ...plan.ids]), first = new Set();
+    accept(kept, now, found);
+    const left = merge([...now.list, ...kept.rest.map((id) => ({ id }))], { ...kept, ids: plan.ids.filter((id) => !kept.refused.includes(id)) });
+    const loses = [...now.list, ...kept.rest.map((id) => ({ id }))].filter(({ id }) => { const own = ours.has(id) && !first.has(id); first.add(id); return !own; }).length;
+    return known('changed', `“${now.name}” was changed on ${where}.`, { url: address(r.id), shown: print(now),
+      changes: { added: c.added.length, removed: c.removed.length, moved: c.moved, name: c.name, privacy: c.privacy, loses, empty: !left.length,
+        fixed: now.list.filter((e) => service.fixed?.(e.id)).length } });
+  }
   const print = ({ name, privacy, list }) => JSON.stringify([name, privacy, list.map((e) => e.id)]);
 
   /**
@@ -176,8 +185,9 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
     const c = undecided(found, during ? null : r.ask, now);
     const any = !!(c.added.length || c.removed.length || c.moved || c.name !== null || c.privacy !== null);
     if (any && !quiet && !(answered() && (theirs === 'replace' || !now.list.some((e) => service.fixed?.(e.id))))) {
+      const question = ask(now, r, plan, found, c);
       if (found.sure) { confirm(r); await store(key, r); } // known from now on, whatever happens until the answer
-      throw ask(now, r, c);
+      throw question;
     }
     accept(r, now, found);
     if (any && theirs === 'replace') r.ask = { added: c.added, removed: c.removed, moved: c.moved, name: c.name, privacy: c.privacy };
@@ -217,9 +227,10 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
     r.step = null;
   }
 
-  async function run(key, r, plan, { theirs = null, shown, continued = false, putBack = false } = {}) {
-    let list = [], owed = [], now = null, wrote = !r.id, worked = false, tries = 0, misses = 0, target, old;
+  async function run(key, r, plan, { theirs = null, shown, continued = false, putBack = false, retry = false } = {}) {
+    let list = [], owed = [], now = null, wrote = !r.id, worked = false, tries = 0, misses = 0, looks = 0, target, old;
     const exact = theirs === 'replace', refusals = [], there = new Set(), put = () => store(key, r);
+    const skip = new Set(retry ? [] : r.refused); // what is not even tried
     if (!r.id) { r.want = plan; await create(key, r, plan); }
     else ({ list, owed, now } = await look(key, r, plan, { theirs, shown, quiet: putBack }));
     const has = (field) => {
@@ -231,23 +242,24 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
       const before = [...list, ...owed];
       old = new Set(before);
       target = putBack ? before : merge(before, { ...r, ids: plan.ids, exact })
-        .filter((e) => old.has(e) || !(r.refused.includes(e.id) || there.has(e.id)));
+        .filter((e) => old.has(e) || !(skip.has(e.id) || there.has(e.id)));
     };
     const held = () => { const got = new Set([...r.seen.ids, ...there]); return plan.ids.filter((id) => got.has(id)).length; };
     aim();
-    if (!target.length && !putBack && (list.length || r.out.length)) throw ask(now, r, { added: [], removed: r.out, moved: false, name: null, privacy: null }, { empty: true });
-    if (name !== r.seen.name || (r.seen.privacy !== null && privacy !== r.seen.privacy)) {
-      const details = { name, privacy };
-      r.step = { details };
-      await put();
-      const is = await service.describe(r.id, { ...details, privacyChanged: privacy !== r.seen.privacy });
-      r.seen = { ...r.seen, name: is?.name ?? name, privacy: is?.privacy ?? null };
-      r.step = null; wrote = true;
-    }
+    if (!target.length && !putBack && now && (list.length || r.out.length)) throw ask(now, r, plan, compare(r, now), { added: [], removed: r.out, moved: false, name: null, privacy: null });
     for (let next; (next = service.next(list, target, r));) {
       const { step, value } = next;
+      if (step.over) {
+        if (!exact && list.some((e) => service.fixed?.(e.id))) throw ask(now, r, plan, compare(r, now));
+        // The list is about to be replaced as a whole. If anything happened to it since the look, look again instead.
+        if (now?.version && (await service.version(r.id)) !== now.version) {
+          if (++looks > 3) throw new Error(`The playlist keeps changing on ${where}. Try again in a moment.`);
+          ({ list, owed, now } = await look(key, r, plan, { during: true, quiet: putBack }));
+          aim();
+          continue;
+        }
+      }
       if (step.write) {
-        if (!exact && step.at === 0 && list.some((e) => service.fixed?.(e.id))) throw ask(now, r, compare(r, now));
         const left = target.slice(step.at + value.length).filter((e) => old.has(e));
         Object.assign(step, { fresh: value.filter((e) => !old.has(e)).map((e) => e.id), rest: left.map((e) => e.id) });
         const stays = new Set(target);
@@ -258,7 +270,7 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
       await put();
       try {
         const made = await service.apply(r.id, step, value, r);
-        if (step.add) value.item = made ?? null;
+        if (step.add) { value.item = made ?? null; r.refused = r.refused.filter((id) => id !== step.add); }
         list = after(list, step, value);
         confirm(r);
         if (step.write) for (const e of value) old.add(e);
@@ -271,9 +283,11 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
         else if (what === 'there') { there.add(step.add); aim(); }
         else if (['refused', 'unavailable'].includes(what) && step.add) {
           // Leave this one out and carry on. If the service takes nothing at all, the songs are not the problem.
-          r.refused.push(step.add);
-          if (what === 'refused') refusals.push(step.add);
-          const none = plan.ids.every((id) => r.refused.includes(id));
+          // A video that was refused before says nothing about the service today.
+          if (what === 'refused' && !r.refused.includes(step.add)) refusals.push(step.add);
+          skip.add(step.add);
+          r.refused = [...new Set([...r.refused, step.add])];
+          const none = plan.ids.every((id) => skip.has(id));
           if (refusals.length && !worked && (none || refusals.length >= 10)) {
             r.refused = r.refused.filter((id) => !refusals.includes(id));
             await put(); throw error;
@@ -289,6 +303,15 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
           aim();
         } else throw error;
       }
+    }
+    // Last, because the time between the look and the first write should be short.
+    if (name !== r.seen.name || (r.seen.privacy !== null && privacy !== r.seen.privacy)) {
+      const details = { name, privacy };
+      r.step = { details };
+      await put();
+      const is = await service.describe(r.id, { ...details, privacyChanged: privacy !== r.seen.privacy });
+      r.seen = { ...r.seen, name: is?.name ?? name, privacy: is?.privacy ?? null };
+      r.step = null; wrote = true;
     }
     if (putBack) return null;
     const count = held(), left = plan.ids.filter((id) => !r.seen.ids.includes(id) && !there.has(id));
@@ -313,7 +336,7 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
    * 'update' and only copied with 'new'. `theirs` answers a 'changed' error for the state it had `shown`, and only for this one save.
    */
   async function save(key, plan, { mode = null, theirs = null, shown } = {}) {
-    let r = structuredClone(load(key)), found = false;
+    let r = structuredClone(load(key)), found = false, retry = false;
     if (r) for (const at of [r, r.before]) if (at) Object.assign(at, { rest: at.rest || [], ask: at.ask || null, given: at.given || null });
     if (r?.doubt && mode === 'update' && r.before) r = r.before;
     else if (r?.doubt) found = await settle(key, r).catch((error) => {
@@ -328,9 +351,9 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
       r = blank(plan, r?.id ? { ...r, want: null } : r?.before ?? null);
     } else if (r.id && !same(r.asked, plan)) {
       if (!open && mode !== 'update') throw known('saved', 'This playlist is already on ' + where + '.');
-      if (!same(r.want, plan)) r.refused = [];
-    } else if (mode === 'update') r.refused = []; // asked for by hand, so refused songs get another chance
-    return run(key, r, plan, { theirs, shown, continued: open && !!r.id });
+      retry = !same(r.want, plan);
+    } else if (mode === 'update') retry = true; // asked for by hand, so refused songs get another chance
+    return run(key, r, plan, { theirs, shown, continued: open && !!r.id, retry });
   }
   /** Stop working on an unfinished save. What was made, or may have been made, stays known. */
   async function setAside(key) {

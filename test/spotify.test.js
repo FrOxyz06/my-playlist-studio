@@ -197,6 +197,12 @@ test('a refused or unreachable Spotify leaves no doubt behind, and keeps what wa
   await assert.rejects(save(), /denied/); assert.deepEqual(sent().spotify, {}); route = answer; await save(); const before = sent();
   route = () => { throw new Error('offline'); }; await assert.rejects(save({ name: 'New', mode: 'new' }), /could not be reached/); assert.deepEqual(sent(), before);
 });
+test('a song Spotify swapped for another release of itself is still the one that was sent', async () => {
+  const { state, save } = await saving(), answer = route; await save();
+  route = async (url, options) => { const r = answer(url, options); if (!/items\?/.test(url) || (options?.method || 'GET') !== 'GET') return r;
+    const page = await r.json(); page.items = page.items.map(({ item }) => ({ item: { uri: uri(900), linked_from: { uri: item.uri } } })); return ok(page); };
+  assert.equal((await save({ mode: 'update' })).already, true); assert.deepEqual(state.items, [uri(1), uri(2)]);
+});
 test('files that only exist on someone’s computer cannot be kept, so that is said instead of losing them', async () => {
   const { state, save } = await saving(); await save(); state.items.push('spotify:local:a:b:c:1');
   await assert.rejects(save({ mode: 'update', theirs: 'keep' }), (e) => e.known === 'changed' && e.changes.fixed === 1); assert.equal(state.items.length, 3);

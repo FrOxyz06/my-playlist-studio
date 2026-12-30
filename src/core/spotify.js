@@ -14,7 +14,7 @@ const CLIENT = /^[a-f0-9]{32}$/i, ID = /^[A-Za-z0-9]{1,64}$/;
 const NOTE = 'Made with Playlist Studio'; // the description of playlists made here
 export const DEFAULT_CLIENT = '174eb68079f34f59b1b4ab135823aa20';
 export const SPOTIFY_ACTIONS = ['status', 'resume', 'begin', 'disconnect', 'loadProfile', 'accounts', 'switchTo', 'removeAccount', 'search', 'cover', 'find', 'near', 'create', 'rename', 'fill',
-  'look', 'lookFor'];
+  'look', 'version', 'lookFor'];
 
 const base64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const nonce = () => base64(crypto.getRandomValues(new Uint8Array(32)));
@@ -246,7 +246,7 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
   /** A playlist as it is on Spotify now, or null when it is gone. Deleting one there only takes it out of the library. */
   async function look({ id } = {}) {
     if (!ID.test(id || '')) throw new Error('Invalid playlist.');
-    const about = await api('/playlists/' + id + '?fields=name,public').catch(missing);
+    const about = await api('/playlists/' + id + '?fields=name,public,snapshot_id').catch(missing);
     if (!about) return null;
     const kept = await api('/me/library/contains?uris=spotify:playlist:' + id).catch(() => null);
     if (kept?.[0] === false) return null;
@@ -258,7 +258,12 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
       uris.push(...songs.map((song) => song?.linked_from?.uri || song?.uri || null));
       total = songs.length ? page.total : 0;
     }
-    return { ...details(about), uris };
+    return { ...details(about), version: about.snapshot_id || null, uris };
+  }
+  /** The number of the playlist's present state. Any change gives it a new one. */
+  async function version({ id } = {}) {
+    if (!ID.test(id || '')) throw new Error('Invalid playlist.');
+    return (await api('/playlists/' + id + '?fields=snapshot_id').catch(missing))?.snapshot_id || null;
   }
   /**
    * Playlists of this account with this name: one of them may be the one whose creation was never confirmed. `ours` says whether the app's
@@ -275,11 +280,11 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
     return found.map((p) => ({ id: p.id, empty: (p.items || p.tracks)?.total === 0, ours: p.description ? p.description === NOTE : null }));
   }
   const EPISODE = /^spotify:episode:[A-Za-z0-9]{22}$/; // someone may have added one by hand
-  /** Add up to 100 songs. The first batch replaces the contents, which makes repeating it harmless. */
+  /** Add up to 100 songs. With `first` they replace the contents. */
   async function fill({ id, uris, first } = {}) {
     if (!ID.test(id || '') || !Array.isArray(uris) || !uris.length || uris.length > 100 || !uris.every((uri) => isTrackUri(uri) || EPISODE.test(uri))) throw new Error('Invalid playlist.');
     await api('/playlists/' + id + '/items', { method: first ? 'PUT' : 'POST', body: JSON.stringify({ uris }) });
   }
   return { status, resume, begin, expects, finish, disconnect, loadProfile, accounts, switchTo, removeAccount, search, cover, find, near, create, rename, fill,
-    look, lookFor };
+    look, version, lookFor };
 }

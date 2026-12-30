@@ -43,13 +43,13 @@ export function sendToSpotify(playlist, save) {
       if (name !== offered) { playlist.name = name; playlist.named = true; }
       run(mode);
     };
-    show(error && problem(error), error?.url && h('p', {}, link('Open that playlist', error.url)), h('p', {}, ...situation(unfinished, saved)),
+    show(error && problem(error), error?.url && h('p', {}, link('Open that playlist', error.url)), !error?.url && h('p', {}, ...situation(unfinished, saved)),
       field('Name', input),
       spotify.canPublish() && h('div', { class: 'field' }, h('span', { class: 'toggle-label' }, 'Who can find it'),
         segmented('visibility', 'Who can find it', [[false, 'Only you'], [true, 'Public on your profile']], isPublic,
           (v) => { isPublic = v; })),
       spotify.profile() && h('p', { class: 'hint' }, 'Saving to ' + spotify.profile().display_name + '.'),
-      h('div', { class: 'sheet-actions' }, buttons(unfinished, saved, start)));
+      h('div', { class: 'sheet-actions' }, buttons(unfinished, saved, start, !!error?.url)));
     input.select();
   }
   /** What an earlier save left behind, in words. */
@@ -59,9 +59,9 @@ export function sendToSpotify(playlist, save) {
       + (unfinished.owed ? ' ' + plural(unfinished.owed, 'song') + ' that were in it before are put back then.' : '')];
     return saved ? ['This playlist is already on Spotify as ', link('“' + saved.name + '”', saved.url), '.'] : [];
   }
-  function buttons(unfinished, saved, start) {
-    if (unfinished) return [(saved || unfinished.uncertain) && button('Save as a new playlist', start('new')),
-      button(unfinished.uncertain ? 'Look and continue' : 'Finish saving', start(null), { kind: 'primary' })];
+  function buttons(unfinished, saved, start, found) {
+    if (unfinished) return [(saved || unfinished.uncertain) && button('Save as a new playlist', start('new'), { kind: found ? 'primary' : undefined }),
+      button(unfinished.uncertain ? 'Look again' : 'Finish saving', start(null), { kind: found ? undefined : 'primary' })];
     if (!saved) return button('Save to Spotify', start(null), { kind: 'primary' });
     const complete = playlist.tracks.every((t) => t.uri && !t.unchecked);
     return againButtons({ share: complete ? overlap(saved.ids, linksOf(playlist.tracks)) : null, update: start('update'),

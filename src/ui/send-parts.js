@@ -44,17 +44,20 @@ export function outcome(service, result, { have, total, to, who }) {
 
 /** Somebody changed the playlist on the website. What to do with that is their choice. */
 export function changedThere(service, { changes, url }, { keep, replace, copy }) {
-  const { added, removed, moved, name, privacy, fixed, empty } = changes;
+  const { added, removed, moved, name, privacy, fixed, empty, loses } = changes, keeps = !fixed && !empty;
   const what = [added && plural(added, 'song') + ' added', removed && plural(removed, 'song') + ' removed', moved && 'a different order',
     name !== null && 'a new name, “' + name + '”',
     privacy && 'now ' + { private: 'private', public: 'public', unlisted: 'open to anyone with the link' }[privacy]].filter(Boolean);
   const choice = (label, text, run, kind) => h('div', { class: 'decision' }, h('span', { class: 'hint' }, text), button(label, run, { kind }));
-  return [h('p', {}, link('This playlist', url), ' was changed on ' + service + ' since the last save' + (what.length ? ': ' + what.join(', ') : '') + '.'),
+  return [h('p', {}, link('This playlist', url), what.length ? ' was changed on ' + service + ' since the last save: ' + what.join(', ') + '.' : ' is on ' + service + '.'),
     h('div', { class: 'decisions' },
-      fixed ? h('p', { class: 'hint' }, plural(fixed, 'song') + ' in it cannot be written back by an app, such as files from a computer, so those changes cannot be kept in an update.')
-        : empty ? h('p', { class: 'hint' }, 'With those changes no song would be left.') : choice('Keep those changes', 'Adds what is new here and leaves the changes alone.', keep, 'primary'),
-      choice('Replace them', 'Makes it exactly like the playlist in this app.', replace),
-      choice('Save as a new playlist', 'Leaves that one as it is.', copy))];
+      fixed ? h('p', { class: 'hint' }, plural(fixed, 'song') + ' in it cannot be written back by an app, such as files from a computer, so an update cannot keep '
+        + (fixed > 1 ? 'them.' : 'it.'))
+        : empty ? h('p', { class: 'hint' }, 'If those changes were kept, no song would be left.')
+          : choice('Keep those changes', 'Adds what is new here and leaves the changes alone.', keep, 'primary'),
+      choice(what.length ? 'Replace them' : 'Replace it', (loses ? 'Removes ' + plural(loses, 'song') + ' that this app did not add there, and makes' : 'Makes')
+        + ' it exactly like the playlist in this app.', replace),
+      choice('Save as a new playlist', 'Leaves that one as it is.', copy, keeps ? undefined : 'primary'))];
 }
 /** It was looked for more than once. It is still remembered, because this may pass. */
 export const goneThere = (error, { look, copy }) => [problem(error),

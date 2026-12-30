@@ -200,12 +200,12 @@ export function sendToYouTube(playlist, save) {
     const text = uncertain ? `YouTube never confirmed that it created “${name}”. The app looks for it on your channel first, and only makes one if there is none.`
       : `“${name}” has ${done} of ${total} songs. Continuing ${update ? 'finishes the changes to' : 'adds the rest to'} the same playlist, with no repeats.`;
     show(error && (error.known !== 'uncertain' || error.url) && problem(error), error?.url && h('p', {}, link('Open that playlist', error.url)),
-      h('p', {}, text),
+      !error?.url && h('p', {}, text),
       !uncertain && h('progress', { max: total, value: done, 'aria-label': 'Songs saved' }),
       h('p', { class: 'hint' }, uncertain ? 'If you stop, the app still looks for it the next time you save.'
         : 'If you stop, the playlist stays on YouTube as it is now. Saving again later goes on with it.'),
-      h('div', { class: 'sheet-actions' }, button('Stop this save', stop), uncertain && button('Save as a new playlist', () => saveAll('resume', { mode: 'new' })),
-        button(uncertain ? 'Look and continue' : 'Continue saving', () => saveAll('resume', {}), { kind: 'primary' })));
+      h('div', { class: 'sheet-actions' }, button('Stop this save', stop), uncertain && button('Save as a new playlist', () => saveAll('resume', { mode: 'new' }), { kind: error?.url ? 'primary' : undefined }),
+        button(uncertain ? 'Look again' : 'Continue saving', () => saveAll('resume', {}), { kind: error?.url ? undefined : 'primary' })));
   }
   const stop = async () => { try { await youtube('abandon'); begin(); } catch (e) { unfinished(e); } };
   async function saveAll(action, value) {

@@ -68,12 +68,13 @@ function world() {
     loadProfile: () => ({ id: w.me }),
     create: ({ name, isPublic }) => { const id = 'P' + ++w.made; w.lists[id] = { owner: w.me, name, privacy: isPublic ? 'public' : 'private', uris: [] }; return { id, name, privacy: w.lists[id].privacy }; },
     rename: ({ id, name, isPublic }) => { Object.assign(w.lists[id], { name, privacy: isPublic ? 'public' : 'private' }); return { name, privacy: w.lists[id].privacy }; },
-    look: ({ id }) => { const l = w.lists[id]; return l && !l.gone ? { name: l.name, privacy: l.privacy, uris: [...l.uris] } : null; },
+    look: ({ id }) => { const l = w.lists[id]; return l && !l.gone ? { name: l.name, privacy: l.privacy, version: act.version({ id }), uris: [...l.uris] } : null; },
+    version: ({ id }) => JSON.stringify([w.lists[id], w.touched]), // any change makes a new one
     lookFor: ({ name }) => Object.entries(w.lists).filter(([, l]) => l.owner === w.me && l.name === name).map(([id, l]) => ({ id, empty: !l.uris.length, ours: l.ours === undefined ? true : l.ours })),
     fill: ({ id, uris, first }) => { w.lists[id].uris = first ? [...uris] : [...w.lists[id].uris, ...uris]; },
   };
   w.api = createSpotify({ wait: async (ms) => { w.waits.push(ms); }, desktop: { onSpotifyReturn() {}, spotify: async (action, value) => {
-    const bad = w.fail(action, value); let result = null; if (!bad || bad.after) result = act[action](value);
+    w.before?.(action, value); const bad = w.fail(action, value); let result = null; if (!bad || bad.after) result = act[action](value);
     return bad ? { ok: false, error: 'boom', code: bad.code, ambiguous: !bad.code, status: status() } : { ok: true, value: result, status: status() };
   } } });
   let job = null;
@@ -127,7 +128,8 @@ test('Spotify: a rewrite that was cut off puts back what it had cut, also before
   for (const mode of ['update', 'new']) {
     const w = world(); await w.save({ uris: app }); w.lists.P1.uris.unshift(...theirs); let n = 0; w.fail = (a) => (a === 'fill' && ++n === 2 ? {} : null);
     await assert.rejects(w.save({ uris: app.slice(1), mode: 'update', theirs: 'keep' })); assert.equal(w.lists.P1.uris.length, 100);
-    w.fail = () => null; await w.save({ uris: app.slice(1), mode }); assert.deepEqual(w.lists.P1.uris, [...theirs, ...app.slice(1)]);
+    w.fail = () => null; w.lists.P1.name = 'Theirs';
+    if (mode === 'update') await assert.rejects(w.save({ uris: [...app.slice(1, 60)], mode }), (e) => e.changes.loses === 30); w.lists.P1.name = 'Mix'; await w.save({ uris: app.slice(1), mode }); assert.deepEqual(w.lists.P1.uris, [...theirs, ...app.slice(1)]);
   }
 });
 test('Keep and Replace are for one save only: a Replace that was cut off asks again', async () => {
@@ -156,4 +158,30 @@ test('Spotify: an unconfirmed playlist is only taken when it is certainly ours; 
 test('Spotify: without permission to look, a yes to a new playlist is enough', async () => {
   const w = world(); w.canRead = false; await w.as('anna'); w.fail = (a) => (a === 'create' ? {} : null); await assert.rejects(w.save(), known('uncertain')); w.fail = () => null;
   await assert.rejects(w.save(), known('permission')); await w.save({ mode: 'new' }); assert.equal(w.made, 1);
+});
+test('Spotify: a song added there while a save is under way is noticed before the list is replaced', async () => {
+  const w = world(); await w.save(); let once = 1;
+  w.before = (a) => { if (a === 'version' && once-- > 0) w.lists.P1.uris.push(uri(9)); };
+  await assert.rejects(w.save({ name: 'New', uris: [uri(1), uri(3)], mode: 'update' }), (e) => known('changed')(e) && e.changes.added === 1);
+  assert.deepEqual(w.lists.P1.uris, [uri(1), uri(2), uri(9)]); assert.equal(w.lists.P1.name, 'Mix', 'the name comes after the songs');
+  w.before = (a) => { if (a === 'version') w.touched = 1; }; // a change that is not about the songs only means another look
+  await w.save({ name: 'New', uris: [uri(1), uri(3)], mode: 'update', theirs: 'keep' }); assert.deepEqual(w.lists.P1.uris, [uri(1), uri(3), uri(9)]); assert.equal(w.lists.P1.name, 'New');
+});
+test('Spotify: an empty playlist is added to, never replaced', async () => {
+  const w = world(); w.before = (a) => { if (a === 'fill' && w.lists.P1.uris.length === 0) w.lists.P1.uris.push(uri(9)); };
+  await w.save(); assert.deepEqual(w.lists.P1.uris, [uri(9), uri(1), uri(2)]);
+});
+test('Spotify: of two copies the app drops only its own, also when the answer was lost and more changed', async () => {
+  const w = world(), next = { uris: [uri(2), uri(3)], mode: 'update' }; await w.save({ uris: [uri(1), uri(2), uri(3)] }); w.lists.P1.uris.push(uri(1));
+  w.fail = (a) => (a === 'fill' ? { after: true } : null); await assert.rejects(w.save({ ...next, theirs: 'keep' })); w.fail = () => null;
+  assert.deepEqual(w.lists.P1.uris, [uri(2), uri(3), uri(1)]); w.lists.P1.uris.unshift(uri(9));
+  await assert.rejects(w.save(next), known('changed')); await w.save({ ...next, theirs: 'keep' }); assert.deepEqual(w.lists.P1.uris, [uri(9), uri(2), uri(3), uri(1)]);
+});
+test('a copy put at the end is one song added, not another order', async () => {
+  const w = world(); await w.save(); w.lists.P1.uris.push(uri(1));
+  await assert.rejects(w.save({ mode: 'update' }), (e) => e.changes.added === 1 && e.changes.moved === false && e.changes.loses === 1);
+});
+test('Keep is not offered when it would leave nothing', async () => {
+  const w = world(); await w.save(); w.lists.P1.uris = [];
+  await assert.rejects(w.save({ mode: 'update' }), (e) => e.changes.empty === true && e.changes.removed === 2 && e.changes.loses === 0);
 });

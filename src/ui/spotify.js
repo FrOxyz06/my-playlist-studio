@@ -102,16 +102,17 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
     async read(id) {
       mayLook();
       const now = await call('look', { id });
-      return now && { name: now.name, privacy: now.privacy, list: now.uris.map((uri) => ({ id: uri, item: null })) };
+      return now && { name: now.name, privacy: now.privacy, version: now.version, list: now.uris.map((uri) => ({ id: uri, item: null })) };
     },
+    version: (id) => call('version', { id }),
     describe: (id, { name, privacy }) => call('rename', { id, name, isPublic: privacy === 'public' }),
     next(list, target) {
-      const begun = list.length > 0 && list.length <= target.length && list.every((e, i) => e.id === target[i].id);
+      const begun = list.length <= target.length && list.every((e, i) => e.id === target[i].id);
       if (begun && list.length === target.length) return null;
       const at = begun ? list.length : 0, value = target.slice(at, at + 100);
-      return { step: { write: value.map((e) => e.id), at }, value };
+      return { step: { write: value.map((e) => e.id), at, ...(begun ? {} : { over: true }) }, value }; // `over` replaces what is there
     },
-    apply: (id, { write, at }) => call('fill', { id, uris: write, first: at === 0 }),
+    apply: (id, { write, over }) => call('fill', { id, uris: write, first: !!over }),
   };
   /** What an earlier save of this playlist left in the account in use, as { unfinished, saved }. */
   async function earlier(sent) {
