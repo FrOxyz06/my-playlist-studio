@@ -6,8 +6,9 @@ import { catalog, colorOf, online } from './state.js';
 
 /* Pictures of songs: where they come from, the colour they are remembered by, and the small square that shows one. */
 
-/** Everything that waits for the app's own service to fetch a picture stands in this line: covers, and pictures of artists. */
+/** Everything that waits for the app's own service to fetch a picture stands in this line: covers first, then pictures of artists. */
 export const pictures = createQueue(3);
+const UNDER_WAY = 12000, BIG = 4000; // milliseconds: how long a cover on its way is waited for, and small ones for the big ones
 const TRIED = 4; // songs of a playlist that may lend it their cover
 
 /** A loaded picture, or null. */
@@ -33,19 +34,30 @@ const observer = new IntersectionObserver((entries) => {
  * archive fill in what it lacks, one song at a time. Nothing is asked once it is no longer `wanted`.
  * `ahead` is for the leading cover of a page.
  */
-const archiveLine = createQueue(1);
+const archiveLine = createQueue(1), LATE = Symbol('late');
 export async function coverOf(track, wanted = () => true, patient = true, ahead = false) {
   if (isInvented(track)) return loadImage(drawnCover(track));
-  const { artist, title, uri } = track, artwork = (more) =>
-    pictures(() => loadImage('/api/artwork?' + new URLSearchParams({ artist, title, ...more })), wanted, { ahead });
+  const { artist, title, uri } = track, until = Date.now() + UNDER_WAY;
+  // Three points in a row mean "still under way" (NOT_YET in server.js). That cover goes back into the line, and the next ones have their turn.
+  // Each try has its own address, because a browser shows a picture it already has without asking.
+  const artwork = async (more) => {
+    for (let again = 0; ; again++) {
+      const address = '/api/artwork?' + new URLSearchParams({ artist, title, ...more, ...(again && { again }) });
+      const image = await pictures(() => loadImage(address), wanted, { ahead: ahead ? 2 : 1 });
+      if (image?.naturalWidth !== 3 || image.naturalHeight !== 1) return image;
+      if (Date.now() > until || !wanted()) return LATE;
+    }
+  };
   if (!catalog.hasCover(track)) {
     if (!online.on()) return null;
     const quick = await artwork(uri ? { uri } : {});
+    if (quick === LATE) return null; // it has one, or may have. The slow archive is for songs without
     if (quick || !patient || !wanted()) return quick;
   }
   const url = await catalog.cover(track), own = url && wanted() && await loadImage(url);
   if (own || !online.on() || !wanted()) return own || null;
-  return archiveLine(() => artwork({ from: 'archive' }), () => wanted() && online.on());
+  const slow = await archiveLine(() => artwork({ from: 'archive' }), () => wanted() && online.on());
+  return slow === LATE ? null : slow;
 }
 const LATER = [0, 3000, 12000, 40000]; // the first again is soon: by then the answer is often here, and nobody outside is asked twice
 /**
@@ -161,7 +173,7 @@ export function mosaics(lists, { anyLead = false } = {}) {
       const own = tracks.filter((t) => artistKey(t.artist) === by);
       if (anyLead) own.splice(1, Infinity, ...others);
       const quick = fill(lead, own);
-      big.push(quick);
+      big.push(Promise.race([quick, new Promise((r) => { setTimeout(r, BIG); })]));
       // Then the cover its own page leads with.
       quick.then((found) => found || insist(() => lead.isConnected, async () => await fill(lead, own, true) || fill(lead, tracks, false, true)));
     });

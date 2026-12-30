@@ -21,6 +21,7 @@ app.on('browser-window-created', (_e, w) => w.webContents.on('console-message', 
 let network = 'up'; // 'down': nothing can be reached. 'silent': no answer until that changes
 let refused = false; // Spotify has ended the sign-in
 let coverless = null; // a song nobody has a cover for
+let slowCard = 0; // milliseconds until Spotify shows a card
 let facts = false, held = false; // is there more to say about artists, and is the list of their albums late?
 const youtube = { lists: {}, about: {}, left: Infinity, videos: {}, channels: 0, off: true, refuse: null };
 const lookups = [], spotify = { playlists: [], half: 'Old name', items: {} }, id = (text) => [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0') + '-0000-0000-0000-000000000000';
@@ -66,6 +67,7 @@ globalThis.fetch = async (url, options) => {
     const track = id(t.track_name).replaceAll('-', '').slice(0, 22); artistOf[track] = t.artist_name;
     return { ...t, spotify_track_ids: t.track_name === coverless ? [] : [track] };
   }));
+  if (u.pathname === '/oembed') await sleep(slowCard);
   if (u.pathname === '/oembed') return Response.json({ thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/' + u.searchParams.get('url').split('/').at(-1) });
   if (facts && u.pathname.includes('recording-search')) return Response.json(['First', 'Second'].map((title) => ({ recording_name: title, artist_credit_name: 'Newcomer 0' })));
   if (u.pathname.includes('recording-search')) return Response.json([{ recording_name: 'Outside (Someone cover)', artist_credit_name: 'Someone' }, { recording_name: 'Outside', artist_credit_name: 'Elsewhere' }]);
@@ -524,8 +526,10 @@ app.whenReady().then(async () => {
         set.call(this, url);
       } });
     });
-    await click('Turn on lookups');
-    await until(() => document.querySelectorAll('.sleeve img').length === 1, 'cover'); await until(() => atOnce.asked > 5, 'covers in the list');
+    slowCard = 2500; await click('Turn on lookups');
+    await until(() => document.querySelectorAll('.sleeve img').length === 1, 'cover'); slowCard = 0;
+    assert.ok(await run(() => performance.getEntriesByType('resource').some((r) => r.responseStatus === 503 && /artwork/.test(r.name))), 'a cover still under way is asked for again, and is not taken for none');
+    assert.ok(await run(() => [...document.querySelectorAll('img')].every((i) => i.naturalWidth === i.naturalHeight)), 'and the answer "not yet" is never shown'); await until(() => atOnce.asked > 5, 'covers in the list');
     assert.equal(await run(() => atOnce.quick), 3, 'three covers at a time, so searching always finds a free line'); assert.match(await run(() => document.querySelector('.studio').style.getPropertyValue('--tone')), /^rgb/, 'the page takes the colour of the cover'); assert.ok((await run(() => document.querySelector('.sleeve-face').title)).startsWith(second + ' by ')); assert.match(await run(() => document.querySelector('.sleeve-face').href), /^https:\/\/open\.spotify\.com\//, 'the cover leads to the song'); assert.ok(lookups.some((u) => u.includes('/oembed')));
     assert.ok(!(await run(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Show covers'))), 'the offer is gone');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await click('Different songs'); await until(() => !document.querySelector('.sleeve img'), 'no covers when offline');

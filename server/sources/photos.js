@@ -74,7 +74,7 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
     const id = sure || (await whoSoon(artist, [title], 'covers', soon));
     if (!id) return null;
     let failure = null;
-    const facts = await factsOf(id).catch((error) => { failure = error; return null; }), names = [artist, ...(facts?.names || [])];
+    const facts = await factsOf(id, 'faces').catch((error) => { failure = error; return null; }), names = [artist, ...(facts?.names || [])];
     const face = await spotifyFace(facts?.spotify || [], names).catch((error) => { failure = error; return null; });
     if (face) {
       const tiny = facts.photo && (await picture('artist:' + face.id, face.image).then(widthOf, () => TINY)) < TINY;
