@@ -37,7 +37,7 @@ test('Spotify: what was refused is offered by name, closest first', () => {
   const found = nearSpotify(song('Hurt', 'Johnny Cash'), [
     item('Something Else', 'Johnny Cash', { n: 1 }), item('Hurt', 'Nine Inch Nails', { n: 2 }), item('Hurt - Live', 'Johnny Cash', { n: 3 }), item('Hurt - Live', 'Johnny Cash', { n: 4 }), item('Hurt - Piano Version', 'Johnny Cash', { n: 5 }), null,
   ]);
-  assert.deepEqual(found.map((f) => [f.uri, f.why]), [[uri(3), 'Live version'], [uri(5), 'Another version'], [uri(2), 'By Nine Inch Nails']]);
+  assert.deepEqual(found.map((f) => [f.uri, f.why]), [[uri(3), 'Live version'], [uri(5), 'Piano version'], [uri(2), 'By Nine Inch Nails']]);
   assert.deepEqual(nearSpotify(song('Hurt', 'Johnny Cash'), undefined), []);
 });
 test('YouTube: a live or cover version is never used by itself', () => {
@@ -67,4 +67,29 @@ test('YouTube details are gone after 30 days; the choice itself stays', () => {
   assert.equal(forgetOldDetails(forgetOldDetails(old)), null, 'nothing left to remove');
   assert.equal(forgetOldDetails({ id: 'abcdefghijk', title: 'T' }).title, undefined, 'without a date it counts as old');
   assert.equal(forgetOldDetails({ ...old, notes: ['Looks like a live version'] }).other, 'live', 'a match saved before versions were noted');
+});
+test('a version word in the title or the artist’s name does not hide a version', () => {
+  for (const [title, artist, video_, channel, right] of [
+    ['Live and Let Die', 'Wings', 'Live And Let Die (Live)', 'Wings - Topic', 0], ['Live and Let Die', 'Wings', 'Live And Let Die (Remastered)', 'Wings - Topic', 1],
+    ['Live Forever', 'Oasis', 'Oasis - Live Forever (Live at Knebworth)', 'OasisVEVO', 0], ['Live Forever', 'Oasis', 'Oasis - Live Forever (Official HD Remastered Video)', 'OasisVEVO', 1],
+    ['Live Forever', 'Oasis', 'Live Forever live at Wembley', 'Oasis', 0], ['Lightning Crashes', 'Live', 'Lightning Crashes (Live at Woodstock)', 'Live - Topic', 0],
+    ['Lightning Crashes', 'Live', 'Live - Lightning Crashes (Official Video)', 'Live', 1], ['Lightning Crashes', 'Live', 'Lightning Crashes', 'Live - Topic', 1],
+    ['Cover Me', 'Bruce Springsteen', 'Cover Me (cover by Some Kid)', 'Some Kid', 0], ['Cover Me', 'Bruce Springsteen', 'Bruce Springsteen - Cover Me', 'Bruce Springsteen', 1],
+    ['Piano Man', 'Billy Joel', 'Billy Joel - Piano Man (Official HD Video)', 'Billy Joel', 1], ['Demons', 'Imagine Dragons', 'Demons (Demo)', 'Imagine Dragons - Topic', 0],
+    ['Love Story', 'Taylor Swift', "Love Story (Taylor's Version)", 'Taylor Swift - Topic', 0], ["Love Story (Taylor's Version)", 'Taylor Swift', 'Love Story (Taylor’s Version)', 'Taylor Swift - Topic', 1],
+    ['Clocks', 'Coldplay', 'Clocks (Piano Version)', 'Coldplay - Topic', 0], ['Clocks', 'Coldplay', 'Clocks (Orchestral Version)', 'Coldplay - Topic', 0],
+    ['Corazón Partío', 'Alejandro Sanz', 'Corazón partío (En Directo)', 'Alejandro Sanz - Topic', 0], ['Je veux', 'ZAZ', 'Je veux (en concert)', 'ZAZ - Topic', 0],
+    ['夜に駆ける', 'YOASOBI', '夜に駆ける (ライブ)', 'YOASOBI - Topic', 0], ['夜に駆ける', 'YOASOBI', 'YOASOBI「夜に駆ける」 Official Music Video', 'YOASOBI', 1], ['봄날', 'BTS', '봄날 (라이브)', 'BTS - Topic', 0],
+    ['Levels', 'Avicii', 'Avicii - Levels (Radio Edit)', 'AviciiOfficialVEVO', 1], ['Blue (Da Ba Dee)', 'Eiffel 65', 'Eiffel 65 - Blue (Da Ba Dee) (Official Video)', 'Eiffel 65', 1],
+  ]) assert.equal(usable(scoreVideo({ title, artist }, { title: video_, channel, duration: 'PT3M' })), !!right, video_ + ' | ' + channel);
+  assert.equal(pickVideo({ title: 'Love Story', artist: 'Taylor Swift' }, [video("Love Story (Taylor's Version)", 'Taylor Swift - Topic'), video('Taylor Swift - Love Story', 'TaylorSwiftVEVO')]).channel, 'TaylorSwiftVEVO');
+});
+test('Spotify: radio edits and film notes are the song; unknown notes and other versions are not', () => {
+  for (const [title, artist, name, artists, right] of [
+    ['Levels', 'Avicii', 'Levels - Radio Edit', 'Avicii', 1], ['Titanium', 'David Guetta', 'Titanium (feat. Sia) - Radio Edit', ['David Guetta', 'Sia'], 1],
+    ['Get Lucky', 'Daft Punk', 'Get Lucky (feat. Pharrell Williams and Nile Rodgers) - Radio Edit', 'Daft Punk', 1], ['Let It Go', 'Idina Menzel', 'Let It Go (From "Frozen")', 'Idina Menzel', 1],
+    ['Live and Let Die', 'Paul McCartney & Wings', 'Live and Let Die', 'Wings', 1], ['Live and Let Die', 'Wings', 'Live And Let Die - Live', 'Wings', 0], ['Lightning Crashes', 'Live', 'Lightning Crashes - Live', 'Live', 0],
+    ['Cuando Nadie Me Ve A Mi Lado', 'Alejandro Sanz', 'Cuando Nadie Me Ve A Mi Lado (En Directo)', 'Alejandro Sanz', 0],
+    ['Rockin Around The Christmas Tree Tonight Again', 'X Ambassadors', 'Rockin Around The Christmas Tree Tonight Again (Piano Mix)', 'X Ambassadors', 0],
+  ]) assert.equal(!!matchSpotify({ title, artist }, [item(name, artists)]), !!right, name + ' for ' + title);
 });

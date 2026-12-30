@@ -1,4 +1,4 @@
-import { fold, isTrackUri, songKey, splitTitle, squash, words } from './text.js';
+import { EDITION, FEATURE, fold, isTrackUri, songKey, splitTitle, squash, words } from './text.js';
 
 const overlap = (wanted, found) => { const set = new Set(found); return wanted.length ? wanted.filter((w) => set.has(w)).length / wanted.length : 0; };
 
@@ -19,31 +19,94 @@ function sameArtists(wanted, found) {
   const all = wanted.split(NAMES).filter(Boolean);
   return all.length > 1 && all.every((one) => found.some((name) => squash(one) === squash(name)));
 }
+/** "Paul McCartney & Wings" is sometimes credited to Wings alone. Only good enough beside the exact title. */
+const oneOfThem = (wanted, found) => !/[,;]|\b(feat|ft|featuring|with)\b/i.test(wanted)
+  && wanted.split(/\s+(?:&|and)\s+/i).some((one, _i, all) => all.length > 1 && found.some((name) => squash(one) === squash(name)));
+
+// Words that name another version of a song. They only count as a note about it: in brackets, after a dash, or behind the title.
+const any = (text) => new RegExp(text.normalize('NFKD'));
+const MARKS = [
+  ['live', any('\\b(live|en vivo|ao vivo|en directo|dal vivo|en concert|concert|tour|festival|unplugged|sessions?|tiny desk|tonight show|late show)\\b'
+    + '|ライブ|라이브|现场|現場')],
+  ['cover', /\b(covers?|covered|tribute|reaction|tutorial|lesson|how to play|drum cam|made famous|in the style of|originally performed)\b/],
+  ['remix', /\b(remix|rmx|rework|mashup|bootleg|(club|dub|vip|extended) mix|(?<!\b(radio|single|album|video|clean|original) )edit)\b/],
+  ['karaoke', /\bkaraoke\b/],
+  ['instrumental', /\binstrumental\b/],
+  ['acoustic', /\b(acoustic|stripped)\b/],
+  ['demo', /\bdemo\b/],
+  ['piano', /\bpiano (version|ver|mix|solo)\b|^piano$/],
+  ['orchestral', /\b(orchestral?|symphonic|philharmonic)\b/],
+  ['re-recorded', /\b(re ?recorded|\w+s version)\b/],
+  ['sped up', /\b(sped up|speed up|nightcore)\b/],
+  ['slowed', /\b(slowed|reverb)\b/],
+  ['8d', /\b8d\b/],
+  ['extended', /\b(extended|1 hour|10 hours|one hour|loop(ed)?|full album)\b/],
+  ['medley', /\bmedley\b/],
+  ['reprise', /\breprise\b/],
+  ['mixed', /\bmixed\b/],
+  ['a cappella', /\ba ?cap+ella\b/],
+];
+const marksIn = (text) => { const plain = words(text).join(' '); return MARKS.filter(([, test]) => test.test(plain)).map(([name]) => name); };
+// Notes about the same recording, besides those in text.js.
+const SAME = /\b(radio|single|album|video) (edit|version|mix)\b|^(theme |music )?from\b|\bsoundtrack\b|\bmotion picture\b/;
+const harmless = (note) => EDITION.test(note) || FEATURE.test(note.trim()) || SAME.test(note.trim());
+
+const OPEN = '([\u3010\u300c\u300e\u3008\u300a\u3014', CLOSE = ')\\]\u3011\u300d\u300f\u3009\u300b\u3015';
+const PIECE = new RegExp(`[${OPEN}]([^${OPEN}${CLOSE}]*)[${CLOSE}]|[^${OPEN}${CLOSE}]+`, 'g');
+/** The parts of a title in order: what is in brackets, and what stands between dashes and bars. */
+const pieces = (title) => [...fold(title).matchAll(PIECE)].flatMap(([all, note]) => (note !== undefined ? [{ text: note, note: true }]
+  : all.split(/(?:^|\s+)[-–—~:]+(?:\s+|$)|\s*[|•]\s*|\s*\/\/\s*/).filter((t) => t.trim()).map((text) => ({ text, note: false }))));
+
+/** A title without its notes: "Levels - Radio Edit" is "Levels", and "Blue (Da Ba Dee)" stays whole. */
+function bare(title) {
+  const isNote = (text) => harmless(fold(text)) || marksIn(text).length > 0, { base } = splitTitle(title);
+  const [first, ...rest] = base.replace(/\s*[([]([^()[\]]*)[)\]]/g, (all, note, at) => (at && isNote(note) ? '' : all)).split(/ [-–—] /);
+  return [first, ...rest.filter((part) => !isNote(part))].join(' - ').trim() || base;
+}
+/** The notes in `title` beside the song's own name. `also` lists texts that may stand there, such as the artist. */
+function notesIn(title, name, also = []) {
+  const parts = pieces(title), own = words(name), known = new Set([...pieces(name).map((p) => p.text), ...also].map(squash));
+  const fit = parts.map((p) => overlap(own, words(p.text)) - (p.note ? 0.01 : 0)), main = fit.indexOf(Math.max(...fit)), notes = [];
+  parts.forEach((p, i) => {
+    if (i === main) {
+      const said = words(p.text);
+      let last = -1;
+      for (const w of own) { const at = said.indexOf(w, last + 1); if (at >= 0) last = at; }
+      if (last + 1 < said.length) notes.push({ text: said.slice(last + 1).join(' '), behind: true });
+    } else if ((p.note || i > main) && (!known.has(squash(p.text)) || marksIn(p.text).some((m) => squash(m) === squash(p.text)))) notes.push(p);
+  });
+  return notes;
+}
+const marksOf = (...args) => [...new Set(notesIn(...args).flatMap((n) => marksIn(n.text)))];
 
 // Album names that say the recording is a concert. "Live Through This" is only a title.
 const LIVE_ALBUM = /\b(live (at|in|from|on)|unplugged|in concert|en vivo|ao vivo)\b|[([]live[)\]]|- live$/;
-// Notes that splitTitle leaves in the name. In a long title they would hide among the words that do match.
-const REWORKED = /\b(version|sessions?|mixed|medley|reprise|a ?cappella|orchestral|re-?recorded)\b/;
 /** Which other version of the song this is, or null when it is the one that was asked for. */
 function otherVersion(song, item) {
-  const want = splitTitle(song.title), got = splitTitle(item.name), odd = got.versions.find((v) => !want.versions.includes(v));
+  const name = bare(song.title), want = marksOf(song.title, name), got = marksOf(item.name, name);
+  // Notes nobody can place, such as "10 Minute Version" or somebody's own mix, have to be on both.
+  const unknown = (title) => notesIn(title, name).filter((n) => !n.behind && !harmless(n.text) && !marksIn(n.text).length).map((n) => squash(n.text));
+  const asked = unknown(song.title), found = unknown(item.name);
+  // Whoever asks for the 10 minute version means that one, also where it is called "Taylor's Version" as well.
+  const odd = got.find((v) => !want.includes(v) && !(v === 're-recorded' && /\bversion\b/.test(fold(name))));
   if (odd) return odd;
-  if (want.versions.some((v) => !got.versions.includes(v))) return 'original';
-  if (REWORKED.test(fold(got.base)) !== REWORKED.test(fold(want.base))) return 'other';
-  const album = fold(item.album?.name), own = want.versions.includes('live') || (song.album && squash(song.album) === squash(item.album?.name));
+  if (want.some((v) => !got.includes(v))) return 'original';
+  if (found.some((n) => !squash(song.title).includes(n)) || asked.some((n) => !squash(item.name).includes(n))) return 'other';
+  const album = fold(item.album?.name), own = want.includes('live') || (song.album && squash(song.album) === squash(item.album?.name));
   return !own && LIVE_ALBUM.test(album) ? 'live' : null;
 }
 
 /** Are these the same Spotify recording? Exact titles are not required, but artist and version are. */
 export function matchSpotify(song, items) {
-  const want = splitTitle(song.title), own = fold([song.title, song.artist, song.album].join(' '));
+  const want = bare(song.title), own = fold([song.title, song.artist, song.album].join(' '));
   let best = null;
   for (const item of items || []) {
     if (!isTrackUri(item?.uri) || item.is_playable === false) continue;
-    const got = splitTitle(item.name), album = fold(item.album?.name);
+    const got = bare(item.name), album = fold(item.album?.name), exact = squash(want) === squash(got);
     if (/\b(karaoke|tribute)\b/.test(album) && !/\b(karaoke|tribute)\b/.test(own)) continue;
-    if (!sameArtists(song.artist, (item.artists || []).map((a) => a.name)) || otherVersion(song, item)) continue;
-    const title = squash(want.base) === squash(got.base) ? 1 : Math.min(overlap(words(want.base), words(got.base)), overlap(words(got.base), words(want.base)));
+    const by = (item.artists || []).map((a) => a.name);
+    if (!(sameArtists(song.artist, by) || (exact && oneOfThem(song.artist, by))) || otherVersion(song, item)) continue;
+    const title = exact ? 1 : Math.min(overlap(words(want), words(got)), overlap(words(got), words(want)));
     if (title < 0.75) continue;
     let score = title;
     if (song.album && item.album?.name && squash(splitTitle(song.album).base) === squash(splitTitle(item.album.name).base)) score += 0.1;
@@ -60,11 +123,11 @@ const VERSION_NAMES = { live: 'Live version', cover: 'Cover version', original: 
  * then the same title by someone else.
  */
 export function nearSpotify(song, items, limit = 3) {
-  const want = splitTitle(song.title), found = new Map();
+  const want = bare(song.title), found = new Map();
   for (const item of items || []) {
     if (!isTrackUri(item?.uri) || item.is_playable === false || !item.name || !item.artists?.[0]?.name) continue;
-    const got = splitTitle(item.name), same = sameArtists(song.artist, item.artists.map((a) => a.name)), version = otherVersion(song, item);
-    if (overlap(words(want.base), words(got.base)) < 0.6 && squash(want.base) !== squash(got.base)) continue;
+    const got = bare(item.name), same = sameArtists(song.artist, item.artists.map((a) => a.name)), version = otherVersion(song, item);
+    if (overlap(words(want), words(got)) < 0.6 && squash(want) !== squash(got)) continue;
     const why = !same ? 'By ' + item.artists[0].name : !version ? 'Similar title' : VERSION_NAMES[version] || version[0].toUpperCase() + version.slice(1) + ' version';
     const key = squash(item.name) + '|' + squash(item.artists[0].name);
     if (!found.has(key)) found.set(key, { uri: item.uri, title: item.name, artist: item.artists[0].name, why, far: same ? 0 : 1 });
@@ -76,19 +139,6 @@ export const secondsOf = (iso) => {
   const m = String(iso || '').match(/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
   return m ? +(m[1] || 0) * 86400 + +(m[2] || 0) * 3600 + +(m[3] || 0) * 60 + +(m[4] || 0) : 0;
 };
-
-const UNWANTED = [
-  ['live', /\b(live|en vivo|ao vivo|concert|tour|festival|unplugged|sessions?|tiny desk|live lounge|tonight show|late show)\b/],
-  ['cover', /\b(covers?|covered by|tribute|reaction|tutorial|lesson|how to play|drum cam)\b/],
-  ['remix', /\b(remix|rework|mashup|bootleg|(?<!radio )edit)\b/],
-  ['karaoke', /\bkaraoke\b/],
-  ['instrumental', /\binstrumental\b/],
-  ['acoustic', /\bacoustic\b/],
-  ['sped up', /\b(sped up|speed up|nightcore)\b/],
-  ['slowed', /\b(slowed|reverb)\b/],
-  ['8d', /\b8d\b/],
-  ['extended', /\b(1 hour|10 hours|one hour|loop(ed)?|full album)\b/],
-];
 
 const OFFICIAL = new Set([...JOINERS, 'official', 'music', 'channel', 'band', 'tv', 'records', 'hd']), ON_CHANNEL = new Set(['cover', 'karaoke', 'instrumental', 'sped up', 'slowed']);
 // Channels that only film performances.
@@ -110,12 +160,11 @@ export function scoreVideo(song, video) {
   else if (byArtist) { score += 0.12; notes.push('Artist channel'); }
   if (/\bofficial (audio|video|music video|lyric video|visualizer)\b/.test(title)) score += 0.03;
 
-  const own = ' ' + fold(song.title) + ' ' + fold(want.base) + ' ' + fold(song.artist) + ' ';
-  for (const [name, test] of UNWANTED) {
-    const wanted = want.versions.includes(name), found = test.test(title.replace(fold(want.base), ' ')) || (ON_CHANNEL.has(name) && test.test(channel)) || (name === 'live' && STAGES.test(channel));
-    if (found && !wanted && !test.test(own)) { score -= 0.3; other ??= name; notes.push(name === 'extended' ? 'Extended upload' : 'Looks like a ' + name + ' version'); }
-    if (wanted && !found && !test.test(title)) { score -= 0.25; other ??= 'original'; notes.push('Not the ' + name + ' version'); }
-  }
+  const name = bare(song.title), asked = marksOf(song.title, name), found = marksOf(video.title, name, [song.artist, song.album].filter(Boolean));
+  if (!byArtist) for (const [mark, test] of MARKS) if (ON_CHANNEL.has(mark) && test.test(words(video.channel).join(' '))) found.push(mark);
+  if (STAGES.test(channel)) found.push('live');
+  for (const mark of new Set(found)) if (!asked.includes(mark)) { score -= 0.3; other ??= mark; notes.push(`Looks like ${a(mark)} version`); }
+  for (const mark of asked) if (!found.includes(mark)) { score -= 0.25; other ??= 'original'; notes.push('Not the ' + mark + ' version'); }
   const length = video.seconds ?? secondsOf(video.duration), wantLength = song.durationMs ? song.durationMs / 1000 : 0;
   if (length && wantLength) {
     const off = Math.abs(length - wantLength);
@@ -130,6 +179,8 @@ export function scoreVideo(song, video) {
   return { score: Math.max(0, Math.min(1, score)), notes, other };
 }
 
+/** "a live", "an acoustic": for sentences about versions. */
+export const a = (mark) => (/^([aeio]|8)/.test(mark) ? 'an ' : 'a ') + mark;
 export const confidence = (score) => (score >= 0.8 ? 'high' : score >= 0.55 ? 'medium' : 'low');
 
 /** May this video be used without asking? Never when it is unlikely, or a live, cover or other version nobody asked for. */
@@ -154,7 +205,7 @@ export function forgetOldDetails(match, now = Date.now()) {
   return { id, score, chosen, other: versionNoted(match), at };
 }
 /** Matches saved before versions had their own field say it in their notes. */
-export const versionNoted = ({ other, notes = [] }) => other ?? /^(?:Looks like a|Not the) (.+) version$/.exec(notes.find((n) => / version$/.test(n)) || '')?.[1] ?? null;
+export const versionNoted = ({ other, notes = [] }) => other ?? /^(?:Looks like an?|Not the) (.+) version$/.exec(notes.find((n) => / version$/.test(n)) || '')?.[1] ?? null;
 
 /** Matches are remembered per song, so a second transfer costs no search quota. */
 export const matchKey = (song) => songKey(song.artist, song.title);

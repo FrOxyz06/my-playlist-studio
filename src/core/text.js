@@ -26,9 +26,9 @@ export const squash = (value) => {
 export const words = (value) => fold(value).replace(/'/g, '').split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean);
 
 // Edition notes describe the same recording. Version notes describe a different one.
-const EDITION =
+export const EDITION =
   /\b(\d{4}\s+)?(digital(ly)?\s+)?re-?master(ed)?(\s+\d{4})?(\s+version)?\b|\b(single|album|original|explicit|clean|mono|stereo)\s+(version|mix|edit)\b|\b(deluxe|expanded|anniversary|bonus track)\b|^(explicit|clean|mono|stereo|\d{4})$/i;
-const FEATURE = /^(feat\.?|ft\.?|featuring|with)\s/i;
+export const FEATURE = /^(feat\.?|ft\.?|featuring|with)\s/i;
 const VERSIONS = [
   ['live', /\b(live|en vivo|ao vivo|unplugged|in concert|mtv unplugged)\b/i],
   ['remix', /\b(remix|rmx|rework|bootleg|vip mix|club mix|dub mix|extended mix|radio mix)\b/i],
