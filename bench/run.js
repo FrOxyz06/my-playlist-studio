@@ -2,7 +2,7 @@
 // Without a folder it uses the built-in fictional listener. Prints totals only, never song names.
 import { createRequire } from 'node:module';
 import { loadFolder } from './data.js';
-import { compose, randomFrom, isDormant } from '../src/core/compose.js';
+import { compose, randomFrom, isDormant, remembering } from '../src/core/compose.js';
 import { createEngine } from '../src/core/engine.js';
 import { cutoffs, future, mean } from '../src/core/evaluate.js';
 import { addPlays, emptyLibrary, parseRows } from '../src/core/history.js';
@@ -29,7 +29,7 @@ for (const task of tasks) report(task, folds.map((asOf, fold) => runFold(task, a
 
 function runFold(task, asOf, fold) {
   const engine = { ...createEngine(library, { asOf }), clock: asOf, tuning: tuning ? JSON.parse(tuning) : undefined }, { profile } = engine, { played, sittings } = future(library, signals, asOf);
-  const old = Old.summarize(oldPlays.filter((p) => p.date < asOf)), random = randomFrom(fold + 1), score = { old: [], new: [] }, lists = { old: [], new: [] }, seeds = [];
+  const old = Old.summarize(oldPlays.filter((p) => p.date < asOf)), random = randomFrom(fold + 1), turns = [], score = { old: [], new: [] }, lists = { old: [], new: [] }, seeds = [];
   if (task === 'seeded') {
     for (const [n, sitting] of sittings.entries()) {
       const seed = sitting.find((s) => profile.loved[s] > 0), rest = new Set(sitting.filter((s) => s !== seed && profile.loved[s] > 0));
@@ -46,6 +46,12 @@ function runFold(task, asOf, fold) {
       lists.old.push(toSongs(Old.build(old, { mix, count: K, cap: 3, random })));
       lists.new.push(toSongs(compose(engine, { flavor: task, length: K, perArtist: 3, salt: fold * 100 + r + 1 }).tracks));
     }
+    // The button *Different songs*, pressed six times. Every list leaves out what the ones before it showed.
+    for (let avoid = [], last = [], n = 0; n <= 6; n++) {
+      const { tracks } = compose(engine, { flavor: task, length: K, perArtist: 3, salt: fold * 100 + n + 1, avoid }), songs = toSongs(tracks);
+      turns.push({ hit: songs.filter(good).length / Math.max(1, songs.length), other: 1 - songs.filter((s) => last.includes(s)).length / Math.max(1, songs.length) });
+      avoid = remembering(avoid, tracks); last = songs;
+    }
     for (const side of ['old', 'new']) for (const list of lists[side]) score[side].push(list.length ? list.filter(good).length / list.length : 0);
   }
   const quality = (all) => ({
@@ -57,7 +63,7 @@ function runFold(task, asOf, fold) {
   });
   let pool = 0, back = 0;
   for (let s = 0; s < profile.count; s++) if (profile.loved[s] && (task !== 'forgotten' || isDormant(profile, s))) { pool++; if (played.has(s)) back++; }
-  return { old: mean(score.old), new: mean(score.new), chance: task === 'seeded' ? NaN : back / pool, q: { old: quality(lists.old), new: quality(lists.new) } };
+  return { old: mean(score.old), new: mean(score.new), chance: task === 'seeded' ? NaN : back / pool, turns, q: { old: quality(lists.old), new: quality(lists.new) } };
 }
 
 function report(task, rows) {
@@ -74,6 +80,8 @@ function report(task, rows) {
     const m = (k) => mean(rows.map((r) => r.q[side][k]));
     console.log(name.padEnd(8), `distinct artists ${pct(m('artists'))}%  same artist twice in a row ${m('clash').toFixed(2)}  neighbour fit ${m('flow').toFixed(3)}  changed when regenerated ${pct(m('variety'))}%  by the starting artist ${pct(m('sameArtist'))}%`);
   }
+  const turn = (key, from = 0) => rows[0].turns.slice(from).map((_, n) => pct(mean(rows.map((r) => r.turns[n + from][key])))).join(' ');
+  if (rows[0].turns.length) console.log(`2.0, Different songs pressed 0 to 6 times: played later ${turn('hit')}  changed since the last list     – ${turn('other', 1)}`);
 }
 
 function speed() {
