@@ -25,3 +25,6 @@ youtube-client*.bin
 
 # Local lookups and settings of the browser version
 .data/
+
+# Saved answers for bench/discovery.js
+bench/.lists/

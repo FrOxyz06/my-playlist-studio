@@ -30,6 +30,11 @@ const TUNING = {
   song: { discount: 0.08, spread: 0.05, liking: 0.5, own: 0.25 },
 };
 
+/** How many of the new songs should be by artists already in the history, for each choice of "New music comes from". */
+export function knownShare(adventure = 0.5) {
+  return adventure <= 0.5 ? 0.75 - (0.25 * Math.max(0, adventure - 0.15)) / 0.35 : Math.max(0, 1 - adventure);
+}
+
 /** Small seeded generator, so a recipe and its salt always give the same playlist. */
 export function randomFrom(seed) {
   let a = (seed * 2654435761) >>> 0 || 1;
@@ -162,19 +167,18 @@ export function remembering(avoid, tracks) {
 const HANDICAP = 0.4, LINGERS = 0.7;
 
 /**
- * Candidates in groups, to be used up in turn. The songs on screen now always come last. Familiar songs shown earlier compete with the
- * others at a handicap that wears off, so good ones return before poor ones appear. New music has no such hurry: unseen songs go first.
+ * Note which candidates were shown before, and let familiar ones compete at a handicap that wears off, so good songs return before poor
+ * ones appear. New music has no such hurry: there, songs nobody has seen go first.
  */
-function byTurn(candidates, avoid, length, keyOf, isNew) {
-  if (!avoid.length) return [candidates];
-  const shown = new Map(avoid.map((key, i) => [key, i])), open = [], earlier = [], now = [];
+function recall(candidates, avoid, length, keyOf) {
+  const shown = new Map(avoid.map((key, i) => [key, i]));
   for (const c of candidates) {
     const i = shown.get(keyOf(c)), listsAgo = i === undefined ? -1 : Math.floor((avoid.length - 1 - i) / length);
-    c.again = i !== undefined;
     if (listsAgo > 0) c.score *= 1 - HANDICAP * LINGERS ** (listsAgo - 1);
-    (listsAgo === 0 ? now : listsAgo > 0 && isNew ? earlier : open).push(c);
+    c.again = i !== undefined;
+    c.turn = listsAgo === 0 ? 2 : listsAgo > 0 && c.track ? 1 : 0; // the songs on screen now always come last
   }
-  return [open, earlier, now].filter((group) => group.length);
+  return candidates;
 }
 
 /**
@@ -237,19 +241,24 @@ export function compose(engine, options = {}, pool = []) {
     .map((t) => ({ track: t, score: t.score * feedbackWeight(feedback, t.key, actOf(t), clock) * jitter() }));
 
   const wantNew = only ? 0 : Math.round(open * Math.max(0, Math.min(1, recipe.newness)));
-  const newArtistCap = Math.min(cap, 2);
   const known = (c) => library.tracks[c.s], unheard = (c) => c.track, avoid = recipe.avoid || [];
+  recall(familiar, avoid, length, (c) => known(c).key); recall(fresh, avoid, length, (c) => c.track.key);
   /** Fill from the songs whose turn it is, and only then from the next. `firstTurn` never repeats a song. */
   const rotate = (candidates, amount, trackOf, limit, firstTurn = false) => {
     const chosen = [];
-    for (const list of byTurn(candidates, avoid, length, (c) => trackOf(c).key, trackOf === unheard)) {
-      if (chosen.length >= amount) break;
-      chosen.push(...take(firstTurn ? list.filter((c) => !c.again) : list, amount - chosen.length, trackOf, limit));
+    for (let turn = 0; turn <= 2 && chosen.length < amount; turn++) {
+      const list = candidates.filter((c) => !c.done && c.turn === turn && !(firstTurn && c.again));
+      chosen.push(...take(list, amount - chosen.length, trackOf, limit));
     }
     return chosen;
   };
-  const picks = rotate(fresh, wantNew, unheard, newArtistCap);
+  // "Mostly artists you know" is a promise about numbers. The rest introduces as many new artists as it can, one song each.
+  const ofKnown = fresh.filter((c) => c.track.knownArtist), wantKnown = ofKnown.length ? Math.round(wantNew * knownShare(recipe.adventure)) : 0;
+  const picks = rotate(ofKnown, wantKnown, unheard, cap), byKnown = picks.length;
+  for (const limit of [1, Math.min(cap, 2)]) picks.push(...rotate(fresh.filter((c) => !c.track.knownArtist), wantNew - picks.length, unheard, limit));
+  picks.push(...rotate(fresh, wantNew - picks.length, unheard, Math.min(cap, 2)));
   const gotNew = picks.length;
+  if (wantKnown > byKnown + 1) notes.push({ kind: 'few-known', wanted: wantKnown, got: byKnown });
   // An artist someone picked should lead the playlist, not merely influence it: two songs in five are theirs.
   if (chosenArtists.size) picks.push(...rotate(familiar.filter((c) => c.own), only ? open : Math.ceil((open - gotNew) * 0.4), known, Infinity));
   if (ownShare && !recipe.beside) picks.push(...rotate(familiar.filter((c) => c.songArtist && !c.done), Math.min(open - picks.length, Math.round((open - gotNew) * ownShare)), known, cap, true));

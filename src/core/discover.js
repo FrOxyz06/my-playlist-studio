@@ -42,36 +42,38 @@ export function anchors(engine, recipe, amount = 8) {
   return out;
 }
 
-/**
- * Merge several "similar to X" lists into one ranked pool. Rank fusion ignores each source's private score scale,
- * and agreement between lists is what separates a real fit from a song that merely shares an artist.
- */
-export function mergeCandidates(engine, lists, { adventure = 0.5 } = {}) {
-  const pool = new Map(), { profile } = engine;
+// Lists of similar songs start with worldwide hits: four in ten of the first songs, against one in thirty of the last. So the place in a
+// list says little about fit. What does is how many lists an artist is in. Of their songs, those further down are the less obvious ones.
+// Both numbers were set with bench/discovery.js.
+const LATE = 60, DEPTH = 5;
+
+/** Merge several "similar to X" lists into one ranked pool: artists that suit several starting songs, and not only their biggest hit. */
+export function mergeCandidates(engine, lists) {
+  const pool = new Map(), { profile } = engine, fit = new Map();
   // A name that stands alone somewhere in these lists is one act, which tells how to read the joint credits.
   const names = lists.flatMap((l) => l.tracks.map((t) => t?.artist)).filter((name) => name && !isJoint(name));
   const acts = actsIn(profile, engine.never, new Set(names.map(artistKey)));
   const seeds = new Set(lists.map((l) => l.anchor.key));
   for (const { anchor, tracks } of lists) {
+    const here = new Set(); // artists already met in this list
     tracks.forEach((t, rank) => {
       if (!t?.title || !t?.artist) return;
-      const lead = acts.lead(t.artist), key = songKey(lead, t.title);
-      if (seeds.has(key) || alreadyPlayed(engine, t.artist, t.title)) return; // already played, even if only to skip it: not a discovery
-      const entry = pool.get(key) || { ...t, key, act: artistKey(lead), score: 0, links: new Map(), via: anchor.key }, gain = anchor.weight / (20 + rank);
-      entry.score += gain;
+      const lead = acts.lead(t.artist), act = artistKey(lead), key = songKey(lead, t.title);
+      if (!here.has(act)) { here.add(act); fit.set(act, (fit.get(act) || 0) + anchor.weight / (LATE + rank)); }
+      if (seeds.has(key) || alreadyPlayed(engine, t.artist, t.title)) return; // even if only to skip it: not a discovery
+      const entry = pool.get(key) || { ...t, key, act, depth: 0, links: new Map(), via: anchor.key };
       const name = anchor.title || anchor.artist;
-      entry.links.set(name, (entry.links.get(name) || 0) + gain);
+      entry.depth += 1 + (DEPTH * rank) / tracks.length;
+      entry.links.set(name, (entry.links.get(name) || 0) + anchor.weight / (LATE + rank));
       for (const field of ['uri', 'art', 'durationMs', 'album', 'mbid']) entry[field] ??= t[field];
       pool.set(key, entry);
     });
   }
   let top = 0;
-  for (const t of pool.values()) top = Math.max(top, t.score);
-  return [...pool.values()].map(({ links, ...t }) => {
+  for (const t of pool.values()) { t.score = Math.sqrt(t.depth / t.links.size) * fit.get(t.act); top = Math.max(top, t.score); }
+  return [...pool.values()].map(({ links, depth: _depth, ...t }) => {
     const because = [...links].sort((a, b) => b[1] - a[1]).map(([name]) => name); // strongest link first
-    const a = profile.artistIndex.get(t.act), known = a !== undefined && profile.artists[a].loved > 0;
-    // "How adventurous" moves weight between new songs by known artists and artists never played.
-    const reach = known ? 1.25 - 0.9 * adventure : 0.75 + 0.5 * adventure;
-    return { ...t, because, knownArtist: known, score: (t.score / top) * reach * (1 + 0.25 * (because.length - 1)) };
+    const a = profile.artistIndex.get(t.act), knownArtist = a !== undefined && profile.artists[a].loved > 0;
+    return { ...t, because, knownArtist, score: t.score / top };
   }).sort((x, y) => y.score - x.score);
 }
