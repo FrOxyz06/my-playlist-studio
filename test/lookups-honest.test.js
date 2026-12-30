@@ -325,3 +325,20 @@ test('genres: two artists of one name found by the song are not looked for by na
   assert.deepEqual(await s.genres([{ name: 'Prince', songs: ['Obia'] }], { deep: true }), [{ genres: null }]);
   assert.deepEqual(calls.filter((c) => c.host === 'musicbrainz.org').map((c) => c.path.split('/').pop()), ['recording']);
 });
+test('new music is found while a page of covers loads, not after it', async () => {
+  const pace = { 'labs.api.listenbrainz.org': 100, 'query.wikidata.org': 0, 'open.spotify.com': 0, 'image-cdn-ak.spotifycdn.com': 0 };
+  const { s } = sources(({ path: p, body, query }) => {
+    if (p.includes('acr-lookup')) return body.map((q, index) => ({ index, recording_mbid: mbid(1 + index), artist_mbids: [mbid(9)], release_name: 'Record' }));
+    if (p.includes('spotify-id')) return body.map((q) => ({ ...q, spotify_track_ids: [spotifyId(q.track_name)] }));
+    if (p.includes('similar-recordings')) return Array.from({ length: 9 }, (_, i) => ({ recording_name: 'New ' + i, artist_credit_name: 'N' + i, score: 9 }));
+    if (p === '/oembed') return { title: 'x', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/' + query.get('url').split('/').pop() };
+    return p === '/sparql' ? rows([]) : picture('x');
+  }, { pace });
+  let covers = 0;
+  const line = async (from) => { for (let i = from; i < 30; i += 6) { await s.artwork('A' + i, 'Song ' + i); covers++; } };
+  const all = Promise.all([0, 1, 2, 3, 4, 5].map(line));
+  await s.similar('Someone', 'Their song');
+  const first = covers;
+  await all;
+  assert.ok(first <= 12, first + ' covers came first');
+});

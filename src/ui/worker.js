@@ -6,9 +6,11 @@ import { anchors, mergeCandidates } from '../core/discover.js';
 import { createEngine } from '../core/engine.js';
 import { fillGenres } from '../core/fill.js';
 import { backtest } from '../core/evaluate.js';
-import { addPlays, emptyLibrary, fromLegacy, parseRows, refresh } from '../core/history.js';
-import { ideas, overview, searchLibrary, suspects, timeline } from '../core/insights.js';
+import { addPlays, emptyLibrary, fromLegacy, refresh } from '../core/history.js';
+import { ideas, overview, suspects, timeline } from '../core/insights.js';
 import { sampleLibrary } from '../core/sample.js';
+import { decodeText, readHistory } from '../core/reading.js';
+import { searchLibrary } from '../core/search.js';
 import { decodeGenres, decodeTaste, encodeGenres, encodeTaste } from '../core/share.js';
 import { artistKey, fold, songKey, table } from '../core/text.js';
 import { readHistoryZip } from '../core/zip.js';
@@ -28,6 +30,11 @@ async function readTaste() {
   return { songs: table(saved.songs), artists: table(saved.artists), shown: table(saved.shown), names: table(saved.names), never: { ...blank.never, ...saved.never }, muted: { ...blank.muted, ...saved.muted } };
 }
 const readGenres = async () => table(await store.get('kv', 'genres'));
+/** Without the empty lists that earlier versions kept, so those artists are asked about again. */
+async function readAutoGenres() {
+  const saved = (await store.get('kv', 'autoGenres')) || {};
+  return table(Object.fromEntries(Object.entries(saved).filter(([, list]) => list?.length)));
+}
 const allGenres = () => table(autoGenres, genres); // what the owner typed always wins
 
 function learn() {
@@ -163,7 +170,7 @@ const actions = {
     taste = await readTaste();
     genres = await readGenres();
     // Earlier versions kept "nothing found" for good, also when the service had only failed. Those artists are asked about again.
-    autoGenres = table(Object.fromEntries(Object.entries((await store.get('kv', 'autoGenres')) || {}).filter(([, list]) => list?.length)));
+    autoGenres = await readAutoGenres();
     if (saved) { library = refresh(saved); if (library !== saved) await saveLibrary(); }
     else {
       const old = await store.readLegacy().catch(() => null);
@@ -177,24 +184,28 @@ const actions = {
     return { ...summary(), migrated };
   },
   async import({ files }, report) {
-    if (sample) { library = emptyLibrary(); sample = false; epoch++; genres = await readGenres(); taste = await readTaste(); }
-    const notes = []; let plays = [], read = 0;
+    const notes = [], nothing = []; let plays = [], read = 0;
     for (const file of files) {
       report({ stage: 'reading', name: file.name });
       try {
         if (file.size > 600e6) throw new Error('this file is too large. Spotify’s own files are much smaller.');
-        const entries = /\.zip$/i.test(file.name) ? readHistoryZip(await file.arrayBuffer()) : [{ name: file.name, text: await file.text() }], already = read;
-        for await (const entry of entries) { const found = parseRows(JSON.parse(entry.text)); read++; plays = plays.concat(found); report({ stage: 'reading', name: entry.name.split('/').pop(), plays: plays.length }); }
+        const buffer = await file.arrayBuffer(), entries = /\.zip$/i.test(file.name) ? readHistoryZip(buffer) : [{ name: file.name, text: decodeText(buffer) }], already = read;
+        for await (const entry of entries) { const { plays: found, problem } = readHistory(entry.text); read++; if (problem) nothing.push(entry.name.split('/').pop() + ' ' + problem); plays = plays.concat(found); report({ stage: 'reading', name: entry.name.split('/').pop(), plays: plays.length }); }
         if (read === already) notes.push(file.name + ' holds no listening history.');
-      } catch (error) { notes.push(file.name + ': ' + (error instanceof SyntaxError ? 'this is not a Spotify history file.' : error.message)); }
+      } catch (error) { notes.push(file.name + ': ' + error.message); }
     }
+    if (!plays.length) notes.push(...nothing.slice(0, 6)); // an export full of music may well hold a podcast file too
+    // The sample makes room only for real plays, never for a wrong file.
+    if (sample && !plays.length) return { ...summary(), added: 0, duplicates: 0, notes, read };
     report({ stage: 'learning', plays: plays.length });
-    const result = addPlays(library, plays), old = library;
+    const shown = { library, genres, taste, autoGenres, sample }, old = sample ? emptyLibrary() : library;
+    if (sample) { genres = await readGenres(); taste = await readTaste(); autoGenres = await readAutoGenres(); library = old; sample = false; epoch++; }
+    const result = addPlays(old, plays);
     // Plays already here can still bring links, albums and skips the first export did not have.
     if (result.added || result.duplicates) library = result.library;
     let learned;
     // Save only what has been read back successfully, so no file can leave a library that will not open.
-    try { learn(); learned = summary(); if (library !== old) await saveLibrary(); } catch (error) { library = old; learn(); throw error; }
+    try { learn(); learned = summary(); if (library !== old) await saveLibrary(); } catch (error) { ({ library, genres, taste, autoGenres, sample } = shown); learn(); throw error; }
     pools.clear();
     before = result.added && old.song.length ? old : null;
     return { ...learned, canUndo: !!before, added: result.added, duplicates: result.duplicates, notes, read };
@@ -213,7 +224,10 @@ const actions = {
   async compose({ recipe }, report) {
     if (!engine && !recipe.seeds.length) return { tracks: [], notes: [] };
     const known = engine || bare();
-    if (recipe.friend) return { tracks: blend(known, recipe.friend, recipe, sets(taste.never)), notes: [] };
+    if (recipe.friend) {
+      const tracks = blend(known, recipe.friend, recipe, sets(taste.never)), shown = new Set(recipe.avoid), count = tracks.filter((t) => !t.locked && shown.has(t.key)).length;
+      return { tracks, notes: count ? [{ kind: 'repeats', count, total: tracks.length }] : [] };
+    }
     let pool = [], reached = true;
     if (recipe.newness > 0 && !sample && lookups) ({ pool, reached } = await discover(known, recipe, report));
     const strangers = engine ? recipe.seeds.filter((s) => s.type === 'song' && resolveSong(engine, s) === undefined && !engine.profile.artistIndex.has(artistKey(s.artist))) : [];

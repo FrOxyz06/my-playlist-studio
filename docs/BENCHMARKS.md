@@ -45,6 +45,8 @@ What changed for those two is the shape of the list:
 
 The lower change on shuffle is a trade: lists stay closer to your best songs.
 
+That was one new list against the next. The button itself now leaves out what it showed before, see *Different songs* below.
+
 ### Staying close to a chosen song
 
 Seeded rewards guessing what comes next, and favorites are always a good guess. Judged on that number alone, 2.0 filled a playlist with favorites whatever song it started from. It now gives up about two points to stay closer. Twelve settings were compared over 690 starting songs, and this one was chosen for the balance, not for the highest score.
@@ -69,6 +71,18 @@ The built-in sample, which has skip information. It was written alongside the re
 | Lately | 91.8% | 92.5% | .391 |
 | Forgotten | 20.1% | 31.4% | .002 |
 | Seeded | 34.7% | 35.7% | .248 |
+
+### Different songs
+
+The button used to rebuild the list with a little chance: 18% of the favorites changed. Now it leaves out every song it has shown, as long as songs remain that score at least 60% of the last song on an ordinary list. After that the ones shown longest ago come back, and the page says so. Measured on the made-up listener, who has only 278 songs:
+
+| Share played again within four weeks, after pressing 0 to 6 times | Changed each time | Chance |
+| --- | --- | --- |
+| Favorites: 87, 70, 68, 56, 56, 75, 72% | 100% | 52% |
+| Lately: 92, 75, 70, 78, 78, 73, 73% | 100% | 52% |
+| Forgotten: 32, 26, 31, 27, 30, 26, 32% | 74% | 26% |
+
+The first list is as good as before. The next ones score lower because the best songs have just been shown. A lower limit than 60% fell below chance after six presses. In the early months *Forgotten* has too few songs to change them all. Not measured on a real history.
 
 ## Speed
 

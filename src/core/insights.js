@@ -1,6 +1,5 @@
 import { DAY } from './profile.js';
 import { daysSince, MOMENTS } from './compose.js';
-import { squash, words } from './text.js';
 
 /** The listening timeline: hours per week for the leading artists, with everyone else grouped. */
 export function timeline(engine, { layers = 7 } = {}) {
@@ -78,24 +77,6 @@ export function suspects(engine) {
     .filter(([s, n]) => n >= 10 && n / profile.counted[s] >= 0.4 && profile.days[s] <= 6)
     .sort((a, b) => b[1] - a[1]).slice(0, 12)
     .map(([s, n]) => ({ ...library.tracks[s], plays: profile.counted[s], burst: n, days: profile.days[s] }));
-}
-
-/** Search songs and artists the way people type: any word order, prefixes allowed, loved songs first. */
-export function searchLibrary(engine, query, limit = 8) {
-  const terms = words(query), joined = squash(query), { profile, library } = engine;
-  if (!joined) return { songs: [], artists: [] };
-  // Punctuation never has to be typed: "dont stop" finds "Don't Stop", and "acdc" finds "AC/DC".
-  const entry = (...names) => ({ text: ' ' + words(names.join(' ')).join(' '), solid: names.map(squash) });
-  engine.searchText ??= library.tracks.map((t) => entry(t.title, t.artist));
-  engine.artistText ??= profile.artists.map((a) => entry(a.name));
-  const hit = ({ text, solid }) => (terms.length > 0 && terms.every((t) => text.includes(' ' + t) || (t.length > 3 && text.includes(t)))) || solid.some((name) => name.startsWith(joined) || (joined.length > 4 && name.includes(joined)));
-  const songs = [], artists = [];
-  engine.searchText.forEach((item, s) => { if (hit(item)) songs.push(s); });
-  engine.artistText.forEach((item, a) => { if (hit(item)) artists.push(a); });
-  return {
-    songs: songs.sort((a, b) => profile.loved[b] - profile.loved[a]).slice(0, limit).map((s) => ({ ...library.tracks[s], plays: profile.counted[s] })),
-    artists: artists.sort((a, b) => profile.artists[b].loved - profile.artists[a].loved).slice(0, 4).map((a) => ({ key: profile.artists[a].key, name: profile.artists[a].name, plays: profile.artists[a].counted })),
-  };
 }
 
 /** Ready-made starting points drawn from this listener's own history. Only offered when the data supports them. */

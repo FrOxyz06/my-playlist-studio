@@ -5,6 +5,7 @@ import { askWikidata, SONGS_BY } from './wikidata.js';
 
 export const SIMILAR_RECORDINGS = 'session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30';
 const SIMILAR_ARTISTS = 'session_based_days_7500_session_300_contribution_3_threshold_10_limit_100_filter_True_skip_30';
+const lane = 'music'; // someone is waiting for this
 const ENOUGH = 8, NEAR = 4, EACH = 3;
 
 /** Songs that other people play beside a song. */
@@ -15,7 +16,7 @@ export function createDiscovery({ begin, json, cached }, { identify, loadLastfmK
   /** What is played beside any of these recordings, closest first. */
   async function beside(recordings) {
     const question = post([{ recording_mbids: recordings, algorithm: SIMILAR_RECORDINGS }]);
-    const rows = (await json(LABS + 'similar-recordings/json', question)) || [], once = new Map();
+    const rows = (await json(LABS + 'similar-recordings/json', { lane, ...question })) || [], once = new Map();
     for (const t of songs(rows.sort((a, b) => b.score - a.score))) {
       const key = songKey(t.artist, t.title);
       if (!once.has(key)) once.set(key, t);
@@ -23,12 +24,12 @@ export function createDiscovery({ begin, json, cached }, { identify, loadLastfmK
     return [...once.values()];
   }
   /** A few songs led by an artist, from the search by name. No remixes or live cuts. */
-  const songsBy = async (artist) => songs(await json(LABS + 'recording-search/json?' + new URLSearchParams({ query: artist })))
+  const songsBy = async (artist) => songs(await json(LABS + 'recording-search/json?' + new URLSearchParams({ query: artist }), { lane }))
     .filter((t) => leads(artist, t.artist) && !splitTitle(t.title).versions.length);
   /** The songs these artists are known for, by artist id. */
   async function knownFor(artists) {
     const found = new Map();
-    for (const { mb, title } of await askWikidata(json, SONGS_BY(artists))) found.set(mb, [...new Set([...(found.get(mb) || []), title])]);
+    for (const { mb, title } of await askWikidata(json, SONGS_BY(artists), { lane })) found.set(mb, [...new Set([...(found.get(mb) || []), title])]);
     return found;
   }
 
@@ -37,14 +38,14 @@ export function createDiscovery({ begin, json, cached }, { identify, loadLastfmK
     const own = (await songsBy(artist)).map((t) => t.mbid);
     if (own.length < EACH && song.artist) {
       const titles = ((await knownFor([song.artist])).get(song.artist) || []).slice(0, 6);
-      for (const other of await Promise.all(titles.map((title) => identify(artist, title)))) if (other) own.push(other.recording);
+      for (const other of await Promise.all(titles.map((title) => identify(artist, title, lane)))) if (other) own.push(other.recording);
     }
     const others = own.filter((id) => MBID.test(id || '') && id !== song.recording);
     return others.length ? (await beside(others)).slice(0, 50) : [];
   }
   /** Well-known songs by the closest artists, for an artist few people play. */
   async function fromNeighbours(song) {
-    const rows = await json(LABS + 'similar-artists/json?' + new URLSearchParams({ artist_mbids: song.artist, algorithm: SIMILAR_ARTISTS }));
+    const rows = await json(LABS + 'similar-artists/json?' + new URLSearchParams({ artist_mbids: song.artist, algorithm: SIMILAR_ARTISTS }), { lane });
     const near = (rows || []).filter((a) => MBID.test(a.artist_mbid || '') && typeof a.name === 'string').slice(0, NEAR);
     if (!near.length) return [];
     const known = await knownFor(near.map((a) => a.artist_mbid)).catch(() => new Map()), found = [];
@@ -58,7 +59,7 @@ export function createDiscovery({ begin, json, cached }, { identify, loadLastfmK
   function listenBrainz(artist, title) {
     let whole = true; // a list that a failure cut short is used now, but asked for again next time
     return cached('similar-songs', artist + '\n' + title, async () => {
-      const song = await identify(artist, title);
+      const song = await identify(artist, title, lane);
       if (!song) return null;
       const tracks = await beside([song.recording]), me = artistKey(artist);
       for (const more of [() => besideOthers(song, artist), () => (song.artist ? fromNeighbours(song) : [])]) {

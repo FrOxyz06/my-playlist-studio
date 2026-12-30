@@ -1,6 +1,6 @@
 import { confidence, rankVideos, scoreVideo } from '../core/match.js';
 import { button, field, h, icon, iconButton, link, pickFile, plural, popover, segmented, sheet, toast } from './kit.js';
-import { ask, changed, desktop, online, spotify, state, working } from './state.js';
+import { ask, bus, changed, desktop, online, spotify, state, working } from './state.js';
 
 const MONTH = 30 * 86400000;
 const problem = (error) => h('p', { class: 'error', role: 'alert' }, error.message);
@@ -16,10 +16,13 @@ export function sendToSpotify(playlist, save) {
   const s = sheet('Send to Spotify', body, { busy: () => active });
   const show = (...nodes) => body.replaceChildren(...nodes.flat().filter(Boolean));
 
-  if (!spotify.connected() || !spotify.canSave()) return void show(
-    h('p', {}, 'Connect Spotify once and Playlist Studio can create this playlist in your account. It can only create and fill playlists; it cannot see your password.'),
-    h('div', { class: 'sheet-actions' }, connectButton('Connect Spotify', (error) => show(problem(error)), { target: playlist.id })));
+  if (!spotify.connected() || !spotify.canSave()) return void connect();
   form();
+
+  function connect(error) {
+    show(error && problem(error), h('p', {}, error ? 'Your playlist is safe here. Sign in and it continues where it stopped.' : 'Connect Spotify once and Playlist Studio can create this playlist in your account. It can only create and fill playlists; it cannot see your password.'),
+      h('div', { class: 'sheet-actions' }, connectButton('Connect Spotify', connect, { target: playlist.id })));
+  }
 
   function form(error) {
     const name = h('input', { type: 'text', value: playlist.name, maxLength: 100 });
@@ -41,7 +44,7 @@ export function sendToSpotify(playlist, save) {
         const result = await spotify.save({ name: playlist.name, uris, isPublic, job: playlist.sent?.spotify, onJob: (job) => { playlist.sent = { ...playlist.sent, spotify: job }; save(); }, onProgress: ({ done, total }) => progress.at(done, total) });
         done(result, missing, uris);
       });
-    } catch (error) { active = false; form(error); } finally { active = false; }
+    } catch (error) { active = false; spotify.connected() ? form(error) : connect(error); } finally { active = false; }
   }
   function partial(uris, missing) {
     show(h('p', {}, uris.length ? `Spotify has ${uris.length} of ${playlist.tracks.length} songs. These were not found:` : 'None of these songs were found on Spotify.'),
@@ -49,18 +52,27 @@ export function sendToSpotify(playlist, save) {
       h('div', { class: 'sheet-actions' }, button('Cancel', () => s.close()), uris.length > 0 && button('Save the other ' + uris.length, () => run({ uris, missing }), { kind: 'primary' })));
   }
   function done(result, missing, uris) {
+    const copy = () => button('Save a new copy', () => { playlist.sent = { ...playlist.sent, spotify: null }; run({ uris, missing }); });
     changed('sent');
     if (result.already) return void show(h('p', {}, 'You have already saved this playlist to Spotify, and it has not changed since. If you deleted it there, save a new copy.'),
-      h('div', { class: 'sheet-actions' }, button('Save a new copy', () => { playlist.sent = { ...playlist.sent, spotify: null }; run({ uris, missing }); }), button('Open in Spotify', () => { open(result.url, '_blank', 'noopener'); s.close(); }, { kind: 'primary' })));
+      h('div', { class: 'sheet-actions' }, copy(), button('Open in Spotify', () => { open(result.url, '_blank', 'noopener'); s.close(); }, { kind: 'primary' })));
     show(h('p', {}, `“${playlist.name}” is on Spotify with ${plural(result.count, 'song')}.` + (missing.length ? ` ${plural(missing.length, 'song was', 'songs were')} left out.` : '')),
-      h('div', { class: 'sheet-actions' }, button('Done', () => s.close()), button('Open in Spotify', () => { open(result.url, '_blank', 'noopener'); s.close(); }, { kind: 'primary' })));
+      result.continued && h('p', { class: 'hint' }, 'It went into the playlist that an earlier try began. If you deleted that one on Spotify, save a new copy.'),
+      h('div', { class: 'sheet-actions' }, result.continued && copy(), button('Done', () => s.close()), button('Open in Spotify', () => { open(result.url, '_blank', 'noopener'); s.close(); }, { kind: 'primary' })));
   }
 }
 /** Sign-in leaves the page and comes back, so remember where the user was heading. */
 export function connectButton(label, onError, options = {}, kind = 'primary') {
   return button(label, async (e) => {
-    const target = e.currentTarget;
-    try { await spotify.connect(options); if (desktop) { target.disabled = true; target.lastChild.textContent = 'Finish in your browser'; setTimeout(() => { target.disabled = false; target.lastChild.textContent = label; }, 20000); } } catch (error) { onError(error); }
+    const target = e.currentTarget, say = (text, disabled) => { target.disabled = disabled; target.lastChild.textContent = text; };
+    try {
+      await spotify.connect(options);
+      if (!desktop) return;
+      // Whoever closed the browser page by mistake can open it again: the app cannot see that happen.
+      say('Finish in your browser', true);
+      const again = setTimeout(() => say('Open the sign-in page again', false), 3000);
+      bus.addEventListener('returned', () => { clearTimeout(again); say(label, false); }, { once: true });
+    } catch (error) { onError(error); }
   }, { kind });
 }
 
@@ -127,12 +139,12 @@ export function sendToYouTube(playlist, save) {
 
   function review(error) {
     if (status.unfinished) return unfinished(error);
-    const missing = songs.filter((x) => !x.match), ready = songs.filter((x) => x.match && x.use), doubtful = songs.filter((x) => x.match && !x.match.chosen && confidence(x.match.score) !== 'high');
+    const missing = songs.filter((x) => !x.match), ready = songs.filter((x) => x.match && x.use), doubtful = songs.filter((x) => x.match && !x.match.chosen && confidence(x.match.score) !== 'high'), left = songs.filter((x) => x.match && !x.use), check = doubtful.filter((x) => x.use);
     const canSearch = Math.min(missing.length, status.searchesLeft);
     const name = h('input', { type: 'text', value: playlist.name, maxLength: 150 });
     const order = [...doubtful, ...missing, ...songs.filter((x) => !doubtful.includes(x) && x.match)];
     show(error && problem(error),
-      h('p', {}, !ready.length && missing.length === songs.length ? 'Each song needs a matching video. You can check every match before anything is saved.' : [plural(ready.length, 'song is', 'songs are') + ' ready', doubtful.length && doubtful.length + ' worth checking', missing.length && missing.length + ' without a video'].filter(Boolean).join(', ') + '.'),
+      h('p', {}, !ready.length && missing.length === songs.length ? 'Each song needs a matching video. You can check every match before anything is saved.' : [plural(ready.length, 'song is', 'songs are') + ' ready' + (check.length ? ', ' + (check.length === ready.length ? (check.length > 1 ? 'all' : 'but') : check.length + ' of them') + ' worth checking' : ''), left.length && left.length + ' left out', missing.length && missing.length + ' without a video'].filter(Boolean).join('. ') + '.'),
       missing.length > 0 && h('div', { class: 'note' }, icon('search'), h('span', {}, status.searchesLeft ? `YouTube allows 100 searches a day. You have ${status.searchesLeft} left.` : 'Today’s 100 YouTube searches are used. They reset at midnight Pacific time.'),
         canSearch > 0 && button('Find ' + plural(canSearch, 'video'), () => findAll(missing.slice(0, canSearch)))),
       h('ul', { class: 'matches' }, order.map(matchRow)),

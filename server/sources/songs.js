@@ -29,7 +29,7 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     };
     return answers;
   }, { most: 50, wait: 30 });
-  const lines = { '': lookUp(''), covers: lookUp('covers'), search: lookUp('search') };
+  const lines = { '': lookUp(''), covers: lookUp('covers'), search: lookUp('search'), music: lookUp('music') };
   /** The recording, its first release, and the leading artist's id. */
   const identify = (artist, title, lane = '') => (
     cached('song', artist + '\n' + plainTitle(title), () => lines[lane]([artist, plainTitle(title)])));

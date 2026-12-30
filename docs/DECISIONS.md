@@ -27,7 +27,8 @@ Read directly in the linked pages. These are individual complaints, not measured
 | --- | --- | --- |
 | Small Spotify apps (now called the Personal tier) are limited to the owner and five users, and the owner needs Premium | [Access tiers](https://developer.spotify.com/documentation/web-api/concepts/access-tiers) | Everything works without Spotify. Users can bring their own Client ID |
 | Recommendations, related artists and audio features are closed to new apps | [November 2024 changes](https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api) | No claim of sound analysis. Similarity comes from what was played together |
-| Spotify sign-ins expire six months after approval | [Refresh token change](https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration) | The app already asks again after 30 days |
+| Spotify sign-ins expire six months after approval | [Refresh token change](https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration) | The app uses the same six months. It asked after 30 days before, and blamed Spotify for it |
+| When someone disconnects, their Spotify data must be deleted within five days | [Developer policy](https://developer.spotify.com/policy) | *Disconnect* removes the sign-in and the saved account at once. Before, the account stayed listed and could be used again |
 | YouTube allows 100 searches a day; adding a song costs 50 of 10,000 units | [Quota costs](https://developers.google.com/youtube/v3/determine_quota_cost) | Matches are remembered, progress is saved per song, links open without quota |
 | YouTube details may be kept 30 days | [Developer policies](https://developers.google.com/youtube/terms/developer-policies) | Older matches are checked again by ID |
 

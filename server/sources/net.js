@@ -19,7 +19,8 @@ const REFUSED = 3600; // seconds, at least, after a host said it wants no progra
 /** Hosts of single pictures. One of them may be refused without the host minding the others. */
 const PICTURES = /^(coverartarchive\.org|(upload|thumb)\.wikimedia\.org|[\w-]+\.(spotifycdn\.com|scdn\.co))$/;
 const IN_A_ROW = 3;
-const FIRST = ['search', 'covers', 'names', '']; // whose request goes next: what someone waits for, then background work
+/** Whose request goes next: what someone waits for, then background work. Equals go in the order they came. */
+const RANK = { search: 0, music: 1, covers: 1, names: 2, '': 3 };
 /** "Retry-After" is a number of seconds or a date. It is honoured in full. */
 function restOf(response) {
   const text = response.headers.get('Retry-After') || '', seconds = /^\d+$/.test(text) ? Number(text) : (Date.parse(text) - Date.now()) / 1000;
@@ -81,7 +82,7 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
   /** Waits for a turn. There is one clock per host; a lane only decides who goes next. */
   function turn(host, lane, signal) {
     if (!queues.has(host)) queues.set(host, { at: 0, waiting: [], timer: null });
-    const line = queues.get(host), rank = FIRST.indexOf(lane);
+    const line = queues.get(host), rank = RANK[lane];
     const next = () => {
       if (line.timer || !line.waiting.length) return;
       line.timer = setTimeout(() => {
