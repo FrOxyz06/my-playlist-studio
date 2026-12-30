@@ -30,11 +30,18 @@ const titles = () => run(() => [...document.querySelectorAll('.track-main b')].m
 const recipe = () => run(async () => (await import('/src/ui/state.js')).state.draft.recipe);
 const name = () => run(() => document.querySelector('.name').value);
 const settled = (count) => until((n) => document.querySelectorAll('.track').length === n && !document.querySelector('.loading'), count + ' songs', count);
-const setLength = (n) => run((v) => { const i = document.querySelector('.length input[type=number]'); i.value = v; i.dispatchEvent(new Event('change')); }, n);
 const typeName = async (text) => {
   await run(() => { const n = document.querySelector('.name'); n.focus(); n.select(); });
   await page.debugger.sendCommand('Input.insertText', { text });
 };
+/** Give the engine about a second of work, so what is saved now has to wait its turn. A quick save could win the race unaided. */
+const keepBusy = () => run(async () => {
+  const { ask, state } = await import('/src/ui/state.js'), one = () => ask('compose', { recipe: { ...state.draft.recipe, length: 200 } });
+  const began = performance.now(); for (let i = 0; i < 20; i++) await one();
+  const each = (performance.now() - began) / 20;
+  for (let i = 0; i < 1000 / each; i++) one();
+  return true;
+});
 const goOnline = (on) => run(async (value) => (await import('/src/ui/state.js')).online.set(value), on);
 const note = (value) => fs.writeFileSync(LEFT, JSON.stringify(value)), noted = () => JSON.parse(fs.readFileSync(LEFT, 'utf8'));
 // How a run ends: as a person closes the window, or as if the power went, with no closing and no saving.
@@ -66,15 +73,17 @@ const steps = [
     assert.equal(await run(() => document.querySelector('.results [aria-selected=true] small').textContent), 'Coldplay');
     await run(() => { const i = document.querySelector('.start input'); i.value = ''; i.blur(); });
     // Take a song out, type half a name, and close in the middle of it.
-    await sleep(400); const before = await titles();
+    await sleep(400); const before = await titles(); await keepBusy();
     await run(() => document.querySelector('.track [aria-label^=Remove]').click()); await typeName('Half a na');
     note(before.slice(1)); return close;
   }],
   ['closing at once keeps a removed song out and a name that is still being typed', async () => {
     await settled(24); assert.equal(await name(), 'Half a na'); assert.deepEqual(await titles(), noted());
-    await sleep(400); setLength(12).catch(() => {}); await sleep(5); return close;
+    await sleep(400);
+    await run(() => { const i = document.querySelector('.length input[type=number]'); i.focus(); i.select(); });
+    await page.debugger.sendCommand('Input.insertText', { text: '12' }); return close; // without leaving the field
   }],
-  ['a choice made in the same moment as closing is kept, and the playlist is built from it', async () => {
+  ['a length typed just before closing is kept, and the playlist is built from it', async () => {
     await until(() => document.querySelector('.track'), 'playlist'); assert.equal((await recipe()).length, 12); await settled(12);
     await goOnline(true);
     await run(() => { const r = document.querySelector('input[type=range]'); r.value = 2; r.dispatchEvent(new Event('change')); });

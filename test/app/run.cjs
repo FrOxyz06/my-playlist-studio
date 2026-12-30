@@ -294,18 +294,15 @@ app.whenReady().then(async () => {
     await reload(); await until(() => document.querySelector('.welcome'), 'still empty'); assert.ok(!(await run(async () => (await indexedDB.databases()).some((d) => d.name === 'playlist-studio-history'))));
   });
   await check('the sample can open shared playlists and delete kept ones', async () => {
-    await click('Try the sample'); await until(() => document.querySelectorAll('.track').length === 25, 'sample'); await click('Keep'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Make another like this'), 'kept');
+    await click('Try the sample'); await until(() => document.querySelectorAll('.track').length === 25, 'sample');
+    // The songs on screen say little: only new ones show that the sample's history is still there after a wrong file.
+    await drop('photo.json', 'not music'); await until(() => /No listening history/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'first refusal'); await click('Close');
+    const before = await titles(); await click('Different songs'); await until(() => !document.querySelector('.loading'), 'different songs'); await sleep(200);
+    assert.equal((await titles()).length, 25, 'the sample can still make playlists'); assert.notDeepEqual(await titles(), before);
+    await click('Keep'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Make another like this'), 'kept');
     await drop('photo.json', 'not music'); await until(() => /No listening history/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'refusal'); await click('Close'); assert.equal((await titles()).length, 25, 'a wrong file leaves the sample alone'); assert.ok(await run(() => !!document.querySelector('.shelf-item')));
     await click('More'); await sleep(100); await click('Delete playlist'); await until(() => !document.querySelector('.shelf-item'), 'deleted');
     await drop('mix.playlist.json', JSON.stringify({ format: 'playlist-studio', version: 1, name: 'From Kim', tracks: [{ title: 'Z', artist: 'Q' }] })); await until(() => document.querySelector('.name')?.value === 'From Kim', 'shared');
-  });
-  await check('closing the window at once keeps the last change, and a name still being typed', async () => {
-    await drop('StreamingHistory_music_0.json', JSON.stringify(rows)); await until(() => /Added 1,200/.test(document.getElementById('toasts').innerText), 'own history'); if (await run(() => !!document.querySelector('dialog.sheet'))) await click('Stay offline');
-    await until(() => document.querySelectorAll('.track').length === 25 && !document.querySelector('.loading'), 'playlist'); await sleep(500);
-    const [first] = await titles(); await run(() => document.querySelector('.track').focus()); await key('Delete'); await run(() => { const n = document.querySelector('.name'); n.focus(); n.select(); }); await page.debugger.sendCommand('Input.insertText', { text: 'Half a na' });
-    app.removeAllListeners('window-all-closed'); app.on('window-all-closed', () => {}); const began = Date.now(), gone = new Promise((r) => window.once('closed', r)); window.close(); await gone; assert.ok(Date.now() - began < 2000, 'closed in ' + (Date.now() - began) + ' ms');
-    const again = new BrowserWindow({ show: false }); await again.loadURL('http://127.0.0.1:8791/'); page = again.webContents; await until(() => document.querySelectorAll('.track').length > 5, 'opened again');
-    assert.equal(await run(() => document.querySelector('.name').value), 'Half a na'); assert.equal((await titles()).length, 24); assert.ok(!(await titles()).includes(first));
   });
   await check('no errors were logged', async () => assert.deepEqual(problems, []));
 
