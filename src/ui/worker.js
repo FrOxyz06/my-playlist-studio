@@ -11,6 +11,7 @@ import { sampleLibrary } from '../core/sample.js';
 import { decodeText, readHistory } from '../core/reading.js';
 import { searchLibrary } from '../core/search.js';
 import { decodeGenres, decodeTaste, encodeGenres, encodeTaste } from '../core/share.js';
+import { nearHome } from '../core/places.js';
 import { artistKey, fold, songKey, table } from '../core/text.js';
 import { readHistoryZip } from '../core/zip.js';
 import * as store from './store.js';
@@ -80,6 +81,7 @@ async function api(route, about, mine, { limit, body } = {}) {
   return response.json();
 }
 const PATIENCE = 14000; // milliseconds someone waits for new music. A list that comes later is there the next time
+const SHORT_WAIT = 4000; // for what only improves the order of new music
 
 /** Played artists that have no genre yet, most played first, each with their most played songs to tell who is meant. */
 function withoutGenres(amount, skip) {
@@ -122,6 +124,8 @@ async function discover(engine, recipe, report) {
     similar: (t) => similar({ key: t.key ?? songKey(t.artist, t.title), title: t.title, artist: t.artist }),
     search: (q) => api('search', { q }, mine, { limit }).then(({ songs }) => { reached = true; return songs; }),
   };
+  const areasOf = (songs) => api('areas', null, mine, { body: { songs } }).then((r) => r.areas);
+  const home = areasOf(starts.filter((a) => a.title).map((a) => [a.artist, a.title])).catch(() => []); // while the lists are fetched
   searching++;
   try {
     // An artist with one or two songs in the history says little, so better-known songs by them join in.
@@ -139,6 +143,10 @@ async function discover(engine, recipe, report) {
   const { answered, asked, failed } = found, little = !chosen && answered < asked / 2 ? { answered, asked } : null;
   const pool = mergeCandidates(engine, [...lists, ...found.lists]);
   const result = { pool, reached, little, until: failed ? Date.now() + 60000 : Infinity };
+  // The service may take long to say where artists are from. A better order that comes late is there for the next list.
+  const ordered = nearHome(pool, home, areasOf).then((better) => { result.pool = better; });
+  await Promise.race([ordered, new Promise((r) => setTimeout(r, SHORT_WAIT))]);
+  if (mine !== epoch) throw new Error('Your history changed. Try again.');
   if (reached) { if (pools.size > 20) pools.delete(pools.keys().next().value); pools.set(id, result); }
   return result;
 }

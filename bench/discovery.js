@@ -1,4 +1,4 @@
-// Usage: node bench/discovery.js [--people=dreamy,metal,jazz,rap,maghreb] [--cache=FOLDER]
+// Usage: node bench/discovery.js [--people=dreamy,metal,jazz,rap,maghreb,spanish] [--cache=FOLDER]
 // Does discovery find artists someone really likes? Half of a person's artists are hidden, discovery starts from the others, and we
 // count which hidden artists come back. Asks ListenBrainz about a few dozen songs the first time, and uses the saved answers after that.
 import fs from 'node:fs/promises';
@@ -6,6 +6,7 @@ import path from 'node:path';
 import { PEOPLE } from './people.js';
 import { actsIn } from '../src/core/credits.js';
 import { compose, randomFrom, remembering } from '../src/core/compose.js';
+import { nearHome } from '../src/core/places.js';
 import { anchors, mergeCandidates } from '../src/core/discover.js';
 import { createEngine } from '../src/core/engine.js';
 import { mean } from '../src/core/evaluate.js';
@@ -35,7 +36,8 @@ for (const name of names) {
 // One way to read joint credits for whatever is being judged, so that versions of the app can be compared.
 const acts = actsIn({ artistIndex: new Map() }, null, new Set(Object.values(PEOPLE).flat().map(([artist]) => artistKey(artist))));
 const read = new Map(); // by credit
-const rows = names.map((name) => ({ name, ...judge(PEOPLE[name]) }));
+const rows = [];
+for (const name of names) rows.push({ name, ...(await judge(PEOPLE[name])) });
 const columns = Object.keys(rows[0]).filter((k) => k !== 'name');
 for (const key of columns) console.log(key.padEnd(58),
   [...rows.map((r) => r[key]), mean(rows.map((r) => r[key]))].map((v) => (100 * v).toFixed(0).padStart(6) + '%').join(''));
@@ -69,7 +71,7 @@ function mostListed(shown, act) {
   return [...count.values()].sort((a, b) => b.n - a.n);
 }
 
-function judge(person) {
+async function judge(person) {
   const sums = {}, note = (name, value) => (sums[name] ??= []).push(value);
   for (let split = 1; split <= SPLITS; split++) {
     const random = randomFrom(split * 77), mixed = person.map((song) => [random(), song]).sort((a, b) => a[0] - b[0]).map(([, song]) => song);
@@ -78,8 +80,9 @@ function judge(person) {
     const engine = listener(shown), known = new Set(shown.map(([artist]) => artistKey(artist)));
     const act = (t) => { if (!read.has(t.artist)) read.set(t.artist, acts.key(t.artist)); return read.get(t.artist); },
       found = (tracks) => new Set(tracks.map(act).filter((a) => hidden.has(a))).size / hidden.size;
+    const pool = await poolOf(engine, { seeds: [] });
     const make = (adventure, more) => { const recipe = { seeds: [], newness: 1, length: LENGTH, adventure, ...more };
-      return compose(engine, recipe, poolOf(engine, recipe)).tracks.filter((t) => t.isNew); };
+      return compose(engine, recipe, pool).tracks.filter((t) => t.isNew); };
     const share = (tracks, test) => tracks.filter(test).length / LENGTH;
 
     const best = (songs) => songs.filter((t, i, all) => !known.has(act(t)) &&
@@ -107,11 +110,22 @@ function judge(person) {
       next.forEach((t) => all.add(t.key)); last = next;
     }
     const other = compose(engine, { seeds: [], newness: 1, length: LENGTH, adventure: 0.5, salt: 99 },
-      poolOf(engine, { seeds: [], adventure: 0.5 })).tracks;
+      pool).tracks;
     note('changed by chance alone, without leaving out',
       1 - other.filter((t) => half5.some((x) => x.key === t.key)).length / Math.max(1, other.length));
   }
   return Object.fromEntries(Object.entries(sums).map(([k, v]) => [k, mean(v)]));
+}
+
+/** Where the artists of these songs are from, asked once and kept like the lists. */
+async function areas(songs) {
+  const file = path.join(cacheDir, 'areas.json'), id = ([artist, title]) => songKey(artist, title);
+  const kept = JSON.parse(await fs.readFile(file, 'utf8').catch(() => '{}')), missing = songs.filter((s) => !(id(s) in kept));
+  if (missing.length) {
+    (await sources.areas(missing)).forEach((area, i) => { if (area !== undefined) kept[id(missing[i])] = area; });
+    await fs.writeFile(file, JSON.stringify(kept));
+  }
+  return songs.map((s) => kept[id(s)]);
 }
 
 /** Someone who played these songs now and then over the last months. */
@@ -120,8 +134,9 @@ function listener(songs) {
     (_, n) => ({ artist, title, ms: 200000, flags: 0, date: now - (n * 9 + i) * 86400000 })));
   return { ...createEngine(addPlays(emptyLibrary(), plays).library), clock: now };
 }
-function poolOf(engine, recipe) {
+async function poolOf(engine, recipe) {
   // As the app does: further favorites are tried until eight have a list.
   const starts = anchors(engine, recipe, TRIED).filter((anchor) => lists.has(anchor.key)).slice(0, 8);
-  return mergeCandidates(engine, starts.flatMap((anchor) => lists.get(anchor.key).map((tracks) => ({ anchor, tracks }))));
+  const pool = mergeCandidates(engine, starts.flatMap((anchor) => lists.get(anchor.key).map((tracks) => ({ anchor, tracks }))));
+  return option('places', 'yes') === 'no' ? pool : nearHome(pool, areas(anchors(engine, recipe, TRIED).map((a) => [a.artist, a.title])), areas);
 }

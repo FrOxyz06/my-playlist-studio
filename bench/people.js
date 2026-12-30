@@ -1,5 +1,6 @@
 // Made-up people for the discovery test: the songs are real, the listeners are not. One song per artist.
-// The first two were used to choose settings, the others were not. The last one is from a scene the lists know little about.
+// The first two were used to choose settings, the others were not. The last two are from scenes the lists know
+// less about. Where artists are from was tried out on maghreb and only checked on spanish.
 const from = (text) => text.trim().split('\n').map((line) => line.trim().split(' | '));
 export const PEOPLE = {
   dreamy: from(`
@@ -75,4 +76,21 @@ export const PEOPLE = {
     Angèle | Balance ton quoi
     Souad Massi | Raoui
     Tinariwen | Sastanàqqàm`),
+  spanish: from(`
+    Rosalía | MALAMENTE
+    Bad Bunny | Tití Me Preguntó
+    KAROL G | PROVENZA
+    Shakira | Antología
+    Juanes | La camisa negra
+    Soda Stereo | De música ligera
+    Café Tacvba | Eres
+    Natalia Lafourcade | Hasta la raíz
+    Residente | René
+    C. Tangana | Demasiadas mujeres
+    Mon Laferte | Tu falta de querer
+    Calle 13 | Latinoamérica
+    Maná | Rayando el sol
+    Bomba Estéreo | To My Love
+    Gustavo Cerati | Crimen
+    Manu Chao | Me gustas tú`),
 };
