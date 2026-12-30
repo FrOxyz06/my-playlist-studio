@@ -139,16 +139,7 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
   /** Spotify refused this saved sign-in, so the account is listed as needing a new one. */
   const spent = (id) => locked(async () => { const list = await readAccounts(), entry = list.find((a) => a.profile.id === id); if (entry) { entry.session = null; await store.saveAccounts(list); } });
   /** Forget the sign-in and the account. Spotify's terms ask for that when someone disconnects. */
-  async function disconnect() {
-    const id = tokens?.accountId || profile?.id, refresh = tokens?.refresh_token;
-    store.savePending(null);
-    await end();
-    // An older session does not say whose it is; its token does.
-    await locked(async () => {
-      const list = await readAccounts();
-      await store.saveAccounts(list.filter((a) => (id ? a.profile.id !== id : !refresh || a.session?.refresh_token !== refresh)));
-    });
-  }
+  async function disconnect() { const id = tokens?.accountId; store.savePending(null); await end(); if (id) await removeAccount(id); }
 
   const tidy = (p) => ({ id: p.id, display_name: p.display_name || p.id, images: (p.images || []).filter((i) => trustedImage(i.url)).slice(0, 3) });
   async function loadProfile() {
