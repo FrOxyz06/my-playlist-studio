@@ -42,7 +42,10 @@ const photos = new Map(), queue = [];
 let busy = 0;
 /** What the app's own service knows about a photo: { image, author, licence, licenceUrl, page, source }, or null. Asked once per artist. */
 function photoOf({ key, best }, wanted) {
-  if (!photos.has(key)) photos.set(key, new Promise((done) => { queue.push({ wanted, done, key, about: new URLSearchParams({ artist: best.artist, title: best.title }) }); next(); }));
+  if (!photos.has(key)) photos.set(key, new Promise((done) => {
+    queue.push({ wanted, done, key, about: new URLSearchParams({ artist: best.artist, title: best.title }) });
+    next();
+  }));
   return photos.get(key);
 }
 async function next() {
@@ -71,4 +74,5 @@ export function visit(from) {
 export const artistLink = (artist, { detail } = {}) => h('button', { type: 'button', class: 'person', onClick: () => visit(artist) },
   face(artist), h('b', {}, artist.name), detail && h('small', { class: 'figures' }, detail));
 /** The name of an artist wherever it stands in a line of text, leading to their page. Takes an artist or a song. */
-export const artistName = (from, rest = {}) => h('button', { type: 'button', class: 'by', onClick: (e) => { e.stopPropagation(); visit(from); }, ...rest }, from.name || from.artist);
+export const artistName = (from, rest = {}) =>
+  h('button', { type: 'button', class: 'by', onClick: (e) => { e.stopPropagation(); visit(from); }, ...rest }, from.name || from.artist);

@@ -20,15 +20,25 @@ export async function renderGenres(main, name, returning) {
   if (main.dataset.view !== 'genres ') return;
 
   const gaps = artists.filter((a) => !a.genres.length).length, canLook = !state.summary.sample;
-  const status = h('p', { class: 'hint', role: 'status' }), list = h('div', { class: 'people many' }), foot = h('div', {}), count = h('span', { class: 'hint figures', role: 'status' });
-  const filter = h('input', { type: 'search', value: view.query, placeholder: 'Find an artist or genre', 'aria-label': 'Find an artist or genre', autocomplete: 'off', onInput: () => { view.query = filter.value; view.shown = PAGE; draw(); } });
-  const only = gaps > 0 && button(plural(gaps, 'artist') + ' without a genre', () => { view.gaps = !view.gaps; view.shown = PAGE; draw(); });
+  const status = h('p', { class: 'hint', role: 'status' }), list = h('div', { class: 'people many' }), foot = h('div', {}),
+    count = h('span', { class: 'hint figures', role: 'status' });
+  const filter = h('input', { type: 'search', value: view.query, placeholder: 'Find an artist or genre',
+    'aria-label': 'Find an artist or genre', autocomplete: 'off',
+    onInput: () => { view.query = filter.value; view.shown = PAGE; draw(); } });
+  const only = gaps > 0 && button(plural(gaps, 'artist') + ' without a genre',
+    () => { view.gaps = !view.gaps; view.shown = PAGE; draw(); });
   const page = h('div', { class: 'page wide genre-page' },
-    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Artists and genres'), status), iconButton('Genre files and lookups', 'more', (e) => files(e.currentTarget), { 'aria-haspopup': 'menu' })),
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Artists and genres'), status),
+      iconButton('Genre files and lookups', 'more', (e) => files(e.currentTarget), { 'aria-haspopup': 'menu' })),
     leading.length ? rows(leading)
-      : genreProgress() ? h('div', { class: 'empty' }, h('h2', {}, 'Finding out what your artists play'), h('p', {}, 'Your genres appear here in a moment.'))
-        : h('div', { class: 'empty' }, h('h2', {}, 'No genres yet'), h('p', {}, 'Look them up for the artists you play, or add your own on an artist’s page.'), canLook && button('Look up genres', look, { kind: 'primary' })),
-    others.length > 0 && h('section', {}, h('h2', {}, 'More genres'), h('div', { class: 'genre-tags' }, others.map((g) => h('button', { type: 'button', class: 'button', onClick: () => go('genres', g) }, genreTitle(g))))),
+      : genreProgress() ? h('div', { class: 'empty' }, h('h2', {}, 'Finding your genres'),
+        h('p', {}, 'They appear here in a moment.'))
+        : h('div', { class: 'empty' }, h('h2', {}, 'No genres yet'),
+          h('p', {}, 'Look them up for the artists you play, or add your own on an artist’s page.'),
+          canLook && button('Look up genres', look, { kind: 'primary' })),
+    others.length > 0 && h('section', {}, h('h2', {}, 'More genres'),
+      h('div', { class: 'genre-tags' }, others.map((g) =>
+        h('button', { type: 'button', class: 'button', onClick: () => go('genres', g) }, genreTitle(g))))),
     h('section', {}, h('div', { class: 'list-tools' }, h('h2', {}, 'Every artist'), filter, only, count), list, foot));
   fill(main, page);
   draw(); progress();
@@ -56,7 +66,8 @@ export async function renderGenres(main, name, returning) {
     status.textContent = 'Looking up genres';
     await enrich();
     const added = (await ask('artists')).filter((a) => a.genres.length).length - before;
-    toast(added > 0 ? 'Found genres for ' + plural(added, 'more artist', 'more artists') + '.' : 'No more genres were found. You can add your own on an artist’s page.');
+    toast(added > 0 ? 'Found genres for ' + plural(added, 'more artist', 'more artists') + '.'
+      : 'No more genres were found. You can add your own on an artist’s page.');
   }
   function files(anchor) {
     menu(anchor, [
@@ -74,11 +85,13 @@ function rows(leading) {
   return [list('genre-rows', all.filter((g) => g.size > 5)), list('genre-cards', all.filter((g) => g.size <= 5))];
 }
 /** One genre: its name and share, then the people in it at a size that counts. Songs by them complete a row with few people. */
-const row = (g, most) => h('li', { class: 'genre-row', vars: { '--tone': colorOf(g.artists[0].key), '--share': (100 * g.share) / most + '%', '--places': Math.max(7, g.size) } },
+const row = (g, most) => h('li', { class: 'genre-row',
+  vars: { '--tone': colorOf(g.artists[0].key), '--share': (100 * g.share) / most + '%', '--places': Math.max(7, g.size) } },
   h('div', { class: 'genre-about' }, h('h2', {}, h('button', { type: 'button', onClick: () => go('genres', g.name) }, genreTitle(g.name))),
     h('span', { class: 'bar' }), h('p', { class: 'hint' }, `${percent(g.share)} of your plays, ${plural(g.count, 'artist')}`),
     button('Make a playlist', () => make(g.name), { 'aria-label': 'Make a playlist of ' + genreTitle(g.name) })),
-  h('div', { class: 'genre-people' }, [...g.artists.map((a) => artistLink(a, { detail: plural(a.plays, 'play') })), ...g.songs.map(songTile)].slice(0, 9)));
+  h('div', { class: 'genre-people' }, [...g.artists.map((a) => artistLink(a, { detail: plural(a.plays, 'play') })),
+    ...g.songs.map(songTile)].slice(0, 9)));
 const songTile = (t) => h('div', { class: 'person' }, listen(t), h('b', {}, t.title), h('small', {}, artistName(t)));
 
 async function renderGenre(main, name) {
@@ -87,15 +100,21 @@ async function renderGenre(main, name) {
   if (!g) return go('genres');
   fill(main, h('div', { class: 'genre-page', vars: { '--tone': colorOf(g.artists[0].key) } },
     h('header', { class: 'genre-head' }, h('div', { class: 'genre-in' }, mosaic(g.songs),
-      h('div', {}, h('h1', {}, genreTitle(name)), h('p', {}, `${percent(g.share)} of what you play, by ${plural(g.artists.length, 'artist')}`),
-        h('div', { class: 'actions' }, button('Make a playlist', () => make(name), { kind: 'primary' }), button('All genres', () => go('genres')))))),
+      h('div', {}, h('h1', {}, genreTitle(name)), h('p', {},
+        `${percent(g.share)} of what you play, by ${plural(g.artists.length, 'artist')}`),
+        h('div', { class: 'actions' }, button('Make a playlist', () => make(name), { kind: 'primary' }),
+          button('All genres', () => go('genres')))))),
     h('div', { class: 'page wide artist-body' },
-      h('section', {}, h('h2', {}, 'Artists'), h('div', { class: 'people many' }, g.artists.map((a) => artistLink(a, { detail: plural(a.plays, 'play') })))),
+      h('section', {}, h('h2', {}, 'Artists'), h('div', { class: 'people many' },
+        g.artists.map((a) => artistLink(a, { detail: plural(a.plays, 'play') })))),
       h('section', {}, h('h2', {}, 'Most played songs'), h('ol', { class: 'rank' }, g.songs.map((t, i) => h('li', {},
-        h('span', { class: 'figures' }, i + 1), listen(t), h('div', {}, h('b', {}, t.title), h('small', {}, artistName(t))), h('span', { class: 'figures' }, number(t.plays)))))))));
+        h('span', { class: 'figures' }, i + 1), listen(t), h('div', {}, h('b', {}, t.title), h('small', {}, artistName(t))),
+          h('span', { class: 'figures' }, number(t.plays)))))))));
 }
 
-async function save() { try { download('My genres', '.json', await ask('exportGenres'), 'application/json'); } catch (error) { toast(error.message); } }
+async function save() {
+  try { download('My genres', '.json', await ask('exportGenres'), 'application/json'); } catch (error) { toast(error.message); }
+}
 async function load() {
   const [file] = await pickFile('.json');
   if (!file) return;

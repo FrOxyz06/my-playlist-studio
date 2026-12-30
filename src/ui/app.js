@@ -1,7 +1,7 @@
 import { decodePlaylist } from '../core/share.js';
 import { button, confirmSheet, day, h, icon, iconButton, number, pickFile, plural, sheet, toast, link } from './kit.js';
 import { addPlaylist, ask, bus, changed, desktop, keep, loadPlaylists, newRecipe, online, lookupsReady, persist, removePlaylist, setSummary, spotify, state } from './state.js';
-import { addTrack, everywhere, focusFind, hasEditor, redraw, renderMake, songItem, startField, startWith, undo } from './make.js';
+import { everywhere, focusFind, hasEditor, redraw, renderMake, songItem, startField, startWith, undo } from './make.js';
 import { art, playlistArt } from './covers.js';
 import { face, visit } from './face.js';
 import { renderArtist } from './artist.js';

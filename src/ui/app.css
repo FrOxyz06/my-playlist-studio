@@ -517,7 +517,7 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
 /* Narrow windows: the sidebar becomes a rail, then reasons move under titles. */
 @media (max-width: 960px) {
   :root { --sidebar: 60px; --gutter: 24px; }
-  .wordmark span, .nav span, .sidebar h2, .shelf-item span, .shelf-empty { display: none; }
+  .wordmark span, .nav span, .sidebar h2, .shelf-item span:not(.art), .shelf-empty { display: none; }
   .nav { padding: 0 11px; }
   .shelf-item { grid-template-columns: 34px; padding: 5px 3px; }
   .account span { display: none; }

@@ -70,7 +70,9 @@ function heyday(engine, wanted) {
 /** Strongest songs played next to these ones, as [song, strength]. */
 function playedBeside(engine, songs) {
   const near = new Map();
-  for (const s of songs) for (const [other, strength] of engine.neighbors.links[s]?.row || []) near.set(other, (near.get(other) || 0) + strength);
+  for (const s of songs) {
+    for (const [other, strength] of engine.neighbors.links[s]?.row || []) near.set(other, (near.get(other) || 0) + strength);
+  }
   return [...near].filter(([s]) => isLoved(engine, s)).sort((a, b) => b[1] - a[1]);
 }
 
@@ -97,7 +99,8 @@ function pickSong(engine, { today, skip, blocked }) {
   if (!forgotten) choices = ranked('favorites', () => true);
   if (!choices.length) return { song: null, choices: 0 };
   const s = choices[(today * 7 + skip) % choices.length], artist = profile.artistOf[s];
-  const beside = onePerArtist(playedBeside(engine, [s]).map(([x]) => x).filter((x) => !blocked(x) && profile.artistOf[x] !== artist), (x) => profile.artistOf[x], 4);
+  const beside = onePerArtist(playedBeside(engine, [s]).map(([x]) => x).filter((x) => !blocked(x) && profile.artistOf[x] !== artist),
+    (x) => profile.artistOf[x], 4);
   return {
     song: { ...song(engine, s), forgotten, peak: heyday(engine, new Set([s])) },
     beside: beside.map((x) => describe(engine, x)),
@@ -119,7 +122,8 @@ function wishes(engine, { today, now, genres, leaders }) {
     { name: 'Songs you drifted from', recipe: { flavor: 'forgotten' } },
     { name: 'This time last year', recipe: { period: { from: +lastYear - 21 * DAY, to: +lastYear + 21 * DAY } } },
     genre && { name: 'Your ' + spokenGenre(genre), recipe: { seeds: [{ type: 'genre', name: genre }] } },
-    ...around.map((a) => ({ name: 'Around ' + artists[a].name, recipe: { seeds: [{ type: 'artist', key: artists[a].key, name: artists[a].name }] } })),
+    ...around.map((a) => ({ name: 'Around ' + artists[a].name,
+      recipe: { seeds: [{ type: 'artist', key: artists[a].key, name: artists[a].name }] } })),
   ].filter(Boolean);
 }
 
@@ -168,7 +172,10 @@ export function artistStory(engine, key) {
   eachPlay(engine, wanted, (i) => { time.set(library.song[i], (time.get(library.song[i]) || 0) + library.ms[i]); });
 
   const strength = new Map();
-  for (const [s, v] of playedBeside(engine, order.slice(0, 12))) { const b = profile.artistOf[s]; if (b !== a) strength.set(b, (strength.get(b) || 0) + v); }
+  for (const [s, v] of playedBeside(engine, order.slice(0, 12))) {
+    const b = profile.artistOf[s];
+    if (b !== a) strength.set(b, (strength.get(b) || 0) + v);
+  }
   const beside = [...strength].sort((x, y) => y[1] - x[1]).map(([b]) => b);
   // Someone with few plays has few neighbours. People of the same genre, then the most played, complete the row.
   const alike = (b) => (engine.genres[profile.artists[b].key] || []).some((g) => genres.includes(g));
@@ -216,16 +223,19 @@ export function genreMap(engine, { amount = 6, people = 9 } = {}) {
     if (leading.length === amount || fresh < g.plays / 2 || (thin(g) && !allThin)) { others.push(g.name); continue; }
     const row = [...g.artists].sort((x, y) => shown.has(x) - shown.has(y)).slice(0, people).map((a) => person(engine, a));
     for (const a of g.artists) shown.add(a);
-    leading.push({ name: g.name, share: g.share, count: g.artists.length, artists: row, songs: moreSongs(engine, g, new Set(row.map((a) => a.best.key)), people) });
+    leading.push({ name: g.name, share: g.share, count: g.artists.length, artists: row,
+      songs: moreSongs(engine, g, new Set(row.map((a) => a.best.key)), people) });
   }
   return { leading, others: others.slice(0, 30) };
 }
 /** Songs by the people of a genre to stand beside them: everyone's first one, then everyone's second, so no artist fills the row. */
 function moreSongs(engine, g, shown, amount) {
-  const turns = g.artists.flatMap((a) => ownSongs(engine, a).filter((s) => !shown.has(engine.library.tracks[s].key)).sort(byPlays(engine)).map((s, turn) => ({ s, turn })));
+  const others = (a) => ownSongs(engine, a).filter((s) => !shown.has(engine.library.tracks[s].key)).sort(byPlays(engine));
+  const turns = g.artists.flatMap((a) => others(a).map((s, turn) => ({ s, turn })));
   return turns.sort((x, y) => x.turn - y.turn || byPlays(engine)(x.s, y.s)).slice(0, amount).map(({ s }) => song(engine, s));
 }
-const genreSongs = (engine, g, amount) => g.artists.flatMap((a) => ownSongs(engine, a)).sort(byPlays(engine)).slice(0, amount).map((s) => song(engine, s));
+const genreSongs = (engine, g, amount) => g.artists.flatMap((a) => ownSongs(engine, a))
+  .sort(byPlays(engine)).slice(0, amount).map((s) => song(engine, s));
 
 /** Everything about one genre, or null when nobody has it any more. */
 export function genreStory(engine, name) {
@@ -234,5 +244,6 @@ export function genreStory(engine, name) {
 }
 
 /** Genres arrive in small letters. The ones that are spoken letter by letter keep their capitals. */
-const spokenGenre = (name) => name.replace(/\b(r&b|edm|idm|uk|dnb|mpb)\b/g, (x) => x.toUpperCase()).replace(/\b(k|j|c)-(pop|rock)\b/g, (x) => x[0].toUpperCase() + x.slice(1));
+const spokenGenre = (name) => name.replace(/\b(r&b|edm|idm|uk|dnb|mpb)\b/g, (x) => x.toUpperCase())
+  .replace(/\b(k|j|c)-(pop|rock)\b/g, (x) => x[0].toUpperCase() + x.slice(1));
 export const genreTitle = (name) => { const spoken = spokenGenre(name); return spoken.slice(0, 1).toUpperCase() + spoken.slice(1); };

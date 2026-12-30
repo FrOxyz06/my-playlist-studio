@@ -64,7 +64,8 @@ export function art(track, { wait = 0 } = {}) {
 /** The small square of a playlist: the same cover that leads its page. */
 export function playlistArt(tracks) {
   const box = h('span', { class: 'art', 'aria-hidden': 'true', vars: tracks.length ? { '--c': colorOf(tracks[0]) } : {} });
-  if (tracks.length && online.on()) whenSeen(box, async () => { const found = await leadingCover(tracks, () => box.isConnected); if (found) box.append(found.image); });
+  if (tracks.length && online.on()) whenSeen(box,
+    async () => { const found = await leadingCover(tracks, () => box.isConnected); if (found) box.append(found.image); });
   return box;
 }
 
@@ -86,12 +87,14 @@ export function mosaic(tracks) {
 export function toneOf(image) {
   const size = 32, context = h('canvas', { width: size, height: size }).getContext('2d', { willReadFrequently: true });
   let data;
-  try { context.drawImage(image, 0, 0, size, size); ({ data } = context.getImageData(0, 0, size, size)); } catch { return null; } // pictures from Spotify belong to another site
+  try { context.drawImage(image, 0, 0, size, size); ({ data } = context.getImageData(0, 0, size, size)); } catch { return null;
+  } // pictures from Spotify belong to another site
   const hues = Array.from({ length: 12 }, () => [0, 0, 0, 0]);
   for (let i = 0; i < data.length; i += 4) {
     const [r, g, b] = data.subarray(i, i + 3), max = Math.max(r, g, b), spread = max - Math.min(r, g, b);
     if (spread < 24) continue;
-    const hue = (max === r ? (g - b) / spread + 6 : max === g ? (b - r) / spread + 2 : (r - g) / spread + 4) % 6, bin = hues[Math.floor(hue * 2)];
+    const hue = (max === r ? (g - b) / spread + 6 : max === g ? (b - r) / spread + 2 : (r - g) / spread + 4) % 6,
+      bin = hues[Math.floor(hue * 2)];
     bin[0] += r * spread; bin[1] += g * spread; bin[2] += b * spread; bin[3] += spread;
   }
   const [r, g, b, weight] = hues.sort((x, y) => y[3] - x[3])[0];

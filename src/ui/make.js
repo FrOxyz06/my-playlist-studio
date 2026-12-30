@@ -46,6 +46,8 @@ export function update(changes, { fresh = false } = {}) {
   drawRecipe();
   recompose();
 }
+/** A song as the start of a recipe. */
+export const seedOf = (t) => ({ type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.unchecked ? undefined : t.uri });
 /** Start a new playlist from anywhere in the app. */
 export function startWith(changes) {
   if (state.view === 'make' && isDraft() && page.root.isConnected) return update(changes, { fresh: true });
