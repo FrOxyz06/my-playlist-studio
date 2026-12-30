@@ -174,6 +174,8 @@ export async function loadPlaylists() {
   state.playlists = [...(sample ? state.playlists.filter((p) => p.sample) : []), ...all.filter((p) => p.id !== 'draft').map((p) => open.get(p.id) || p)].sort((a, b) => b.created - a.created);
   if (!sample) state.draft ??= all.find((p) => p.id === 'draft') || null;
   changed('playlists');
+  // Earlier versions wrote down which Spotify account a playlist went to.
+  for (const p of [state.draft, ...state.playlists]) if (p?.sent?.spotify?.print) { p.sent = await spotify.tidySent(p.sent); await persist(p); }
 }
 export async function addPlaylist(playlist) {
   await persist(playlist);
@@ -187,16 +189,16 @@ export async function removePlaylist(id) {
   changed('playlists');
 }
 /**
- * Forget what was sent to Spotify with accounts that are no longer here. It holds the account's name, and Spotify asks
- * for personal data to go when someone disconnects.
+ * Forget what was sent to Spotify with accounts that are no longer here. Spotify asks for personal data
+ * to go when someone disconnects.
  */
 export async function forgetSent() {
   const here = (await spotify.accounts()).map((a) => a.id), open = state.summary.sample ? [] : [state.draft, ...state.playlists].filter(Boolean);
   const all = new Map([...(await ask('playlists')), ...open].map((p) => [p.id, p])); // what is open is the newest copy
   for (const playlist of all.values()) {
-    const { print } = playlist.sent?.spotify || {};
-    if (!print || here.some((id) => print.startsWith(JSON.stringify([id]).slice(0, -1) + ','))) continue;
-    playlist.sent = { ...playlist.sent, spotify: null };
+    const sent = await spotify.forgotten(playlist.sent, here);
+    if (!sent) continue;
+    playlist.sent = sent;
     await ask('savePlaylist', { playlist: { ...playlist, tracks: playlist.tracks.map(strip) } });
   }
 }

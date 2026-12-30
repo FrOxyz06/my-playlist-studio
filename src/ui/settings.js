@@ -1,6 +1,6 @@
 import { button, confirmSheet, day, download, field, fill, h, icon, iconButton, link, number, pickFile, plural, segmented, toast, toggle } from './kit.js';
 import { ask, bus, changed, desktop, forgetSaves, forgetSent, online, recentStarts, setSummary, spotify, state, working } from './state.js';
-import { chooseClient, clientSteps, connectButton, youtube } from './send.js';
+import { chooseClient, connectButton, setupSteps, youtube } from './send.js';
 
 export function renderSettings(main, { importFiles, go }) {
   const sections = [accounts, youtubeSection, lookups, taste, history, look, about];
@@ -17,6 +17,7 @@ async function accounts(node) {
       h('p', { class: 'hint' }, 'Creates the playlists you send and answers when you search for a song. With online lookups on, it also fills in missing covers. Spotify asks you to sign in again every six months.'),
       list.length > 0 && h('ul', { class: 'list' }, list.map((a) => h('li', {}, a.images.length ? h('img', { class: 'avatar', src: a.images.at(-1).url, alt: '' }) : icon('artist'), h('span', {}, a.display_name), a.active ? h('span', { class: 'state on' }, 'In use') : a.expired ? connectButton('Sign in again', fail, { another: true }, 'plain') : button('Use', async () => { try { await working(() => spotify.switchTo(a.id)); changed('accounts'); } catch (e) { fail(e); } draw(); }), iconButton('Forget ' + a.display_name, 'close', () => leave(a.active ? spotify.disconnect() : spotify.removeAccount(a.id)))))),
       h('div', { class: 'row' }, connectButton(spotify.connected() ? 'Add another account' : 'Connect Spotify', fail, { another: list.length > 0 }, spotify.connected() ? 'plain' : 'primary'), spotify.connected() && button('Disconnect', async () => { await leave(spotify.disconnect()); toast('Disconnected. The sign-in was removed from this computer.'); }, { title: 'Signs out and forgets this account here. Your Spotify playlists stay.' })),
+      spotify.connected() && h('p', { class: 'hint' }, 'Disconnecting also forgets which playlists were saved to this account. They stay on Spotify, but sending one again makes a new one.'),
       h('details', {}, h('summary', {}, 'Use your own Spotify app'), h('div', { class: 'stack' },
         h('p', { class: 'hint' }, 'Spotify limits small apps to five invited people, so your account may not be allowed on the built-in one. Create a free app at the ', link('Spotify dashboard', 'https://developer.spotify.com/dashboard'), ' (its owner needs Premium), add http://127.0.0.1:8791/callback as the redirect address, and paste its Client ID here. Never paste the Client Secret.'),
         field('Client ID', id), h('div', {}, button('Connect with this app', () => spotify.connect({ clientId: id.value.trim() || spotify.defaultClient }).catch(fail))))));
@@ -27,15 +28,15 @@ async function accounts(node) {
 
 async function youtubeSection(node) {
   if (!desktop) return fill(node, head('YouTube'), h('p', { class: 'hint' }, 'Available in the Windows app.'));
+  let missing = false; // YouTube is not switched on for the project yet
   const draw = async () => {
     const s = await youtube('status').catch(() => ({}));
     const load = (label) => button(label, async () => { try { if (await chooseClient()) draw(); } catch (e) { fail(e); } });
-    const step = (label, action, kind) => button(label, async (e) => { const b = e.currentTarget; b.disabled = true; try { await youtube(action); } catch (error) { fail(error); } draw(); }, { kind });
+    const step = (label, action, kind) => button(label, async (e) => { const b = e.currentTarget; b.disabled = true; missing = false; try { await youtube(action); } catch (error) { missing = !!error.off; fail(error); } draw(); }, { kind });
     fill(node, head('YouTube', s.connected ? 'Connected' : 'Not connected', s.connected),
-      h('p', { class: 'hint' }, s.connected ? `Playlists are saved to ${s.channel}. ${s.searchesLeft} of 100 searches left today.` : 'Free, using your own Google project. No payment details are needed.'),
-      !s.configured && clientSteps(),
-      h('div', { class: 'row' }, !s.configured ? load('Load the JSON file') : s.connected ? step('Disconnect', 'disconnect') : step('Connect YouTube', 'connect', 'primary'), s.configured && load('Replace the client file')),
-      s.connected && h('p', { class: 'hint' }, 'If your Google project is still in testing, Google ends the sign-in after seven days.'));
+      h('p', { class: 'hint' }, s.connected ? `Playlists are saved to ${s.channel || 'your channel'}. ${s.searchesLeft} of 100 searches left today.` : 'Free, with a key of your own from Google. No payment details are needed.'),
+      !s.connected && setupSteps({ configured: s.configured, project: s.project, off: missing, onLoaded: draw, onProblem: fail }),
+      s.configured && h('div', { class: 'row' }, s.connected ? step('Disconnect', 'disconnect') : step('Connect YouTube', 'connect', 'primary'), s.connected && load('Replace the key')));
   };
   await draw();
 }

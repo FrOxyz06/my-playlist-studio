@@ -139,3 +139,39 @@ A player or DJ mixer (Spotify's rules and scope), anything based on audio featur
 ## The timeline moved off the main page
 
 The timeline was meant to be the one idea of 2.0 and sat at the top of the main page. The owner opened it and asked what it was, which is the answer to whether it worked there. Now *Your listening* starts with top songs and artists, the chart comes below them with a title and one line on how to read it, and it shows five artists instead of seven and a grey rest. Choosing a time no longer needs the chart: a menu does it there and under *Options*, and a chosen time shows as a chip in the starting field.
+
+## Saving a playlist
+
+- **The service is the truth.** Spotify and YouTube share one way of saving (`src/core/saving.js`). Per playlist and account it keeps one record: what the service last confirmed, what is wanted, and what was asked for without an answer. Before an update the playlist is read and compared with that record.
+- **A song is only taken out when the app can show it put it there, or when the person chose Replace in that very save.** The choice is never written down: a Replace that was cut off is asked about again. In doubt a song stays, and the dialog says so. `test/saving-random.test.js` checks this with thousands of random lives of a playlist on both services.
+- **Spotify only takes whole lists, 100 songs at a time.** What a longer rewrite still has to put back is written down before it begins. Right before it, the app compares Spotify's `snapshot_id` with the one it looked at, and looks again if it differs. Spotify does not take that number when a list is replaced, so a change in the very moment between the two requests can still be lost.
+- **Changes made on the website are the person's.** If there are any, the app says which and asks: keep them, replace them, or save a new playlist. The answer counts only for what was shown. What looks different or missing is read again after some seconds first, because servers can lag.
+- **Never a copy by accident.** An unconfirmed creation is looked for before anything else is made. Only an empty playlist with the app's note is taken for it; any other candidate is for the person to judge. A playlist that cannot be found is asked about and stays remembered.
+- **Nothing is claimed that was not read back**, such as who can see the playlist.
+- **Reading needs a permission.** Spotify asks for `playlist-read-private` to show a person's private playlists. Its screen says "Access your private playlists". Someone who connected before is asked to connect once more, only when a playlist is updated. The app reads only playlists it made, and the list of playlists when a creation was never confirmed.
+- **Deleting on Spotify only takes a playlist out of the library**, so the app also asks whether it is still there.
+- **YouTube changes step by step.** New videos are added before old ones are removed. A song costs 50 of 10,000 points a day, so about 198 fit in a day. The dialog says so when a save needs longer.
+- **One bad video never stops a save.** It is skipped and listed at the end. If ten are refused and none succeeds, the cause is not the videos, so the save stops with the reason.
+- **Never another version in silence.** Live, cover, karaoke, sped-up and similar versions are not chosen when the original was asked for. They are offered by name after saving. Such words only count in brackets, after a dash or behind the title, so *Live and Let Die* is not a live version, and *Live and Let Die (Live)* is. A remaster or radio edit counts as the original. On Spotify, a note nobody can place counts as another version.
+- **30 days.** YouTube's [developer policies](https://developers.google.com/youtube/terms/developer-policies) limit how long its data may be kept. Titles, channels and lengths older than that are removed when the app starts and every six hours. The video's address and the person's own choice stay.
+
+## YouTube without a Google project
+
+Read in Google's documentation in December 2026. No free, official way was found that lets the app search YouTube and save playlists without any key.
+
+What changed: Google now has a [personal mode](https://support.google.com/cloud/answer/15549945) that makes the project and its key in one step, for the maker's own account only, without the warning screen, the weekly sign-in or a review. The guided setup leads there first and falls back to the longer way. Whether it accepts the YouTube permission is not stated and was not tried with a real account. The choice is final: a personal project cannot become a public one later.
+
+The [policies](https://developers.google.com/youtube/terms/developer-policies) also say that an API client uses exactly one project. They do not say whether everyone bringing their own key to the same app fits that. This is a question for the owner to put to Google.
+
+The owner could instead supply one key for everyone:
+
+| Option | Limits |
+| --- | --- |
+| Everyone's own key (now) | Four steps once; 100 searches a day each |
+| Owner's key, testing | At most 100 people, each added by hand; sign in again every week; a warning |
+| Owner's key, public but unverified | At most 100 people ever; a warning |
+| Owner's key, verified | Needs an own domain, home page, privacy policy, a video and Google's review |
+
+Every shared key also shares [100 searches a day](https://developers.google.com/youtube/v3/determine_quota_cost) between all users unless Google grants more, and the policies forbid putting it in a public repository. So each person keeps their own key.
+
+Opening the matched videos as a temporary list uses `watch_videos`, an address Google does not document. It was already there, the dialog says it may stop working, and nothing else depends on it. The owner may prefer to remove it.

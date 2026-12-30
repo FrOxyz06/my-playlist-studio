@@ -18,7 +18,7 @@ test('Spotify matching keeps the artist and version and refuses near misses', ()
 test('official audio is trusted; covers, live cuts, loops and wrong lengths are flagged with a reason', () => {
   const best = scoreVideo(song, video('Song', 'Artist - Topic'));
   assert.equal(confidence(best.score), 'high'); assert.ok(best.notes.includes('Official audio'));
-  for (const [v, note] of [[video('Artist - Song (cover by Me)', 'Me'), /cover/], [video('Artist - Song (Live at Wembley)', 'Artist'), /live/], [video('Artist - Song 1 hour loop', 'Loops', 'PT1H'), /Extended/], [video('Something Else', 'Artist'), /Title differs/], [video('Song', 'Stranger'), /Artist not named/], [video('Artist - Song slowed + reverb', 'Vibes'), /slowed/]]) {
+  for (const [v, note] of [[video('Artist - Song (cover by Me)', 'Me'), /cover/], [video('Artist - Song (Live at Wembley)', 'Artist'), /live/], [video('Artist - Song 1 hour loop', 'Loops', 'PT1H'), /extended/], [video('Something Else', 'Artist'), /Title differs/], [video('Song', 'Stranger'), /Artist not named/], [video('Artist - Song slowed + reverb', 'Vibes'), /slowed/]]) {
     const r = scoreVideo(song, v);
     assert.notEqual(confidence(r.score), 'high', v.title); assert.match(r.notes.join(), note);
   }

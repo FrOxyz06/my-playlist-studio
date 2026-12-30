@@ -376,39 +376,51 @@ function toSpotify(track, name, ...body) {
   a.draggable = false;
   return a;
 }
+/**
+ * Where a song is now, or -1. The list can change while a menu is open or an answer is on its way, so everything done to a
+ * song asks again instead of remembering its row number. A playlist that is no longer on screen is left alone.
+ */
+function placeOf(track, playlist = current()) {
+  if (!track || current() !== playlist) return -1;
+  const { tracks } = playlist, at = tracks.indexOf(track);
+  return at >= 0 ? at : tracks.findIndex((t) => t.key === track.key);
+}
+const act = (track, run, playlist = current()) => () => { const at = placeOf(track, playlist); if (at >= 0) run(at); };
 function row(track, index) {
   const locked = !!track.locked;
-  return h('li', { class: 'track' + (locked ? ' locked' : ''), dataset: { key: track.key }, tabIndex: index ? -1 : 0, draggable: true, 'aria-label': `${index + 1}. ${track.title} by ${track.artist}. ${track.reason?.text || ''}${locked ? '. Locked' : ''}` },
+  const node = h('li', { class: 'track' + (locked ? ' locked' : ''), dataset: { key: track.key }, tabIndex: index ? -1 : 0, draggable: true, 'aria-label': `${index + 1}. ${track.title} by ${track.artist}. ${track.reason?.text || ''}${locked ? '. Locked' : ''}` },
     toSpotify(track, 'track-number', h('span', {}, index + 1), icon('play')), listen(track),
     h('div', { class: 'track-main' }, h('b', {}, titleLink(track)), h('span', {}, track.artist)),
     h('span', { class: 'track-why', title: track.reason?.text }, track.isNew && h('b', { class: 'track-new' }, 'New. '), track.reason?.text || ''),
     h('span', { class: 'track-length figures' }, track.durationMs ? clock(track.durationMs) : ''),
     h('div', { class: 'track-actions' },
-      isDraft() && iconButton(locked ? 'Unlock' : 'Lock in place (L)', locked ? 'lock' : 'unlock', () => toggleLock(index), { class: 'icon-button later', 'aria-pressed': String(locked), tabIndex: -1 }),
-      iconButton('Swap for another song (S)', 'swap', (e) => swap(index, e.currentTarget), { tabIndex: -1 }),
-      iconButton('Remove (Del)', 'close', () => removeTrack(index), { tabIndex: -1 }),
-      iconButton('More for ' + track.title, 'more', (e) => rowMenu(index, e.currentTarget), { tabIndex: -1, 'aria-haspopup': 'menu' })));
+      isDraft() && iconButton(locked ? 'Unlock' : 'Lock in place (L)', locked ? 'lock' : 'unlock', act(track, toggleLock), { class: 'icon-button later', 'aria-pressed': String(locked), tabIndex: -1 }),
+      iconButton('Swap for another song (S)', 'swap', (e) => swap(track, e.currentTarget), { tabIndex: -1 }),
+      iconButton('Remove (Del)', 'close', act(track, removeTrack), { tabIndex: -1 }),
+      iconButton('More for ' + track.title, 'more', (e) => rowMenu(track, e.currentTarget), { tabIndex: -1, 'aria-haspopup': 'menu' })));
+  node.track = track;
+  return node;
 }
 
 function wireList(list) {
-  const at = (e) => { const node = e.target.closest('.track'); return node ? [...list.children].indexOf(node) : -1; };
+  const at = (e) => placeOf(e.target.closest('.track')?.track);
   list.addEventListener('keydown', (e) => {
-    const i = at(e), node = list.children[i];
+    const i = at(e), node = e.target.closest('.track');
     if (i < 0) return;
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (step && e.altKey) { e.preventDefault(); move(i, i + step); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (step) { e.preventDefault(); focusRow(i + step, step); return; }
     if (e.target !== node) { if (e.key === 'ArrowLeft') { e.preventDefault(); (e.target.previousElementSibling || node).focus(); } if (e.key === 'ArrowRight') { e.preventDefault(); e.target.nextElementSibling?.focus(); } return; }
-    const run = { l: () => isDraft() && toggleLock(i), s: () => swap(i, node.querySelector('[aria-label^="Swap"]')), Delete: () => removeTrack(i), Backspace: () => removeTrack(i), Home: () => focusRow(0), End: () => focusRow(list.children.length - 1), Enter: () => rowMenu(i, node.querySelector('.track-actions > :last-child')), ArrowRight: () => node.querySelector('.track-actions button').focus() }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    const run = { l: () => isDraft() && toggleLock(i), s: () => swap(node.track, node.querySelector('[aria-label^="Swap"]')), Delete: () => removeTrack(i), Backspace: () => removeTrack(i), Home: () => focusRow(0), End: () => focusRow(list.children.length - 1), Enter: () => rowMenu(node.track, node.querySelector('.track-actions > :last-child')), ArrowRight: () => node.querySelector('.track-actions button').focus() }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
     if (run) { e.preventDefault(); run(); }
   });
-  list.addEventListener('contextmenu', (e) => { const i = at(e); if (i >= 0) { e.preventDefault(); rowMenu(i, list.children[i].querySelector('.track-actions > :last-child')); } });
-  let from = -1; // a song takes the place of the row it is dropped on, so every place can be reached, first and last too
-  list.addEventListener('dragstart', (e) => { from = at(e); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', current().tracks[from]?.title || ''); e.target.classList.add('dragging'); });
-  list.addEventListener('dragover', (e) => { if (from < 0) return; e.preventDefault(); list.querySelector('.landing')?.classList.remove('landing', 'below'); const to = at(e); if (to >= 0 && to !== from) list.children[to].classList.add('landing', ...(to > from ? ['below'] : [])); });
-  list.addEventListener('drop', (e) => { if (from < 0) return; e.preventDefault(); e.stopPropagation(); const to = at(e); if (to >= 0) move(from, to); });
-  list.addEventListener('dragend', () => { from = -1; list.querySelectorAll('.dragging, .landing').forEach((n) => n.classList.remove('dragging', 'landing', 'below')); });
+  list.addEventListener('contextmenu', (e) => { const node = e.target.closest('.track'); if (node) { e.preventDefault(); rowMenu(node.track, node.querySelector('.track-actions > :last-child')); } });
+  let held = null; // a song takes the place of the row it is dropped on, so every place can be reached, first and last too
+  list.addEventListener('dragstart', (e) => { held = e.target.closest('.track')?.track; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', held?.title || ''); e.target.classList.add('dragging'); });
+  list.addEventListener('dragover', (e) => { const from = placeOf(held); if (from < 0) return; e.preventDefault(); list.querySelector('.landing')?.classList.remove('landing', 'below'); const to = at(e); if (to >= 0 && to !== from) list.children[to].classList.add('landing', ...(to > from ? ['below'] : [])); });
+  list.addEventListener('drop', (e) => { const from = placeOf(held); if (from < 0) return; e.preventDefault(); e.stopPropagation(); const to = at(e); if (to >= 0) move(from, to); });
+  list.addEventListener('dragend', () => { held = null; list.querySelectorAll('.dragging, .landing').forEach((n) => n.classList.remove('dragging', 'landing', 'below')); });
 }
 function focusRow(i, step = 0) {
   const rows = [...page.list.children];
@@ -435,21 +447,28 @@ function removeTrack(i) {
   playlist.recipe.seeds = playlist.recipe.seeds?.filter((s) => s.key !== track.key) || [];
   if (isDraft()) { drawRecipe(); ask('shown', { keys: [track.key] }); }
   edited(); focusRow(i);
-  toast('Removed “' + track.title + '”.', { label: 'Undo', run: undo });
+  toast('Removed “' + track.title + '”.', { label: 'Undo', run: () => { if (current() === playlist) undo(); } }); // never undoes something in another playlist
 }
-async function swap(at, anchor) {
-  const playlist = current(), track = playlist.tracks[at], box = h('div', { class: 'swap' }, h('p', { class: 'hint' }, 'Finding songs that fit here'));
+async function swap(track, anchor) {
+  const playlist = current(), box = h('div', { class: 'swap' }, h('p', { class: 'hint' }, 'Finding songs that fit here'));
   const panel = popover(anchor, box, { align: 'end', label: 'Swap ' + track.title });
   try {
-    const list = await ask('alternatives', { recipe: playlist.recipe, tracks: playlist.tracks, index: at });
-    box.replaceChildren(...(list.length ? list.map((t) => h('button', { type: 'button', class: 'result', onClick: () => { panel.hidePopover(); const i = playlist.tracks.findIndex((x) => x.key === track.key); if (i < 0 || current() !== playlist) return; remember(); playlist.tracks[i] = { ...t, locked: isDraft() }; edited(); focusRow(i); } }, art(t), h('span', {}, h('b', {}, t.title), h('small', {}, t.artist)), h('span', {}))) : [h('p', { class: 'hint' }, state.summary.ready ? 'Nothing else in your history fits this spot.' : 'Nothing else was found for this spot.')]));
+    const list = await ask('alternatives', { recipe: playlist.recipe, tracks: playlist.tracks, index: placeOf(track, playlist) });
+    box.replaceChildren(...(list.length ? list.map((t) => h('button', { type: 'button', class: 'result', onClick: () => { panel.hidePopover(); const i = placeOf(track, playlist); if (i < 0) return; remember(); playlist.tracks[i] = { ...t, locked: isDraft() }; edited(); focusRow(i); } }, art(t), h('span', {}, h('b', {}, t.title), h('small', {}, t.artist)), h('span', {}))) : [h('p', { class: 'hint' }, state.summary.ready ? 'Nothing else in your history fits this spot.' : 'Nothing else was found for this spot.')]));
     if (panel.isConnected) { const r = panel.getBoundingClientRect(); if (r.bottom > innerHeight - 8) panel.style.top = Math.max(8, innerHeight - r.height - 8) + 'px'; }
     box.querySelector('button')?.focus();
   } catch (error) { box.replaceChildren(h('p', { class: 'hint' }, error.message)); }
 }
-function rowMenu(i, anchor) {
-  const track = current().tracks[i], say = async (value, text) => { await ask('feedback', { track, value }); toast(text); };
-  const never = async (type, key, name) => { const summary = await ask('taste', { group: 'never', type, key, name, on: true }); state.summary = { ...state.summary, never: summary.never }; removeTrack(i); toast(name + ' will not be suggested again. Change this in Settings.'); };
+function rowMenu(track, anchor) {
+  const playlist = current(), i = placeOf(track, playlist), here = (run) => act(track, run, playlist);
+  if (i < 0) return;
+  const say = async (value, text) => { await ask('feedback', { track, value }); toast(text); };
+  const never = async (type, key, name) => {
+    const summary = await ask('taste', { group: 'never', type, key, name, on: true });
+    state.summary = { ...state.summary, never: summary.never };
+    here(removeTrack)();
+    toast(name + ' will not be suggested again. Change this in Settings.');
+  };
   menu(anchor, [
     { label: 'Build around this song', glyph: 'make', run: () => startWith({ seeds: [{ type: 'song', key: track.key, title: track.title, artist: track.artist, uri: track.unchecked ? undefined : track.uri }] }, page.go) },
     { label: 'Open in Spotify', glyph: 'open', run: () => open(spotifyUrl(track), '_blank', 'noopener') },
@@ -457,9 +476,9 @@ function rowMenu(i, anchor) {
     { label: 'More like this', glyph: 'plus', run: () => say(1, 'Noted. Future playlists will lean this way.') },
     { label: 'Less like this', glyph: 'less', run: () => say(-1, 'Noted. This will come up less.') },
     '-',
-    { label: 'Move up', hint: 'Alt Up', disabled: !i, run: () => move(i, i - 1) },
-    { label: 'Move down', hint: 'Alt Down', disabled: i === current().tracks.length - 1, run: () => move(i, i + 1) },
-    { label: 'Remove', glyph: 'close', hint: 'Del', run: () => removeTrack(i) },
+    { label: 'Move up', hint: 'Alt Up', disabled: !i, run: here((at) => move(at, at - 1)) },
+    { label: 'Move down', hint: 'Alt Down', disabled: i === playlist.tracks.length - 1, run: here((at) => move(at, at + 1)) },
+    { label: 'Remove', glyph: 'close', hint: 'Del', run: here(removeTrack) },
     { label: 'Never suggest this song', run: () => never('songs', track.key, '“' + track.title + '”') },
     { label: 'Never suggest ' + track.artist, run: () => never('artists', artistKey(track.artist), track.artist) },
   ], { align: 'end', label: track.title });
