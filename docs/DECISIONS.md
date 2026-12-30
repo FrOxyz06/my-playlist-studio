@@ -45,7 +45,7 @@ Read directly in the linked pages. These are individual complaints, not measured
 
 **ListenBrainz for new songs.** It is open, free and needs no key. It replaces a design that needed a Last.fm key *and* a Spotify sign-in. Part of it runs on their experimental server, so failures fall back to your own songs with a message. Its list of popular songs started to refuse programs without an account, so the app no longer asks for it: other songs by the same artist, and well-known songs by similar artists, take its place.
 
-**Wikidata, MusicBrainz and Wikimedia Commons behind it.** Wikidata tells genres, Spotify numbers of artists and albums, and how well known a song is, for dozens of artists in one request. MusicBrainz knows more small artists but answers one question a second and is often busy, so it comes last, in the background. A page that asks to verify the browser is taken as a no, and that service is left alone for ten minutes.
+**Wikidata, MusicBrainz and Wikimedia Commons behind it.** Wikidata tells genres, Spotify numbers of artists and albums, and how well known a song is, for dozens of artists in one request. MusicBrainz knows more small artists but answers one question a second and is often busy, so it comes last, in the background. A page that asks to verify the browser is taken as a no, and that service is left alone for an hour at least.
 
 **Old data is copied, not moved.** 2.0 reads the 1.x history once and leaves the original in place until you choose *Delete everything*.
 
