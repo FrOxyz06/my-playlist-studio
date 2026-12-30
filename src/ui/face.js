@@ -1,5 +1,5 @@
 import { artistKey } from '../core/text.js';
-import { loadImage, newCover, pictures, place, whenSeen } from './covers.js';
+import { insist, loadImage, newCover, pictures, place, whenSeen } from './covers.js';
 import { isInvented } from './drawn.js';
 import { h } from './kit.js';
 import { createQueue } from './queue.js';
@@ -38,8 +38,8 @@ async function load(box, artist, onPhoto, isNew) {
   show(image, about.source === 'spotify' ? 'photo whole' : tall ? 'photo tall' : 'photo');
   onPhoto?.(about);
 }
-const coverFor = async ({ best, more = [] }, isNew, wanted) =>
-  await newCover([best, ...more], isNew, wanted) || newCover([best], isNew, wanted, true);
+const coverFor = ({ best, more = [] }, isNew, wanted) => insist(wanted, async () =>
+  await newCover([best, ...more], isNew, wanted) || newCover([best], isNew, wanted, true));
 
 const photos = new Map(), questions = createQueue(AT_ONCE);
 /** What the app's own service knows about a photo: { image, author, licence, licenceUrl, page, source }, or null. One question per artist. */

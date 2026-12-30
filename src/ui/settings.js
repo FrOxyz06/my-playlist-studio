@@ -42,6 +42,10 @@ export function renderSettings(main, { id, returning, importFiles, go }) {
     if (now) mark(now.target.dataset.name);
   }, { root: main, rootMargin: '-10% 0px -80%' });
   for (const p of parts) seen.observe(p.node);
+  // The last ones are too short to reach the top, so the end of the page belongs to the last.
+  page.append(h('i', { class: 'page-end' }));
+  new IntersectionObserver(([end]) => { if (end.isIntersecting && main.scrollTop > 0) mark(parts.at(-1).name); }, { root: main })
+    .observe(page.lastChild);
   if (id && !returning) requestAnimationFrame(() => open(id));
 }
 const fail = (error) => toast(error.message);

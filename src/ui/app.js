@@ -1,3 +1,4 @@
+import { tellApart } from '../core/shelf.js';
 import { decodePlaylist } from '../core/share.js';
 import { button, confirmSheet, day, empty, h, icon, iconButton, menu, number, pickFile, plural, sheet, toast } from './kit.js';
 import { addPlaylist, ask, bus, changed, desktop, forgetSent, keep, loadPlaylists, newRecipe, online, lookupsReady, persist, removePlaylist, setSummary, spotify, state, working } from './state.js';
@@ -12,7 +13,7 @@ import { askOnline, enrich } from './lookups.js';
 import { back, canGoBack, go, onRoute, refresh, startOver } from './route.js';
 import { openSearch } from './search.js';
 import { sendToSpotify } from './send.js';
-import { renderWelcome } from './welcome.js';
+import { renderWaiting, renderWelcome } from './welcome.js';
 
 const main = document.getElementById('main'), sidebar = document.getElementById('sidebar'), titlebar = document.getElementById('titlebar');
 if (desktop) document.documentElement.classList.add('desktop');
@@ -23,7 +24,7 @@ onRoute(async (view, id, returning) => {
   main.dataset.view = view + ' ' + (id || '');
   drawSidebar(); drawTitlebar();
   try { await drawPage(view, id, returning); } catch (error) {
-    console.warn(error);
+    console.error(error);
     main.replaceChildren(h('div', { class: 'page' }, empty('This page could not be shown', 'Your music is still here.',
       button('Try again', refresh, { kind: 'primary' }))));
   }
@@ -33,12 +34,14 @@ const WAITING = {
   listening: ['Your listening', 'Your top songs, artists and hours appear here once your history is in.'],
   genres: ['Artists and genres', 'The artists you play and their genres appear here once your history is in.'],
 };
-const waitingPage = ([title, text]) => h('div', { class: 'page wide' }, h('div', { class: 'page-head' }, h('h1', {}, title)),
-  empty(null, text, button('Choose your history file', importHistory, { kind: 'primary', glyph: 'upload' })));
+const isWaiting = (view, id) => !state.summary.ready && !id && !!WAITING[view];
+/** The first screen stands in for Home and Make until there is something to show there. */
+const isWelcome = (view, id) => !state.summary.ready && !id && !WAITING[view] && view !== 'settings'
+  && !(view === 'make' && state.draft?.recipe.seeds.length);
 function drawPage(view, id, returning) {
   if (view === 'settings') return renderSettings(main, { id, returning, importFiles, go });
-  if (!state.summary.ready && WAITING[view] && !id) return main.replaceChildren(waitingPage(WAITING[view]));
-  if (!state.summary.ready && !id && !(view === 'make' && state.draft?.recipe.seeds.length)) return renderWelcome(main, { importHistory, trySample });
+  if (isWaiting(view, id)) return renderWaiting(main, view, WAITING[view], { importHistory });
+  if (isWelcome(view, id)) return renderWelcome(main, { importHistory, trySample });
   if (view === 'home') return renderHome(main, { importHistory });
   if (view === 'artist') return renderArtist(main, id);
   if (view === 'genres') return renderGenres(main, id, returning);
@@ -53,13 +56,13 @@ async function trySample() {
 
 function drawSidebar() {
   // `brief` is the name under the icon, where the window is too narrow for the one beside it.
-  const item = (view, label, glyph, brief = label) => h('button', { type: 'button', class: 'nav', title: label, 'aria-label': label, dataset: { brief }, 'aria-current': state.view === view || (view === 'genres' && state.view === 'artist') ? 'page' : null, onClick: () => go(view) }, icon(glyph), h('span', {}, label));
-  const focused = sidebar.contains(document.activeElement) ? document.activeElement.title : null, scroll = sidebar.querySelector('.shelf')?.scrollTop || 0;
+  const item = (view, label, glyph, brief = label) => h('button', { type: 'button', class: 'nav', title: label, 'aria-label': label, dataset: { brief }, 'aria-current': !isWelcome(state.view, state.openId) && (state.view === view || (view === 'genres' && state.view === 'artist')) ? 'page' : null, onClick: () => go(view) }, icon(glyph), h('span', {}, label));
+  const about = tellApart(state.playlists), focused = sidebar.contains(document.activeElement) ? document.activeElement.title : null, scroll = sidebar.querySelector('.shelf')?.scrollTop || 0;
   sidebar.replaceChildren(item('home', 'Home', 'home'), item('make', 'Make a playlist', 'make', 'Make'), item('genres', 'Artists and genres', 'artist', 'Artists'), item('listening', 'Your listening', 'listening', 'Listening'),
     h('h2', {}, 'Kept playlists'),
-    state.playlists.length ? h('ul', { class: 'shelf' }, state.playlists.map((p) => h('li', {}, h('button', { type: 'button', class: 'shelf-item', title: p.name, 'aria-current': state.openId === p.id ? 'page' : null, onClick: () => go('playlist', p.id) }, thumbnail(p), h('span', {}, h('b', {}, p.name), h('small', { class: 'figures' }, plural(p.tracks.length, 'song')))))))
+    state.playlists.length ? h('ul', { class: 'shelf' }, state.playlists.map((p) => h('li', {}, h('button', { type: 'button', class: 'shelf-item', title: p.name + ', ' + about.get(p.id), 'aria-current': state.openId === p.id ? 'page' : null, onClick: () => go('playlist', p.id) }, thumbnail(p), h('span', {}, h('b', {}, p.name), h('small', { class: 'figures' }, about.get(p.id)))))))
       : h('div', { class: 'shelf' }, h('p', { class: 'hint shelf-empty' }, 'Playlists you keep appear here.')),
-    h('button', { type: 'button', class: 'nav', title: 'Import history', 'aria-label': 'Import history', dataset: { brief: 'Import' }, onClick: importHistory }, icon('upload'), h('span', {}, 'Import history')),
+    h('hr', {}), h('button', { type: 'button', class: 'nav', title: 'Import history', 'aria-label': 'Import history', dataset: { brief: 'Import' }, onClick: importHistory }, icon('upload'), h('span', {}, 'Import history')),
     h('button', { type: 'button', class: 'nav', title: 'Open a shared playlist', 'aria-label': 'Open a shared playlist', dataset: { brief: 'Open' }, onClick: openShared }, icon('file'), h('span', {}, 'Open a shared playlist')),
     item('settings', 'Settings', 'settings'));
   sidebar.querySelector('.shelf').scrollTop = scroll;

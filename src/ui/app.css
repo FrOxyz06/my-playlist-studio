@@ -125,6 +125,8 @@ progress::-webkit-progress-value { background: var(--accent); transition: width 
 .shelf-item b { display: block; font-weight: 540; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shelf-item small { color: var(--ink-3); font-size: 12px; }
 .shelf-empty { padding: 0 10px; }
+.shelf:has(.shelf-item) { padding-bottom: 14px; mask-image: linear-gradient(#000 calc(100% - 22px), transparent); }
+.sidebar hr { width: 100%; margin: 0 0 7px; border: 0; border-top: 1px solid var(--line); flex: none; }
 .stripes { display: block; border-radius: 4px; overflow: hidden; }
 .stripes-back { fill: var(--c-rest); }
 
@@ -212,6 +214,7 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 @keyframes shrink { to { transform: scale(calc(44px / var(--cover))); } }
 .strip-name { opacity: 0; position: absolute; left: calc(var(--gutter) + 54px); bottom: 14px; width: calc(var(--cover) + var(--beside) - 66px); height: 44px; display: grid; align-content: center; pointer-events: none; }
 .strip-name { font-size: 14px; font-weight: 640; line-height: 1.15; }
+.strip-name > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .songs { padding: 8px var(--gutter) 72px; container: songs / inline-size; }
 .playlist-head { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: var(--beside); padding: var(--air) var(--gutter) 14px; }
 .about { display: grid; align-content: end; min-width: 0; min-height: var(--cover); }
@@ -381,6 +384,7 @@ button.person:hover b { text-decoration: underline; text-underline-offset: 3px; 
 button.person:hover .face { outline: 2px solid var(--ink-2); outline-offset: 2px; }
 .people { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 24px 22px; }
 .people.few { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
+.people.large { grid-template-columns: repeat(auto-fit, minmax(150px, 240px)); gap: 28px 24px; }
 .people.many { grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 28px 22px; }
 .bar { display: block; width: var(--share); height: 4px; border-radius: 2px; background: var(--tone); }
 
@@ -521,7 +525,8 @@ a.button { color: inherit; text-decoration: none; }
 .settings-nav button:hover { background: var(--hover); color: var(--ink); }
 .settings-nav [aria-current] { background: var(--raised); color: var(--ink); }
 .settings section { padding: 6px 0 26px; scroll-margin-top: 20px; }
-.settings section:last-child { min-height: 40vh; }
+.settings { position: relative; }
+.page-end { position: absolute; bottom: 0; height: 1px; width: 1px; }
 .settings section > h2 { margin-bottom: 10px; font-size: 20px; font-stretch: 112%; outline: 0; }
 .setting-list { display: grid; gap: 1px; border-radius: var(--radius-m); overflow: hidden; }
 [data-name=accounts] .setting-list { min-height: 146px; background: var(--raised); } /* the accounts answer a moment later, and nothing below may move */
@@ -604,6 +609,7 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
   :root { --sidebar: 60px; --gutter: 24px; }
   .wordmark span, .nav span, .sidebar h2, .shelf-item span:not(.art), .shelf-empty { display: none; }
   .sidebar { padding-inline: 6px; }
+  .shelf { scrollbar-width: none; }
   .nav { flex-direction: column; justify-content: center; gap: 3px; height: 46px; padding: 0; }
   .nav::after { content: attr(data-brief); font-size: 10px; line-height: 1; }
   .shelf-item { grid-template-columns: 34px; justify-content: center; padding: 5px 0; }
@@ -634,6 +640,7 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
   .tiles { gap: 22px 16px; }
   .people:not(.many, .few) { gap: 12px; }
   .people b { font-size: 13px; }
+  .people:not(.many) .person b { white-space: normal; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .artist-page { --portrait: 140px; }
   .artist-head { padding-top: 22px; }
   .artist-in { gap: 22px; padding-bottom: 14px; }
@@ -687,6 +694,12 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
   .genre-about h2 { font-size: 32px; }
 }
 /* Little room: the reason follows the artist, on the same line. */
+/* With this much room the artist gets a column of their own, so the length does not stand far from the words. */
+@container songs (min-width: 1250px) {
+  .tracks { --places: 22px 44px fit-content(26rem) minmax(12rem, 1fr) minmax(16rem, 1.4fr) 38px 122px; }
+  .track-main { display: contents; }
+  .track-main span { font-size: 14px; }
+}
 @container songs (max-width: 760px) {
   .tracks { display: block; }
   .track { grid-template-columns: 22px 44px fit-content(50%) minmax(0, 1fr) 38px 122px; column-gap: 12px; grid-template-rows: 1fr 1fr; }

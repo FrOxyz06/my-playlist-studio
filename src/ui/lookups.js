@@ -35,6 +35,7 @@ async function findGenres(fresh) {
   clearTimeout(later);
   if (!online.on() || !state.summary.ready) return tell(null);
   let failed = 1;
+  tell({ done: 0, total: 0 }); // the page says at once that the search is on its way
   try {
     const { genresFailed = 0, genresAgain = 0, ...found } = await ask('findGenres', { fresh }, (now) => tell(now));
     state.summary = { ...state.summary, ...found };

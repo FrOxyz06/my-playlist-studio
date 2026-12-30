@@ -1,4 +1,5 @@
 import { DEFAULT_RECIPE, MOMENTS } from '../core/compose.js';
+import { ownName } from '../core/shelf.js';
 import { artistKey, songKey } from '../core/text.js';
 import { createSpotify } from './spotify.js';
 import { day, select } from './kit.js';
@@ -208,8 +209,10 @@ export async function forgetSent() {
     await ask('savePlaylist', { playlist: { ...playlist, tracks: playlist.tracks.map(strip) } });
   }
 }
+/** A name the app gave gets a number when a kept playlist has it already. One that was typed stays as it is. */
 export async function keep(playlist) {
-  const saved = { ...playlist, id: crypto.randomUUID(), created: Date.now(), stale: false, sample: !!state.summary.sample };
+  const name = playlist.named ? playlist.name : ownName(playlist.name, state.playlists.map((p) => p.name));
+  const saved = { ...playlist, name, id: crypto.randomUUID(), created: Date.now(), stale: false, sample: !!state.summary.sample };
   await addPlaylist(saved);
   forgetSaves(['draft']); state.draft = null;
   await ask('deletePlaylist', { id: 'draft' });

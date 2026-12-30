@@ -1,6 +1,7 @@
 import { spotifyUrl } from '../core/share.js';
+import { tellApart } from '../core/shelf.js';
 import { backdrop } from './backdrop.js';
-import { art, coverOf, firstByEach, mosaics, once, toneOf } from './covers.js';
+import { art, firstByEach, mosaics, once, toneOf } from './covers.js';
 import { artistLink, artistName } from './face.js';
 import { button, day, empty, fill, h, icon, iconButton, plural, shelf } from './kit.js';
 import { askOnline } from './lookups.js';
@@ -26,7 +27,7 @@ export async function renderHome(main, { importHistory }) {
   if (!rest.isConnected) return;
   if (!data) return fill(rest, empty('Home could not be put together', 'Your history is still here.', button('Try again', refresh)));
 
-  const kept = state.playlists.filter((p) => p.tracks.length).slice(0, 6), isNew = once();
+  const kept = state.playlists.filter((p) => p.tracks.length).slice(0, 6), about = tellApart(state.playlists), isNew = once();
   if (!first.song && !data.mixes.length && !data.artists.length) return fill(rest, empty('Nothing to bring back yet',
     'Your history holds no song you listened to for long enough, or you asked not to have them suggested.',
     button('Import history', importHistory, { kind: 'primary', glyph: 'upload' })));
@@ -36,7 +37,7 @@ export async function renderHome(main, { importHistory }) {
     data.artists.length > 0 && shelf(data.stopped ? 'Who you play most' : 'Who you play most now', [
       h('div', { class: 'people' }, data.artists.map((a) => artistLink(a, { isNew }))), photoOffer()], 'All artists', () => go('genres')),
     kept.length >= KEPT && shelf('Playlists you kept',
-      tiles(kept.map((p) => ({ ...p, detail: plural(p.tracks.length, 'song'), run: () => go('playlist', p.id) })), { anyLead: true })),
+      tiles(kept.map((p) => ({ ...p, detail: about.get(p.id), run: () => go('playlist', p.id) })), { anyLead: true })),
     data.stopped && !state.summary.sample && h('p', { class: 'note' }, icon('upload'),
       h('span', {}, `Your history stops on ${day(data.until, { day: 'numeric', month: 'long', year: 'numeric' })}. `
         + 'A newer export keeps this page up to date.')),
@@ -45,10 +46,10 @@ export async function renderHome(main, { importHistory }) {
 
   async function drawSong({ song, beside, choices }) {
     const isNew = once();
+    let tried;
+    const main = new Promise((r) => { tried = r; }); // the song itself first, so no song beside it can take its cover
     const cover = h('a', { class: 'today-cover', ...toSpotify(song), title: 'Listen on Spotify', tabIndex: -1, 'aria-hidden': 'true' },
-      art(song));
-    // The song itself first, so no song beside it can take its cover.
-    const main = coverOf(song).then((image) => { if (image) isNew(image); return image; });
+      art(song, { ahead: true, onTry }));
     fill(hero, cover,
       h('div', { class: 'today-text' }, h('h2', {}, song.title), h('p', { class: 'today-artist' }, artistName(song)),
         h('p', { class: 'today-story' }, story(song)),
@@ -60,8 +61,12 @@ export async function renderHome(main, { importHistory }) {
       beside.length === 4 && h('div', { class: 'today-beside' }, h('h3', {}, 'Often played with'), h('ul', { class: 'rank unnumbered' },
         beside.map((t) => h('li', {}, listen(t, { after: main, isNew }), h('div', {}, h('b', {}, t.title), h('small', {}, artistName(t))))))));
     back.tint(colorOf(song));
-    const image = await main, tone = image && toneOf(image);
-    if (cover.isConnected && tone) back.tint(tone);
+    function onTry(image) {
+      if (image) isNew(image);
+      tried();
+      const tone = image && toneOf(image);
+      if (tone && cover.isConnected) back.tint(tone);
+    }
   }
   async function another() {
     skip++;

@@ -19,3 +19,13 @@ export function nudge(tracks, at, step) {
 }
 /** The places between two songs, both included. */
 export const between = (a, b) => Array.from({ length: Math.abs(a - b) + 1 }, (_, i) => Math.min(a, b) + i);
+/** Songs taken out of `before` stand again behind the song they followed there. The others stay as they are now. */
+export function putBack(tracks, before, keys) {
+  const out = [...tracks], place = (key) => out.findIndex((t) => t.key === key);
+  before.forEach((track, i) => {
+    if (!keys.includes(track.key) || place(track.key) >= 0) return;
+    const behind = before.slice(0, i).findLast((t) => place(t.key) >= 0);
+    out.splice(behind ? place(behind.key) + 1 : 0, 0, track);
+  });
+  return out;
+}

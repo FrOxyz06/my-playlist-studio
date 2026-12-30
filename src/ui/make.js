@@ -1,5 +1,5 @@
 import { MOMENTS, remembering } from '../core/compose.js';
-import { gather, nudge } from '../core/picking.js';
+import { gather, nudge, putBack } from '../core/picking.js';
 import { arrange } from '../core/search.js';
 import { encodePlaylist, spotifyUrl, toCsv, toLinks } from '../core/share.js';
 import { artistKey, fold, songKey } from '../core/text.js';
@@ -93,10 +93,13 @@ function drawRecipe() {
 }
 
 const snapshot = () => structuredClone({ name: current().name, named: current().named, recipe: current().recipe, tracks: current().tracks, stale: !!current().stale });
+/** The message that offers to bring removed songs back. It goes when there is nothing left it could bring back. */
+let withdraw = () => {};
 const remember = () => { history.push(snapshot()); if (history.length > 50) history.shift(); };
 export function undo() {
   const last = history.pop();
   if (!last || !page?.root.isConnected) return false;
+  withdraw();
   Object.assign(current(), last);
   if (isDraft()) drawRecipe();
   edited();
@@ -125,6 +128,7 @@ async function compose() {
     const asking = recipe.newness > 0 && !online.on() ? { ...recipe, newness: 0 } : recipe;
     const { tracks, notes } = await ask('compose', { recipe: { ...asking, locked } }, ({ done, total }) => { if (run === here.run) here.notes.replaceChildren(note('search', 'Looking for new music: ' + done + ' of ' + total)); });
     if (run !== here.run || here !== page) return;
+    withdraw(); // the list it spoke of is gone
     playlist.tracks = tracks; playlist.stale = false;
     if (!playlist.named) playlist.name = nameFor(recipe);
     if (recipe.newness > 0 && !online.on() && !state.summary.sample) notes.unshift({ kind: 'online' });
@@ -294,7 +298,7 @@ function nameField(playlist) {
     if (!before) { remember(); before = history.at(-1); }
     const typed = name.value.replace(/\s+/g, ' ').trim();
     playlist.named = !!typed; playlist.name = typed || nameFor(playlist.recipe);
-    page.head.querySelector('.strip-name').textContent = playlist.name;
+    page.head.querySelector('.strip-name > span').textContent = playlist.name;
     save(playlist);
   };
   const leave = () => {
@@ -318,13 +322,13 @@ function filterSongs() {
   if (query && !rows.some((r) => !r.hidden && r.tabIndex === 0)) { for (const r of rows) r.tabIndex = -1; const first = rows.find((r) => !r.hidden); if (first) first.tabIndex = 0; }
   page.list.dataset.empty = query && !shown ? 'No song here matches “' + page.find.value.trim() + '”.' : '';
 }
-export function focusFind() { if (!hasEditor() || page.find.hidden) return false; page.find.focus(); page.find.select(); return true; }
+export function focusFind() { if (!hasEditor() || page.find.hidden) return false; page.picking.clear(); page.find.focus(); page.find.select(); return true; }
 function drawPlaylist() {
   const playlist = current(), { tracks } = playlist, focus = page.list.contains(document.activeElement) ? document.activeElement.closest('.track')?.dataset.key : null;
   const total = tracks.reduce((sum, t) => sum + (t.durationMs || 210000), 0), artists = new Set(tracks.map((t) => artistKey(t.artist))).size, fresh = tracks.filter((t) => t.isNew).length;
   if (document.activeElement !== page.name) page.name.value = playlist.name;
-  if (!page.head.firstChild) { page.head.append(page.sleeve.root, h('p', { class: 'strip-name', 'aria-hidden': 'true' }), h('div', { class: 'about' }, page.start, page.name, h('p', { class: 'meta figures' }), h('div', { class: 'actions' }))); page.tools.append(h('div', { class: 'change' }), page.find, page.picking.bar); }
-  page.head.querySelector('.strip-name').textContent = playlist.name;
+  if (!page.head.firstChild) { page.head.append(page.sleeve.root, h('p', { class: 'strip-name', 'aria-hidden': 'true' }, h('span', {})), h('div', { class: 'about' }, page.start, page.name, h('p', { class: 'meta figures' }), h('div', { class: 'actions' }))); page.tools.append(h('div', { class: 'change' }), page.find, page.picking.bar); }
+  page.head.querySelector('.strip-name > span').textContent = playlist.name;
   page.sleeve.show(tracks, online.on(), online.on() || state.summary.sample || !tracks.length ? null : button('Show covers', () => askOnline(drawPlaylist), { glyph: 'image' }));
   const facts = [plural(tracks.length, 'song'), duration(total), plural(artists, 'artist'), fresh && fresh + ' new to you'].filter(Boolean);
   page.head.querySelector('.meta').textContent = tracks.length ? facts.join(', ') : isDraft() && !page.result ? '' : 'No songs';
@@ -441,8 +445,13 @@ function toggleLock(i) {
   for (const n of at) tracks[n].locked = locked;
   edited(); focusRow(i);
 }
-/** One place up or down for the songs meant. */
-const move = (i, to) => arranged(i, (tracks, at) => nudge(tracks, at, Math.sign(to - i)));
+/** One place up or down for the songs meant. While the list is filtered, past the next song on show. */
+function move(i, to) {
+  const step = Math.sign(to - i), rows = [...page.list.children];
+  if (!rows.some((r) => r.hidden)) return arranged(i, (tracks, at) => nudge(tracks, at, step));
+  while (rows[to]?.hidden) to += step;
+  if (rows[to]) place(i, to);
+}
 /** The songs meant go where another one stands. */
 const place = (i, to) => arranged(i, (tracks, at) => gather(tracks, at, to));
 /** A song moved by hand stays where it was put. */
@@ -456,13 +465,28 @@ function arranged(i, change) {
 }
 function removeTrack(i) {
   remember();
-  const playlist = current(), at = new Set(meant(i)), out = playlist.tracks.filter((_, n) => at.has(n)), keys = out.map((t) => t.key);
+  const before = history.at(-1), playlist = current(), at = new Set(meant(i)), out = playlist.tracks.filter((_, n) => at.has(n)), keys = out.map((t) => t.key);
   playlist.tracks = playlist.tracks.filter((_, n) => !at.has(n));
   playlist.recipe.exclude = [...(playlist.recipe.exclude || []), ...keys].slice(-500);
   playlist.recipe.seeds = playlist.recipe.seeds?.filter((s) => !keys.includes(s.key)) || [];
   if (isDraft()) { drawRecipe(); ask('shown', { keys }); }
   edited(); focusRow(Math.min(...at));
-  toast(out.length > 1 ? `Removed ${out.length} songs.` : 'Removed “' + out[0].title + '”.', { label: 'Undo', run: undo });
+  withdraw = toast(out.length > 1 ? `Removed ${out.length} songs.` : 'Removed “' + out[0].title + '”.',
+    { label: 'Undo', run: () => bringBack(playlist, before, keys) });
+}
+/** Takes back this removal and nothing else, also after other changes or from another page. */
+function bringBack(playlist, before, keys) {
+  const here = page?.root.isConnected && current() === playlist;
+  if (here && history.at(-1) === before) return undo();
+  if (playlist !== state.draft && !state.playlists.includes(playlist)) return;
+  if (here) remember();
+  const { recipe } = playlist, seeds = recipe.seeds || [];
+  playlist.tracks = putBack(playlist.tracks, before.tracks, keys);
+  recipe.exclude = recipe.exclude.filter((k) => !keys.includes(k) || before.recipe.exclude?.includes(k));
+  recipe.seeds = [...seeds, ...(before.recipe.seeds || []).filter((s) => keys.includes(s.key) && !seeds.some((x) => x.key === s.key))];
+  if (!here) return save(playlist);
+  if (isDraft()) drawRecipe();
+  edited();
 }
 async function swap(at, anchor) {
   const playlist = current(), track = playlist.tracks[at], box = h('div', { class: 'swap' }, h('p', { class: 'hint' }, 'Finding songs that fit here'));

@@ -9,7 +9,8 @@ import { button, h, plural } from './kit.js';
  */
 export function createPicking(list, { focus, actions, onChange }) {
   const keys = new Set(), rows = () => [...list.children], at = (e) => rows().indexOf(e.target.closest('.track'));
-  let anchor = -1; // where a range starts
+  let anchor = null, clicked = null; // the song a range starts from, and the one clicked last without choosing it
+  const place = (key) => rows().findIndex((r) => r.dataset.key === key);
   const bar = h('div', { class: 'picked', role: 'group', 'aria-label': 'Chosen songs', hidden: true });
 
   function draw() {
@@ -26,22 +27,25 @@ export function createPicking(list, { focus, actions, onChange }) {
       ...actions().map(([label, glyph, run]) => button(label, run, { glyph })), button('Clear', clear, { kind: 'quiet' })] : []));
     onChange?.(keys.size);
   }
-  function clear() { if (keys.size) { keys.clear(); draw(); } }
+  function clear() { clicked = null; if (keys.size) { keys.clear(); draw(); } }
   const range = (i) => {
     keys.clear();
-    for (const n of between(anchor < 0 ? i : anchor, i)) if (rows()[n] && !rows()[n].hidden) keys.add(rows()[n].dataset.key);
+    if (place(anchor) < 0) anchor = rows()[i].dataset.key;
+    for (const n of between(place(anchor), i)) if (rows()[n] && !rows()[n].hidden) keys.add(rows()[n].dataset.key);
   };
-  const toggle = (i) => { const { key } = rows()[i].dataset; if (!keys.delete(key)) keys.add(key); anchor = i; };
+  const toggle = (i) => { const { key } = rows()[i].dataset; if (!keys.delete(key)) keys.add(key); anchor = key; };
 
   // Before anything else hears of the click, so a title does not open Spotify while songs are being chosen.
   list.addEventListener('click', (e) => {
     const i = at(e);
     if (i < 0) return;
     const many = e.ctrlKey || e.metaKey;
-    if (!many && !e.shiftKey) { if (!e.target.closest('a, button')) { clear(); anchor = i; focus(i); } return; }
+    if (!many && !e.shiftKey) { if (!e.target.closest('a, button')) { clear(); anchor = clicked = rows()[i].dataset.key; focus(i); } return; }
     e.preventDefault(); e.stopPropagation();
-    // The song in use is the first of the choice, as if it had been clicked.
-    if (many && !keys.size && anchor >= 0 && anchor !== i && rows()[anchor]?.matches(':focus')) keys.add(rows()[anchor].dataset.key);
+    // The song clicked before is the first of the choice. The press of the mouse has already moved the focus away from it.
+    const first = rows()[place(clicked)];
+    if (many && !keys.size && first && !first.hidden && first !== rows()[i]) keys.add(clicked);
+    clicked = null;
     many ? toggle(i) : range(i);
     focus(i); draw();
   }, true);
@@ -49,8 +53,9 @@ export function createPicking(list, { focus, actions, onChange }) {
   list.addEventListener('keydown', (e) => {
     const i = at(e), step = { ArrowDown: 1, ArrowUp: -1 }[e.key], many = e.ctrlKey || e.metaKey;
     if (i < 0 || e.altKey) return;
-    if (e.shiftKey && step) { if (!keys.size) anchor = i; focus(i + step, step); range(at({ target: document.activeElement })); }
-    else if (many && e.key.toLowerCase() === 'a') { anchor = 0; range(rows().length - 1); }
+    if (step) clicked = null;
+    if (e.shiftKey && step) { if (!keys.size) anchor = rows()[i].dataset.key; focus(i + step, step); range(at({ target: document.activeElement })); }
+    else if (many && e.key.toLowerCase() === 'a') { anchor = rows()[0].dataset.key; range(rows().length - 1); }
     else if (many && e.key === ' ') toggle(i);
     else if (e.key === 'Escape' && keys.size) keys.clear();
     else return;

@@ -47,6 +47,22 @@ export async function coverOf(track, wanted = () => true, patient = true, ahead 
   if (own || !online.on() || !wanted()) return own || null;
   return archiveLine(() => artwork({ from: 'archive' }), () => wanted() && online.on());
 }
+const LATER = [0, 12000, 40000];
+/**
+ * What `ask` finds. While its place is on the page it asks again a little later: a slow service often has the picture by then.
+ * `missed` hears when the first try found nothing.
+ */
+export async function insist(here, ask, missed) {
+  for (const pause of LATER) {
+    if (pause && !online.on()) return null;
+    if (pause) await new Promise((r) => setTimeout(r, pause));
+    if (!here()) return null;
+    const found = await ask();
+    if (found) return found;
+    if (!pause) missed?.();
+  }
+  return null;
+}
 /** The first song of a playlist that has a cover, with that cover: { track, image }, or null. */
 export async function leadingCover(tracks, wanted, ahead) {
   for (const patient of [false, true]) for (const track of tracks.slice(0, TRIED)) {
@@ -86,15 +102,20 @@ export async function newCover(tracks, isNew, wanted, patient = false, tried = T
 /**
  * The small square of a song. Bands in the artist's colour stand in until a cover is there.
  * `wait` is a pause in ms, `after` something to wait for, and `isNew` may refuse a cover (see `once`).
+ * `ahead` is for the leading cover of a page, and `onTry` hears what each attempt found.
  */
-export function art(track, { wait = 0, after = null, isNew = () => true } = {}) {
+export function art(track, { wait = 0, after = null, isNew = () => true, ahead = false, onTry } = {}) {
   const box = h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(track) } }), here = () => box.isConnected;
-  if (!mayShow(track)) return box;
+  if (!mayShow(track)) { onTry?.(null); return box; }
   whenSeen(box, async () => {
     // A list that changes with every letter typed only asks for what is still there after a pause.
     if (wait && online.on() && !catalog.hasCover(track)) { await new Promise((r) => setTimeout(r, wait)); if (!here()) return; }
     await after;
-    const image = await coverOf(track, here);
+    const image = await insist(here, async () => {
+      const found = await coverOf(track, here, true, ahead);
+      onTry?.(found);
+      return found;
+    });
     if (image && isNew(image)) place(box, image);
   });
   return box;
@@ -103,7 +124,10 @@ export function art(track, { wait = 0, after = null, isNew = () => true } = {}) 
 export function playlistArt(tracks) {
   const box = h('span', { class: 'art', 'aria-hidden': 'true', vars: tracks.length ? { '--c': colorOf(tracks[0]) } : {} });
   if (tracks.some(mayShow)) whenSeen(box,
-    async () => { const found = await leadingCover(tracks, () => box.isConnected); if (found) place(box, found.image); });
+    async () => {
+      const here = () => box.isConnected, found = await insist(here, () => leadingCover(tracks, here));
+      if (found) place(box, found.image);
+    });
   return box;
 }
 
@@ -138,7 +162,8 @@ export function mosaics(lists, { anyLead = false } = {}) {
       if (anyLead) own.splice(1, Infinity, ...others);
       const quick = fill(lead, own);
       big.push(quick);
-      quick.then(async (found) => found || await fill(lead, own, true) || fill(lead, tracks, false, true)); // the cover its own page leads with
+      // Then the cover its own page leads with.
+      quick.then((found) => found || insist(() => lead.isConnected, async () => await fill(lead, own, true) || fill(lead, tracks, false, true)));
     });
     return h('span', { class: 'mosaic' }, lead, small.map((t) => {
       const box = bands(t);
@@ -147,7 +172,8 @@ export function mosaics(lists, { anyLead = false } = {}) {
         await Promise.all(big);
         const spare = queue.splice(0, 2);
         // Few artists have few covers. Better one that another playlist shows too than a plain block.
-        await fill(box, [t, ...spare]) || fill(box, [t, ...firstByEach(tracks).filter((x) => x !== t)], false, true);
+        await insist(() => box.isConnected, async () =>
+          await fill(box, [t, ...spare]) || fill(box, [t, ...firstByEach(tracks).filter((x) => x !== t)], false, true));
       });
       return box;
     }));

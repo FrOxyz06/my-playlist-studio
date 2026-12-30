@@ -5,6 +5,7 @@ import { artistLink } from './face.js';
 import { story, tiles } from './home.js';
 import { button, h, icon, link, plural, sheet, shelf } from './kit.js';
 import { startField, startWith } from './make.js';
+import { strata } from './strata.js';
 import { ask, colorOf, setColors, state } from './state.js';
 
 /** The first screen: one clear thing to do, two other ways in, and Home as it will look. */
@@ -24,11 +25,26 @@ export function renderWelcome(main, { importHistory, trySample }) {
   look(window);
 }
 
-/** The real Home, made of the same parts, for a listener who does not exist. */
-async function look(window) {
+/** A page that needs a history: what will be there, with a drawn example beside it. */
+export function renderWaiting(main, view, [title, text], { importHistory }) {
+  const window = h('div', { class: 'preview', inert: true, 'aria-hidden': 'true' });
+  main.replaceChildren(h('div', { class: 'welcome' },
+    h('div', { class: 'welcome-text' }, h('h1', {}, title), h('p', { class: 'lead' }, text),
+      h('div', { class: 'actions' }, button('Choose your history file', importHistory, { kind: 'primary', glyph: 'upload' }))),
+    h('div', { class: 'preview-frame' }, window)));
+  look(window, view);
+}
+
+/** The real Home, or the best part of another page, made of the same parts for a listener who does not exist. */
+async function look(window, view = 'home') {
   const { today, mixes, artists, timeline } = await ask('preview').catch(() => ({}));
   if (!window.isConnected || !today?.song || state.summary.ready) return;
   setColors(timeline);
+  if (view !== 'home') {
+    const isNew = once(), who = h('div', { class: 'people large' }, artists.map((a) => artistLink(a, { isNew, detail: plural(a.plays, 'play') })));
+    return window.append(h('div', { class: 'page wide shelves' },
+      view === 'listening' && shelf('Who you played over time', strata(timeline, { height: 260, colorOf })), shelf('Top artists', who)));
+  }
   const { song } = today, back = backdrop(colorOf(song)), isNew = once();
   window.append(h('div', { class: 'home' }, back,
     h('section', { class: 'today' }, h('div', { class: 'today-cover' }, art(song)),

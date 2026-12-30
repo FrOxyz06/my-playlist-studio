@@ -41,20 +41,21 @@ export async function renderGenres(main, name, returning) {
 
   /** Asks again what is known and changes only what is different, so nobody loses their place while answers arrive. */
   async function read() {
-    const [map, all] = await Promise.all([ask('genreMap'), ask('artists')]), now = JSON.stringify(map);
+    const [map, all] = await Promise.all([ask('genreMap'), ask('artists')]);
+    const searching = !!genreProgress() && !genreProgress().ended, now = JSON.stringify([map, !map.leading.length && searching]);
     artists = all;
     if (now !== shown) keepFocus(() => leads, () => {
       shown = now;
-      fill(leads, map.leading.length ? rows(main, map.leading) : nothingYet());
+      fill(leads, map.leading.length ? rows(main, map.leading) : searching
+        ? empty('Finding your genres', 'They appear here as they are found.')
+        : empty('No genres yet', 'Look them up for the artists you play, or add your own on an artist’s page.',
+          canLook && button('Look up genres', look, { kind: 'primary' })));
       fill(more, map.others.length > 0 && h('section', {}, h('h2', {}, 'More genres'),
         h('div', { class: 'genre-tags' }, map.others.map((g) =>
         h('button', { type: 'button', class: 'button', onClick: () => go('genres', g) }, genreTitle(g))))));
     });
     draw();
   }
-  const nothingYet = () => (genreProgress() && !genreProgress().ended ? empty('Finding your genres', 'They appear here as they are found.')
-    : empty('No genres yet', 'Look them up for the artists you play, or add your own on an artist’s page.',
-      canLook && button('Look up genres', look, { kind: 'primary' })));
   function draw() {
     const words = fold(view.query.trim()), has = (text) => fold(text).includes(words),
       gaps = artists.filter((a) => !a.genres.length).length;
@@ -81,8 +82,8 @@ export async function renderGenres(main, name, returning) {
     if (!page.isConnected) return bus.removeEventListener('genres', progress);
     const asked = detail && detail.done + (detail.failed || 0); // `done` counts answers only
     if (!detail) fill(status);
-    else if (!detail.ended) fill(status, h('p', { class: 'hint' }, `Finding genres: ${number(asked)} of ${number(detail.total)}`),
-      h('progress', { max: detail.total || 1, value: asked, 'aria-label': 'Finding genres' }));
+    else if (!detail.ended) fill(status, h('p', { class: 'hint' }, 'Finding genres' + (detail.total ? `: ${number(asked)} of ${number(detail.total)}` : '')),
+      h('progress', { max: detail.total || 1, ...(detail.total && { value: asked }), 'aria-label': 'Finding genres' }));
     else if (detail.failed) fill(status, h('p', { class: 'note' }, icon('alert'),
       h('span', {}, 'The music databases could not be reached for some artists.'), button('Try again', look)));
     if (drawing) { again = true; return; }
@@ -110,6 +111,7 @@ export async function renderGenres(main, name, returning) {
 
 const PLACES = [[1360, 9], [1200, 7], [0, 6]]; // how many people a row holds, by the width of the page
 const LINES = 3; // songs under each other
+const FEW = 4; // so few people of one genre get large pictures
 
 /** A row for each leading genre. How a row is filled depends on its width, so it is drawn again when that changes. */
 function rows(main, leading) {
@@ -162,7 +164,7 @@ async function renderGenre(main, name) {
         h('div', { class: 'actions' }, button('Make a playlist', () => make(name), { kind: 'primary' }),
           button('All genres', () => go('genres'))))),
     h('div', { class: 'page wide artist-body' },
-      h('section', {}, h('h2', {}, 'Artists'), h('div', { class: 'people many' },
+      h('section', {}, h('h2', {}, 'Artists'), h('div', { class: 'people ' + (g.artists.length <= FEW ? 'large' : 'many') },
         g.artists.map((a) => artistLink(a, { detail: plural(a.plays, 'play') })))),
       h('section', {}, h('h2', {}, 'Most played songs'), h('ol', { class: 'rank' }, g.songs.map((t, i) => h('li', {},
         h('span', { class: 'figures' }, i + 1), listen(t), h('div', {}, h('b', {}, t.title), h('small', {}, artistName(t))),

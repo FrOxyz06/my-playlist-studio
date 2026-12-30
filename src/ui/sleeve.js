@@ -1,5 +1,5 @@
 import { spotifyUrl } from '../core/share.js';
-import { leadingCover, toneOf } from './covers.js';
+import { insist, leadingCover, toneOf } from './covers.js';
 import { h } from './kit.js';
 import { stripes } from './strata.js';
 
@@ -29,8 +29,9 @@ export function sleeve(colorOf, onTone) {
       shown = now;
       const mine = ++run, wanted = () => mine === run && root.isConnected;
       if (!root.querySelector('img')) onTone(plain); // a cover on show keeps its colour until the next one is here
-      const found = await leadingCover(tracks, wanted, true);
-      if (wanted()) place(found?.track, found?.image, plain);
+      const nothing = () => { if (wanted()) place(null, null, plain); }; // the cover of the list before must not stay
+      const found = await insist(wanted, () => leadingCover(tracks, wanted, true), nothing);
+      if (found && wanted()) place(found.track, found.image, plain);
     },
   };
 }

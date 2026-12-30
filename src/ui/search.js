@@ -1,5 +1,6 @@
 import { genreTitle } from '../core/portrait.js';
 import { arrange } from '../core/search.js';
+import { tellApart } from '../core/shelf.js';
 import { importHistory, openShared, shortcuts, switchTheme } from './app.js';
 import { art, playlistArt } from './covers.js';
 import { face, visit } from './face.js';
@@ -116,8 +117,8 @@ function everything(query, { songs, artists, genres }, outside, isOffer) {
   const fits = (text) => { const words = text.toLowerCase().split(/\s+/); return typed.every((t) => words.some((w) => w.startsWith(t))); };
   const todo = [...PAGES, ...COMMANDS].filter((c) => fits(c.title + ' ' + c.also));
   const named = query.length > 2 && todo.some((c) => c.title.toLowerCase().startsWith(query.toLowerCase()));
-  const kept = state.playlists.filter((p) => fits(p.name)).slice(0, query ? 5 : KEPT).map((p) => (
-    { title: p.name, detail: plural(p.tracks.length, 'song'), picture: () => playlistArt(p.tracks), run: () => go('playlist', p.id) }));
+  const about = tellApart(state.playlists), kept = state.playlists.filter((p) => fits(p.name)).slice(0, query ? 5 : KEPT).map((p) => (
+    { title: p.name, detail: about.get(p.id), picture: () => playlistArt(p.tracks), run: () => go('playlist', p.id) }));
   if (!query) return [['Go to', PAGES], ['Kept playlists', kept], ['Do', COMMANDS]];
   const actions = ['Commands', todo];
   return [

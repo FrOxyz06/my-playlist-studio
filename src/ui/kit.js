@@ -58,8 +58,10 @@ let toastTimer;
 export function toast(message, action) {
   const box = document.getElementById('toasts');
   clearTimeout(toastTimer);
-  box.replaceChildren(h('div', { class: 'toast' }, h('span', {}, message), action && button(action.label, () => { box.replaceChildren(); action.run(); }, { kind: 'quiet' })));
+  const line = h('div', { class: 'toast' }, h('span', {}, message), action && button(action.label, () => { box.replaceChildren(); action.run(); }, { kind: 'quiet' }));
+  box.replaceChildren(line);
   toastTimer = setTimeout(() => box.replaceChildren(), action ? 9000 : 4500);
+  return () => line.remove(); // for a message that no longer holds
 }
 
 /** Floating panel anchored to a control. Light dismiss and Escape come from the platform. */
