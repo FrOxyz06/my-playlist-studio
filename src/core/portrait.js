@@ -44,6 +44,9 @@ function person(engine, a) {
     more: others.map((s) => describe(engine, s)) };
 }
 
+/** Artists found by their key, with a song to picture them by. */
+export const pictured = (engine, artists) => artists.map((a) => ({ ...person(engine, engine.profile.artistIndex.get(a.key)), ...a }));
+
 /** Every artist that counts, most played first, with the genres in use. */
 export function everyArtist(engine) {
   const { artists } = engine.profile;

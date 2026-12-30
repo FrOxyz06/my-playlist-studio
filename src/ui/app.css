@@ -172,13 +172,14 @@ main:focus { outline: 0; }
 p.result { display: block; cursor: default; }
 .result[aria-selected=true], .result:not(p):hover { background: var(--hover); }
 .result .icon { color: var(--ink-3); }
+.result:is([aria-selected=true], :hover) :is(small, em, kbd) { color: var(--ink-2); }
 .result b { font-weight: 560; }
 .results h3, .palette-list h3 { padding: 10px 10px 4px; font-size: 13px; font-weight: 540; color: var(--ink-3); }
 :is(.results, .palette-list):has(.art, .face) .result:not(p), .swap .result { grid-template-columns: 32px minmax(0, 1fr) auto; }
 :is(.results, .palette-list):has(.art, .face) .result > .icon { justify-self: center; }
 .result :is(.art, .face) { width: 32px; height: 32px; }
 .result b, .result small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.result small, .result em { color: var(--ink-3); font-style: normal; font-size: 13px; }
+:where(.result) :is(small, em) { color: var(--ink-3); font-style: normal; font-size: 13px; }
 .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 28px; }
 .control-label { display: flex; gap: 8px; margin: 0 0 6px; font-size: 13px; color: var(--ink-3); }
 .control-label b { font-weight: 560; color: var(--ink-2); }
@@ -314,8 +315,8 @@ main:has(.listening-head) { scroll-padding-top: 80px; }
 .list.flowing b { font-weight: 560; } .list.flowing small { color: var(--ink-3); font-size: 13px; }
 .listening h2 { font-size: 22px; font-stretch: 114%; }
 .listening-foot { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 40px 56px; }
-.block > h2 { margin-bottom: 8px; }
-.block > .hint { margin-bottom: 12px; }
+.block > h2, .block > div > h2 { margin-bottom: 8px; }
+.block > .hint, .block > div > .hint { margin-bottom: 12px; }
 .rank { --row: 48px; list-style: none; padding: 0; }
 .rank li { padding: 6px 0; display: grid; grid-template-columns: 18px var(--row) minmax(0, 1fr) auto; gap: 14px; align-items: center; }
 .rank :is(.art, .face) { width: var(--row); height: var(--row); }

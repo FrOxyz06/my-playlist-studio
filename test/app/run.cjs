@@ -311,6 +311,7 @@ app.whenReady().then(async () => {
     await click('Artists and genres'); await until(() => document.querySelector('.people.many .person'), 'artists again');
     await run(() => [...document.querySelectorAll('.people.many .person')].find((p) => /Artist 5/.test(p.textContent)).click()); await until(() => /Photo by Jo Doe, CC BY 4.0, from Wikimedia Commons, cropped/.test(document.querySelector('.credit')?.textContent), 'credit'); assert.equal(await run(() => document.querySelector('.credit a').href), 'https://commons.wikimedia.org/wiki/File:X.jpg');
     await click('Home'); await sleep(800); const asked = await run(() => window.photoAsked); assert.equal(new Set(asked).size, asked.length, 'nobody is asked for twice');
+    await run(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); const i = document.querySelector('.palette input'); i.value = 'artist 5'; i.dispatchEvent(new Event('input')); }); await until(() => document.querySelector('.palette .result .face.photo img'), 'their picture in search'); await key('Escape');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await until(() => document.querySelector('.person') && !document.querySelector('main img'), 'no pictures once offline'); await click('Make a playlist'); await until(() => document.querySelector('.track') && !document.querySelector('.loading'), 'the playlist again');
   });
   await check('covers repeat on Home only where a place would be plain, and genre rows are full at every width', async () => {

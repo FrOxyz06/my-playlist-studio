@@ -7,7 +7,7 @@ import { createEngine } from '../core/engine.js';
 import { backtest } from '../core/evaluate.js';
 import { addPlays, emptyLibrary, fromLegacy, parseRows, refresh } from '../core/history.js';
 import { ideas, overview, searchLibrary, suspects, timeline } from '../core/insights.js';
-import { artistStory, everyArtist, genreMap, genreStory, home, songOfTheDay } from '../core/portrait.js';
+import { artistStory, everyArtist, genreMap, genreStory, home, pictured, songOfTheDay } from '../core/portrait.js';
 import { sampleLibrary } from '../core/sample.js';
 import { decodeGenres, decodeTaste, encodeGenres, encodeTaste } from '../core/share.js';
 import { artistKey, fold, songKey, table } from '../core/text.js';
@@ -233,7 +233,11 @@ const actions = {
     return summary();
   },
 
-  search: ({ query }) => (engine ? { ...searchLibrary(engine, query), genres: genreList().filter((g) => g.includes(fold(query))).slice(0, 3) } : { songs: [], artists: [], genres: [] }),
+  search({ query }) {
+    if (!engine) return { songs: [], artists: [], genres: [] };
+    const { songs, artists } = searchLibrary(engine, query);
+    return { songs, artists: pictured(engine, artists), genres: genreList().filter((g) => g.includes(fold(query))).slice(0, 3) };
+  },
   /** Made once an hour, or again after anything was learned, because its playlists take the longest of all pages. */
   home: () => {
     const hour = new Date().setMinutes(0, 0, 0);

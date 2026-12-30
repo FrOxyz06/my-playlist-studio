@@ -125,7 +125,7 @@ The owner tried 2.0 and asked where the covers were. They were off until online 
 - A history from Spotify names only the first artist, while songs are filed under all of them, so most songs with guests had no cover: 1 of 24 famous ones was found. The app now also asks with the guests in the title, then with the names the song is filed under. The same title, version and artist are required, so another song's cover is never shown. In a mixed list of 29 songs with guests or little-known artists, 28 now get a cover; the other was a song the test had under the wrong artist.
 - *Show covers* is a button on the picture itself and on *Your listening*. Nothing is sent before a yes.
 - Spotify's [design rules](https://developer.spotify.com/documentation/design) ask for whole covers with nothing on top, and a link back. So the disc behind the cover is gone, the play sign takes the place of the song's number, and every cover opens the song in Spotify. Their pictures are kept in memory only.
-- Still open before a release: the rules also ask for Spotify's logo near its content. The app names Spotify in words.
+- Still open before a release: the rules also ask for Spotify's logo near its content. The app names Spotify in words until the official file is there. Its place is `src/ui/brand.js`: put the [full logo](https://developer.spotify.com/images/guidelines/design/2024-spotify-full-logo.zip) at `assets/spotify-logo.svg` and set `HAS_LOGO`. It must be at least 70 pixels wide, unchanged, in one color (black on light, white on dark), with free space of half its icon around it, never on a cover and never inside a sentence.
 
 ## Considered and rejected
 
@@ -134,3 +134,13 @@ A player or DJ mixer (Spotify's rules and scope), anything based on audio featur
 ## The timeline moved off the main page
 
 The timeline was meant to be the one idea of 2.0 and sat at the top of the main page. The owner opened it and asked what it was, which is the answer to whether it worked there. Now *Your listening* starts with top songs and artists, the chart comes below them with a title and one line on how to read it, and it shows five artists instead of seven and a grey rest. Choosing a time no longer needs the chart: a menu does it there and under *Options*, and a chosen time shows as a chip in the starting field.
+
+## The first screen, search, settings and Your listening
+
+- The first screen shows Home as it will look, made from the sample, behind one clear choice. Its covers are drawn by the app, since the sample's artists do not exist, and nothing is asked of any service for them.
+- *Your listening* shows artists as people, larger than songs. The covers in the song list are not used for them again when another song has one.
+- The search window finds what the app can do by other words too: *theme*, *sign in*, *backup*. Artists open their page.
+- Settings has one place per subject. Setup steps open in a window of their own instead of standing on the page.
+- The genre page fills in while answers arrive, at most once a second, and keeps the place and the focus. When the services cannot be reached it says so once, with *Try again*.
+- A "no" to artist photos stays when lookups are turned off and on again.
+- With few artists a cover may show in two playlists on Home. A plain block looked like a fault.

@@ -38,18 +38,21 @@ export async function renderListening(main) {
   fill(main, h('div', { class: 'page wide listening' },
     h('div', { class: 'page-head listening-head' }, h('h1', {}, 'Your listening'), offer, when, make), top,
     h('section', { class: 'section block' }, h('h2', {}, 'Who you played over time'),
-      h('p', { class: 'hint' }, 'The thicker a color, the more you played that artist. Drag across it to look at one part only.'), chart, legend(chart.shown)),
+      h('p', { class: 'hint' }, 'The thicker a color, the more you played that artist. Drag across it to look at one part only.'), chart,
+        legend(chart.shown)),
     h('div', { class: 'section listening-foot' }, h('section', { class: 'block' }, hours), honesty()), extra));
   suspects(extra);
 }
 
 /** Which band is whose. Each name leads to that artist's page. */
 const legend = (layers) => h('div', { class: 'legend' }, layers.slice().sort((a, b) => b.hours - a.hours).map((l) =>
-  h('button', { type: 'button', class: 'strata-key', vars: { '--c': colorOf(l.key) }, onClick: () => visit({ key: l.key, name: l.artist }) }, l.artist)));
+  h('button', { type: 'button', class: 'strata-key', vars: { '--c': colorOf(l.key) },
+    onClick: () => visit({ key: l.key, name: l.artist }) }, l.artist)));
 
 function sentence(o) {
   const skipped = Math.round(o.skipRate * 100), fact = (n, one) => h('b', {}, plural(n, one));
-  return h('p', { class: 'sentence' }, 'You listened for ', fact(o.hours, 'hour'), ' on ', fact(o.days, 'day'), ', to ', fact(o.songs, 'song'), ' by ',
+  return h('p', { class: 'sentence' }, 'You listened for ', fact(o.hours, 'hour'), ' on ', fact(o.days, 'day'), ', to ',
+    fact(o.songs, 'song'), ' by ',
     fact(o.artists, 'artist'), period && o.newSongs ? `. ${number(o.newSongs)} of the songs were new to you` : '',
     skipped ? `. You skipped ${skipped}% of what came on.` : '.');
 }
@@ -63,11 +66,14 @@ function people(artists) {
 function songs(tracks) {
   const list = h('ol', { class: 'rank plays flowing' });
   let all = false;
-  const draw = () => fill(list, tracks.slice(0, SONGS * (all ? 2 : 1)).map((t, i) => h('li', { vars: { '--share': (100 * t.plays) / tracks[0].plays + '%', '--tone': colorOf(t) } },
-    h('span', { class: 'figures' }, i + 1), listen(t), h('div', {}, h('b', {}, titleLink(t)), h('small', {}, artistName(t)), h('span', { class: 'bar' })),
+  const draw = () => fill(list, tracks.slice(0, SONGS * (all ? 2 : 1)).map((t, i) =>
+    h('li', { vars: { '--share': (100 * t.plays) / tracks[0].plays + '%', '--tone': colorOf(t) } },
+    h('span', { class: 'figures' }, i + 1), listen(t),
+      h('div', {}, h('b', {}, titleLink(t)), h('small', {}, artistName(t)), h('span', { class: 'bar' })),
     h('span', { class: 'figures' }, plural(t.plays, 'play')))));
   draw();
-  const more = button('Show more', () => { all = !all; more.lastChild.textContent = all ? 'Show fewer' : 'Show more'; draw(); }, { kind: 'quiet' });
+  const more = button('Show more', () => { all = !all; more.lastChild.textContent = all ? 'Show fewer' : 'Show more'; draw(); },
+    { kind: 'quiet' });
   return h('section', { class: 'block' }, h('h2', {}, 'Top songs'), list, tracks.length > SONGS && more);
 }
 function heat(clock) {
@@ -88,7 +94,8 @@ async function suspects(slot) {
   const section = h('section', { class: 'section block' }, h('h2', {}, 'Does this sound like you?'),
     h('p', { class: 'hint' }, 'Played over and over in a short burst. If it was a party, a child or a sleep timer, stop it from shaping your playlists.'),
     h('ul', { class: 'list flowing' }, list.map((t) => {
-      const item = h('li', {}, listen(t), h('span', {}, h('b', {}, titleLink(t)), h('small', {}, artistName(t), `, ${t.burst} times in one day`)),
+      const item = h('li', {}, listen(t), h('span', {}, h('b', {}, titleLink(t)),
+        h('small', {}, artistName(t), `, ${t.burst} times in one day`)),
         button('Leave it out', async () => {
           setSummary(await ask('taste', { group: 'muted', type: 'songs', key: t.key, name: t.title + ' by ' + t.artist, on: true }));
           item.remove();
@@ -103,8 +110,10 @@ async function suspects(slot) {
 /** The same test the project uses, run on this listener's own data, bad months included. */
 function honesty() {
   const out = h('div', { class: 'check' }), sum = (list, f) => list.reduce((a, m) => a + f(m), 0);
-  const rows = (list) => list.map((m) => h('div', { class: 'check-row' }, h('span', {}, 'From ' + day(m.asOf, { day: 'numeric', month: 'short' })),
-    h('div', { class: 'dots', role: 'img', 'aria-label': `${m.hits} of ${m.length}` }, Array.from({ length: m.length }, (_, i) => h('i', { class: i < m.hits ? 'hit' : '' }))),
+  const rows = (list) => list.map((m) => h('div', { class: 'check-row' },
+    h('span', {}, 'From ' + day(m.asOf, { day: 'numeric', month: 'short' })),
+    h('div', { class: 'dots', role: 'img', 'aria-label': `${m.hits} of ${m.length}` },
+      Array.from({ length: m.length }, (_, i) => h('i', { class: i < m.hits ? 'hit' : '' }))),
     h('span', { class: 'figures' }, `${m.hits} of ${m.length}`)));
   const say = (list) => {
     const n = sum(list, (m) => m.length);

@@ -129,7 +129,8 @@ export function mosaics(lists, { anyLead = false } = {}) {
 
     const lead = bands(tracks[0]), inTile = once(); // no cover twice in one playlist, whatever happens
     const fill = async (box, songs, patient, repeat = false) => {
-      const image = await newCover(songs, (cover) => (repeat || isNew(cover)) && inTile(cover), () => box.isConnected, patient, repeat ? songs.length : TRIED);
+      const image = await newCover(songs, (cover) => (repeat || isNew(cover)) && inTile(cover), () => box.isConnected, patient,
+        repeat ? songs.length : TRIED);
       if (image) place(box, image);
       return !!image;
     };
