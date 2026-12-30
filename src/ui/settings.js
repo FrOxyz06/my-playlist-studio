@@ -7,11 +7,11 @@ import { chooseClient, clientSteps, connectButton, youtube } from './send.js';
 import { ask, bus, changed, desktop, forgetSaves, online, recentStarts, setSummary, spotify, state, working } from './state.js';
 
 const SECTIONS = [['accounts', 'Accounts', accounts], ['lookups', 'Online lookups', lookups], ['history', 'Your history', history],
-  ['taste', 'Your taste', taste], ['appearance', 'Appearance', appearance], ['about', 'About', about], ['delete', 'Delete everything', removal]];
+  ['taste', 'Your taste', taste], ['appearance', 'Appearance', appearance], ['about', 'About', about], ['delete', 'Start over', removal]];
 let follow = null; // hears of accounts changed elsewhere, for the page on screen only
 
 /** One page of settings. `id` is the section to start at. */
-export async function renderSettings(main, { id, returning, importFiles, go }) {
+export function renderSettings(main, { id, returning, importFiles, go }) {
   const parts = SECTIONS.filter(([name]) => state.summary.ready || !['taste', 'delete'].includes(name)).map(([name, title, make]) => {
     const body = h('div', { class: 'setting-list' }), node = h('section', { dataset: { name } }, h('h2', { tabIndex: -1 }, title), body);
     return { name, title, node, draw: () => make(body, { importFiles, go }) };
@@ -30,8 +30,7 @@ export async function renderSettings(main, { id, returning, importFiles, go }) {
 
   bus.removeEventListener('accounts', follow);
   bus.addEventListener('accounts', follow = () => (page.isConnected ? parts[0].draw() : bus.removeEventListener('accounts', follow)));
-  await parts[0].draw(); // the accounts first, so nothing below them moves once it is on screen
-  for (const p of parts.slice(1)) p.draw();
+  for (const p of parts) p.draw();
   main.replaceChildren(page);
   mark(parts[0].name);
   // The section at the top of the window is the one named in the list.
@@ -185,7 +184,7 @@ async function about(node) {
 
 function removal(node, { go }) {
   const { plays } = state.summary, kept = state.playlists.length;
-  fill(node, setting('Start over with nothing', 'Your history, kept playlists, taste and saved lookups, removed from this computer.',
+  fill(node, setting('An empty app again', 'Your history, kept playlists, taste and saved lookups, removed from this computer.',
     button('Delete everything', () => confirmSheet('Delete your history and playlists?',
       `This removes ${plural(plays, 'play')}, your ${plural(kept, 'kept playlist')}, all taste settings and saved lookups from this computer. `
       + 'It cannot be undone. Playlists already on Spotify or YouTube stay there.', 'Delete everything', () => deleteEverything(go)), { kind: 'danger' })));

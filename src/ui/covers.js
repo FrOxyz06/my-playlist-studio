@@ -75,8 +75,8 @@ export function once() {
   };
 }
 /** The first cover among some songs that `isNew` accepts, or null. */
-export async function newCover(tracks, isNew, wanted, patient = false) {
-  for (const track of tracks.slice(0, TRIED)) {
+export async function newCover(tracks, isNew, wanted, patient = false, tried = TRIED) {
+  for (const track of tracks.slice(0, tried)) {
     const image = await coverOf(track, wanted, patient);
     if (!wanted()) return null;
     if (image && isNew(image)) return image;
@@ -129,7 +129,7 @@ export function mosaics(lists, { anyLead = false } = {}) {
 
     const lead = bands(tracks[0]), inTile = once(); // no cover twice in one playlist, whatever happens
     const fill = async (box, songs, patient, repeat = false) => {
-      const image = await newCover(songs, (cover) => (repeat || isNew(cover)) && inTile(cover), () => box.isConnected, patient);
+      const image = await newCover(songs, (cover) => (repeat || isNew(cover)) && inTile(cover), () => box.isConnected, patient, repeat ? songs.length : TRIED);
       if (image) place(box, image);
       return !!image;
     };

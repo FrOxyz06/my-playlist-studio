@@ -33,16 +33,15 @@ const ownSongs = (engine, a) => songsBy(engine).get(a) || [];
 
 const song = (engine, s) => ({ ...describe(engine, s), plays: engine.profile.counted[s], last: engine.profile.last[s] });
 
-/** An artist, with the song that stands for them: its cover is their picture until a photo is found. */
+/**
+ * An artist, with the song that stands for them: its cover is their picture until a photo is found. `more` holds other songs of theirs,
+ * for when that one has no cover, or one that is already on show.
+ */
 function person(engine, a) {
-  const { artists, loved } = engine.profile, own = ownSongs(engine, a);
-  const best = own.reduce((x, s) => (loved[s] > loved[x] ? s : x), own[0]);
-  return { key: artists[a].key, name: artists[a].name, plays: artists[a].counted, best: own.length ? describe(engine, best) : null };
-}
-/** The same, with more of their songs, where no cover may be on show twice. */
-function personWithMore(engine, a) {
-  const someone = person(engine, a), others = ownSongs(engine, a).filter((s) => engine.library.tracks[s].key !== someone.best?.key);
-  return { ...someone, more: others.sort(byPlays(engine)).slice(0, SPARE).map((s) => describe(engine, s)) };
+  const { artists, loved } = engine.profile, own = ownSongs(engine, a), best = own.reduce((x, s) => (loved[s] > loved[x] ? s : x), own[0]);
+  const others = own.filter((s) => s !== best).sort(byPlays(engine)).slice(0, SPARE);
+  return { key: artists[a].key, name: artists[a].name, plays: artists[a].counted, best: own.length ? describe(engine, best) : null,
+    more: others.map((s) => describe(engine, s)) };
 }
 
 /** Every artist that counts, most played first, with the genres in use. */
@@ -172,7 +171,7 @@ export function home(engine, options) {
   return {
     until, stopped,
     mixes: readyPlaylists(engine, { ...daily(engine, options), now, genres, leaders }),
-    artists: people.slice(0, 8).map((a) => personWithMore(engine, a)),
+    artists: people.slice(0, 8).map((a) => person(engine, a)),
   };
 }
 
@@ -241,7 +240,7 @@ export function genreMap(engine, { amount = 6, people = 9, songs = 12 } = {}) {
   const leading = chosen.map((g) => {
     const own = g.artists.filter((a) => homeOf(a) === g.name), row = (own.length ? own : g.artists).slice(0, people);
     return { name: g.name, share: g.share, count: g.artists.length,
-      artists: row.map((a) => personWithMore(engine, a)), songs: songsInTurn(engine, row, songs) };
+      artists: row.map((a) => person(engine, a)), songs: songsInTurn(engine, row, songs) };
   });
   return { leading, others: others.slice(0, 30) };
 }

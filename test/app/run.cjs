@@ -73,6 +73,14 @@ app.whenReady().then(async () => {
   await page.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }); // servers often have animations turned off
 
   await check('first run explains itself and offers a sample', async () => { await until(() => document.querySelector('.welcome'), 'welcome'); assert.match(await run(() => document.body.innerText), /Choose your history file/); });
+  await check('the first screen shows Home as it will look, with drawn covers, and asks nobody for them', async () => {
+    await until(() => document.querySelectorAll('.preview .mosaic img').length > 8 && document.querySelectorAll('.preview .face img').length > 3, 'a filled Home');
+    assert.deepEqual(await run(() => [document.querySelector('.preview').inert, [...document.querySelectorAll('.preview img')].every((i) => i.src.startsWith('data:'))]), [true, true]);
+    assert.doesNotMatch(await run(() => document.querySelector('.preview').innerText), /Invalid|undefined|null/); assert.equal(lookups.length, 0);
+    await click('How to get it'); await sleep(50); assert.match(await run(() => document.activeElement.textContent), /privacy page/, 'the keyboard starts on the first choice'); await click('Close');
+    for (const name of ['Your listening', 'Artists and genres']) { await click(name); await until((n) => document.querySelector('h1')?.textContent === n && document.querySelectorAll('.empty .button').length === 1, 'one sentence and one way on', name); }
+    await click('Make a playlist');
+  });
   await check('a playlist can start from one song, with no history at all', async () => {
     await run(() => document.querySelector('.start input').focus()); await until(() => document.querySelectorAll('.results .result').length === 7, 'well-known songs'); const seen = () => run(() => document.querySelector('.results b').textContent), one = await seen();
     await run(() => [...document.querySelectorAll('.results .result')].at(-1).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))); await sleep(200); assert.notEqual(await seen(), one, 'other suggestions'); assert.equal(lookups.length, 0);
@@ -218,7 +226,7 @@ app.whenReady().then(async () => {
   await check('the listening page, its time menu, chart and self test work', async () => {
     await click('Your listening'); await until(() => /You listened/.test(document.querySelector('.sentence')?.innerText || ''), 'overview');
     await run(() => document.querySelector('.strata-handle').focus()); for (let i = 0; i < 4; i++) await key('Right'); await until(() => document.querySelector('.when select').value !== '', 'period'); await key('Escape'); await until(() => document.querySelector('.when select').value === '', 'everything');
-    const hours = () => run(() => document.querySelector('.sentence b').textContent), all = await hours(); assert.equal(await run(() => document.querySelectorAll('.rank li').length), 10, 'five songs and five artists');
+    const hours = () => run(() => document.querySelector('.sentence b').textContent), all = await hours(); assert.equal(await run(() => document.querySelectorAll('.rank li').length), 12, 'a full list of songs'); assert.ok(await run(() => document.querySelectorAll('.stats .person').length >= 8 && !document.querySelector('.rank .face')), 'artists as people, not as a second list');
     const time = (text) => run((t) => { const s = document.querySelector('.when select'); s.focus(); s.value = [...s.options].find((o) => o.textContent === t).value; s.dispatchEvent(new Event('change')); }, text);
     await time('Last 4 weeks'); await until((before) => document.querySelector('.sentence b').textContent !== before, 'less time', all); assert.ok(await run(() => document.activeElement === document.querySelector('.when select') && document.querySelector('.strata').classList.contains('has-period')), 'the menu keeps focus and the chart follows'); await time('All time'); await until((before) => document.querySelector('.sentence b').textContent === before, 'all of it', all);
     await click('Run the test'); await until(() => /played again within four weeks|few months/.test(document.body.innerText), 'self test');
@@ -305,7 +313,7 @@ app.whenReady().then(async () => {
     await click('Home'); await sleep(800); const asked = await run(() => window.photoAsked); assert.equal(new Set(asked).size, asked.length, 'nobody is asked for twice');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await until(() => document.querySelector('.person') && !document.querySelector('main img'), 'no pictures once offline'); await click('Make a playlist'); await until(() => document.querySelector('.track') && !document.querySelector('.loading'), 'the playlist again');
   });
-  await check('every cover shows once in each part of Home, and genre rows are full at every width', async () => {
+  await check('covers repeat on Home only where a place would be plain, and genre rows are full at every width', async () => {
     await run(async () => {
       const { ask, online } = await import('/src/ui/state.js'), names = ['Shoegaze', 'Jazz', 'Soul'];
       for (let i = 0; i < 10; i++) await ask('setGenres', { artist: 'Artist ' + i, list: i < 7 ? ['shoegaze', 'jazz'] : i === 9 ? ['soul'] : ['jazz', 'shoegaze'] });
@@ -315,8 +323,8 @@ app.whenReady().then(async () => {
       };
       await online.set(true);
     });
-    await click('Home'); await within(200, () => document.querySelectorAll('.tiles .mosaic > :first-child img').length >= 6, 'the big covers'); await sleep(3000);
-    for (const [covers, again] of await run(() => [...document.querySelectorAll('.today, .shelves > section')].filter((s) => s.querySelector('img')).map(window.twice))) { assert.ok(covers > 0); assert.equal(again, 0, 'a cover is there twice'); }
+    await click('Home'); await within(200, () => document.querySelectorAll('.tiles .mosaic > :first-child img').length >= 6, 'the big covers'); await within(200, () => !document.querySelector('.mosaic:has(> .filled:first-child) .art:not(.filled)'), 'no place left plain: ten covers are enough'); await sleep(300);
+    for (const [covers, again] of await run(() => [...document.querySelectorAll('.today, .people, .mosaic')].filter((s) => s.querySelector('img')).map(window.twice))) { assert.ok(covers > 0); assert.equal(again, 0, 'a cover is there twice'); }
     await click('Artists and genres'); await within(200, () => document.querySelectorAll('.genre-row img').length > 5, 'pictures'); await sleep(1500);
     const people = await run(() => [...document.querySelectorAll('.genre-row .person b')].map((b) => b.textContent)); assert.equal(new Set(people).size, people.length, 'nobody stands in two rows');
     const size = window.getSize();
@@ -329,6 +337,22 @@ app.whenReady().then(async () => {
       }
     } finally { window.setSize(...size); await sleep(100); }
     assert.equal(await run(() => document.querySelectorAll('.genre-people .art').length), 0, 'songs do not look like artists');
+  });
+  await check('the genre page fills in while answers arrive, without losing the place, and says when it could not', async () => {
+    const tell = (detail) => run((d) => (import('/src/ui/state.js').then(({ bus }) => bus.dispatchEvent(new CustomEvent('genres', { detail: d }))), true), detail), look = () => run(() => document.querySelector('.genre-page').innerText);
+    await click('Artists and genres'); await until(() => document.querySelector('.people.many .person'), 'artists'); await sleep(1100); assert.doesNotMatch(await look(), /Zydeco/);
+    await run(() => { const f = document.querySelector('.list-tools input'); f.focus(); f.value = 'ÁRTIST 9'; f.dispatchEvent(new Event('input')); window.kept = document.querySelector('.people.many .person'); }); assert.equal(await run(() => window.kept?.querySelector('b').textContent), 'Artist 9', 'found without its accents');
+    await run(async () => { const s = await import('/src/ui/state.js'); await s.ask('setGenres', { artist: 'Artist 9', list: ['zydeco', 'soul'] }); }); await tell({ done: 3, total: 10, failed: 0 });
+    await until(() => /Finding genres: 3 of 10/.test(document.querySelector('.genre-status').innerText) && /Zydeco/.test(document.querySelector('.people.many').innerText), 'the answer, on the open page');
+    assert.deepEqual(await run(() => [document.activeElement.type, document.activeElement.value, document.querySelector('.people.many .person') === window.kept]), ['search', 'ÁRTIST 9', true], 'typing goes on, and pictures stay');
+    await tell({ done: 6, total: 10, failed: 4, ended: true }); await until(() => /could not be reached/.test(document.querySelector('.genre-status').innerText) && [...document.querySelectorAll('.genre-status button')].some((b) => b.textContent === 'Try again'), 'the failure');
+    await tell(null); await until(() => !document.querySelector('.genre-status').innerText, 'quiet again'); await run(async () => { await (await import('/src/ui/state.js')).ask('setGenres', { artist: 'Artist 9', list: ['soul'] }); }); await sleep(1100);
+  });
+  await check('search finds what the app can do by other words, and settings open at the right place', async () => {
+    const type = async (text) => { await run((t) => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); const i = [...document.querySelectorAll('.palette input')].at(-1); i.value = t; i.dispatchEvent(new Event('input')); }, text); await sleep(250); return run(() => [...document.querySelectorAll('.palette .result b')].map((b) => b.textContent)); };
+    assert.deepEqual((await type('')).slice(0, 5), ['Home', 'Make a new playlist', 'Artists and genres', 'Your listening', 'Settings']); assert.ok((await type('theme')).includes('Switch between light and dark')); assert.equal((await type('sett'))[0], 'Settings'); assert.ok((await type('sign in')).includes('Spotify and YouTube accounts'));
+    await type('last.fm'); await run(() => [...document.querySelectorAll('.palette .result')].find((r) => /Online lookups/.test(r.textContent)).click()); await until(() => document.activeElement.textContent === 'Online lookups' && document.querySelector('.settings'), 'the section');
+    await click('Set up YouTube'); await until(() => document.querySelectorAll('dialog .steps li').length === 3, 'steps in a sheet'); await click('Close'); await click('Add a key'); await until(() => document.activeElement.type === 'password', 'ready to paste'); await click('Close');
   });
   await check('Back always moves, also past a genre that is gone', async () => {
     const heading = () => run(() => document.querySelector('main h1')?.textContent), go = (...to) => run(async (to) => { await (await import('/src/ui/route.js')).go(...to); }, to);
@@ -346,6 +370,7 @@ app.whenReady().then(async () => {
     await click('Show artist photos'); await until(() => window.photoAsked > 0, 'photos are looked for'); assert.ok(await run(() => !document.querySelector('.photo-offer')), 'asked once');
     await click('Settings'); await click('Home'); await until(() => document.querySelector('.person'), 'home'); assert.ok(await run(() => !document.querySelector('.photo-offer')), 'and not again');
     await run(async () => { localStorage.removeItem('studio-photos'); await (await import('/src/ui/state.js')).online.set(false); await (await import('/src/ui/state.js')).online.set(true); }); assert.equal(await run(() => localStorage.getItem('studio-photos')), 'on', 'a new yes covers both');
+    await run(async () => { const { online } = await import('/src/ui/state.js'); online.setPhotos(false); await online.set(false); await online.set(true); }); assert.equal(await run(() => localStorage.getItem('studio-photos')), 'off', 'a no to photos outlives lookups being off'); await run(() => localStorage.setItem('studio-photos', 'on'));
     await run(async () => { await (await import('/src/ui/state.js')).online.set(false); }); await click('Make a playlist'); await until(() => document.querySelector('.track') && !document.querySelector('.loading'), 'the playlist');
   });
   await check('edits and navigation during a search for new music are kept', async () => {
@@ -379,7 +404,7 @@ app.whenReady().then(async () => {
     await click('Settings'); await click('Delete everything'); await run(() => document.querySelector('dialog .button.danger').click()); await until(() => document.querySelector('.welcome'), 'empty');
   });
   await check('the sample can open shared playlists and delete kept ones', async () => {
-    await click('Try the sample'); await until(() => document.querySelectorAll('.tile').length === 6 && document.querySelector('.genre-row, .person'), 'sample'); await click('Artists and genres'); await until(() => document.querySelectorAll('.genre-row').length > 2, 'its genres'); await click('Make a playlist'); await until(() => document.querySelectorAll('.track').length === 25, 'sample playlist'); await click('Keep'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Make another like this'), 'kept');
+    await click('Try the sample'); await until(() => !document.querySelector('.welcome') && document.querySelectorAll('.tile').length === 6 && document.querySelector('.person'), 'sample'); await click('Artists and genres'); await until(() => document.querySelectorAll('.genre-row').length > 2, 'its genres'); await click('Make a playlist'); await until(() => document.querySelectorAll('.track').length === 25, 'sample playlist'); await click('Keep'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Make another like this'), 'kept');
     await click('More'); await sleep(100); await click('Delete playlist'); await until(() => !document.querySelector('.shelf-item'), 'deleted');
     await drop('mix.playlist.json', JSON.stringify({ format: 'playlist-studio', version: 1, name: 'From Kim', tracks: [{ title: 'Z', artist: 'Q' }] })); await until(() => document.querySelector('.name')?.value === 'From Kim', 'shared');
   });

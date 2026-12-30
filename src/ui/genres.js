@@ -68,6 +68,8 @@ export async function renderGenres(main, name, returning) {
       node.lastChild.textContent = a.genres[0] ? genreTitle(a.genres[0]) : 'No genre yet';
       return node;
     });
+    // Someone filtered out before their picture came starts again when they return.
+    for (const [key, node] of people) if (!nodes.includes(node) && !node.querySelector('.filled')) people.delete(key);
     if (nodes.length !== list.children.length || nodes.some((n, i) => n !== list.children[i])) fill(list, nodes);
     fill(foot, found.length > view.shown && button('Show more', () => { view.shown += PAGE; draw(); }),
       !found.length && h('p', { class: 'hint' }, words ? `No artist or genre matches “${view.query.trim()}”.` : 'Every artist has a genre.'));
