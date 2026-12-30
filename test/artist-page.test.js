@@ -9,7 +9,8 @@ const PRINCE = mbid(1), OTHER = mbid(2);
 const group = (n, title, date, kinds = [], type = 'Album') => (
   { id: mbid(n), title, 'first-release-date': date, 'primary-type': type, 'secondary-types': kinds });
 const ALBUMS = [group(33, 'Purple Rain', '1984-06-25', ['Soundtrack']), group(31, 'For You', '1978-04-07'), group(34, 'Hits', '1993', ['Compilation']),
-  group(35, 'Live', '1985', ['Live']), group(36, 'Undated', ''), group(38, 'For You', '1978-11'), group(37, 'Small', '1980', [], 'EP')];
+  group(35, 'Live', '1985', ['Live']), group(36, 'Undated', ''), group(38, 'For You', '1978-11'), group(37, 'Small', '1980', [], 'EP'),
+  group(39, 'Purple Rain (Original Motion Picture Soundtrack)', '1984-07', ['Soundtrack'])];
 const LINKS = [['website', 'https://prince.com/'], ['youtube', 'UC' + 'a'.repeat(22)], ['instagram', 'prince'], ['spotify', spotifyId('prince')],
   ['bandcamp', 'bad name"><'], ['wikipedia', 'Prince (musician)']];
 /** `over` replaces the answer of one service: a function per kind of question. */
@@ -74,6 +75,15 @@ test('artist page: two artists of one name stay apart, and an unknown one gets n
   assert.equal(await s.artistPage('Prince', { titles: ['Nothing known'] }), null);
   assert.equal((await s.artistPage('Prince', { id: PRINCE })).id, PRINCE);
 });
+test('artist page: a name written family name first is found by its sort name', async () => {
+  const person = { id: mbid(6), name: '宇多田ヒカル', 'sort-name': 'Utada, Hikaru', aliases: [{ name: 'Hikaru Utada' }] };
+  const byName = { more: ({ path: p }) => (p.endsWith('/artist') ? { count: 1, artists: [person] } : { recordings: [] }) };
+  assert.equal((await world(byName).s.artistPage('Utada Hikaru', { titles: ['First Love'] }))?.id, mbid(6));
+  const byAlias = { ...person, 'sort-name': 'x', aliases: [{ name: '宇多田光', 'sort-name': 'Utada, Hikaru' }] };
+  const bySong = { more: ({ path: p }) => (p.endsWith('/recording')
+    ? { recordings: [{ title: 'First Love', 'artist-credit': [{ name: person.name, artist: byAlias }] }] } : { count: 0, artists: [] }) };
+  assert.equal((await world(bySong).s.artistPage('Utada Hikaru', { titles: ['First Love'] }))?.id, mbid(6));
+});
 test('artist page: two entries for one artist in Wikidata settle nothing', async () => {
   const links = () => rows(['Q1', 'Q2'].map((item) => ({ mb: PRINCE, item, what: 'wikipedia', value: item })));
   const page = await world({ links }).s.artistPage('Prince', { titles: ['Kiss'] });
@@ -82,7 +92,7 @@ test('artist page: two entries for one artist in Wikidata settle nothing', async
 test('artist page: a Spotify page of someone else is not linked, and EPs stand in only when there is no album', async () => {
   const { s } = world({
     card: () => ({ title: 'DJ Prince', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' }),
-    albums: () => ({ 'release-groups': [ALBUMS.at(-1), ALBUMS[2]] }),
+    albums: () => ({ 'release-groups': [ALBUMS.find((a) => a['primary-type'] === 'EP'), ALBUMS[2]] }),
   });
   const page = await s.artistPage('Prince', { titles: ['Kiss'] });
   assert.ok(!page.links.some((l) => l.kind === 'spotify')); assert.deepEqual(page.albums.map((a) => a.kind), ['EP']);

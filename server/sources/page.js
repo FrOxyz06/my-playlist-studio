@@ -9,6 +9,7 @@ const SOON = 5, LATER = 30; // seconds until it makes sense to ask again
 const CLOSE = 12, COMPARED = 49; // artists shown, and artists looked at to find them
 const FAINT = 0.1; // of the closest artist's score. Below this, "like this one" would be a guess
 const SOLO = 5; // records of their own that make a member of a band an artist too
+const SCORE = /\s*[([][^()[\]]*\bsoundtrack[)\]]\s*$/i; // the same record, filed twice
 const TEXT = 450; // letters
 const HIDDEN = new Set(['Compilation', 'Live', 'Remix', 'DJ-mix', 'Interview', 'Audiobook', 'Audio drama', 'Spokenword', 'Demo']);
 const LICENCE = { licence: 'CC BY-SA 4.0', licenceUrl: 'https://creativecommons.org/licenses/by-sa/4.0/' };
@@ -36,7 +37,9 @@ const ADDRESS = {
   bandcamp: (v) => (/^[a-z0-9-]+$/i.test(v) ? `https://${v}.bandcamp.com/` : null),
   wikipedia: (v) => 'https://en.wikipedia.org/wiki/' + encodeURIComponent(v.replace(/ /g, '_')).replace(/%2C/g, ',').replace(/%3A/g, ':'),
 };
-const LABEL = { website: 'Official website', spotify: 'Spotify', youtube: 'YouTube', instagram: 'Instagram', bandcamp: 'Bandcamp', wikipedia: 'Wikipedia' };
+const LABEL = {
+  website: 'Official website', spotify: 'Spotify', youtube: 'YouTube', instagram: 'Instagram', bandcamp: 'Bandcamp', wikipedia: 'Wikipedia',
+};
 
 /** Everything the page of one artist shows. Each part comes from its own service, and the page never waits for all of them. */
 export function createPage({ begin, json, patiently, cached, together }, { whoIs, slowlyWho, factsOf }, { spotifyFace }) {
@@ -54,8 +57,8 @@ export function createPage({ begin, json, patiently, cached, together }, { whoIs
 
   const askText = together(async (titles) => {
     const data = await json('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({
-      action: 'query', titles: titles.join('|'), prop: 'extracts|pageprops', ppprop: 'disambiguation', exintro: '1', explaintext: '1', exlimit: '20',
-      format: 'json', formatversion: '2',
+      action: 'query', titles: titles.join('|'), prop: 'extracts|pageprops', ppprop: 'disambiguation',
+      exintro: '1', explaintext: '1', exlimit: '20', format: 'json', formatversion: '2',
     }));
     if (!Array.isArray(data?.query?.pages)) throw new Error('No answer from Wikipedia.');
     const page = (title) => data.query.pages.find((p) => p.title === title && !p.pageprops);
@@ -76,12 +79,13 @@ export function createPage({ begin, json, patiently, cached, together }, { whoIs
       all.push(...found['release-groups']);
       count = found['release-group-count'] || 0;
     }
-    const own = all.filter((g) => MBID.test(g.id) && typeof g.title === 'string' && !(g['secondary-types'] || []).some((kind) => HIDDEN.has(kind)));
+    const hidden = (g) => (g['secondary-types'] || []).some((kind) => HIDDEN.has(kind));
+    const own = all.filter((g) => MBID.test(g.id) && typeof g.title === 'string' && !hidden(g));
     const of = (kind) => own.filter((g) => g['primary-type'] === kind), records = of('Album').length ? of('Album') : of('EP');
     const dated = records.filter((g) => /^\d{4}/.test(g['first-release-date'] || '')), once = new Map();
     dated.sort((a, b) => a['first-release-date'].localeCompare(b['first-release-date']));
     for (const g of dated.length ? dated : records) {
-      const year = dated.length ? Number(g['first-release-date'].slice(0, 4)) : null, key = year + squash(g.title);
+      const year = dated.length ? Number(g['first-release-date'].slice(0, 4)) : null, key = year + squash(g.title.replace(SCORE, ''));
       if (!once.has(key)) once.set(key, { id: g.id, title: g.title, year, kind: g['primary-type'] });
     }
     return [...once.values()];
@@ -103,7 +107,8 @@ export function createPage({ begin, json, patiently, cached, together }, { whoIs
       .filter((a) => MBID.test(a.artist_mbid || '') && a.artist_mbid !== id && typeof a.name === 'string').slice(0, COMPARED);
     if (!near.length) return [];
     const found = await askWikidata(json, LIKENESS([id, ...near.map((a) => a.artist_mbid)]));
-    const all = (mb, what) => new Set(found.filter((r) => r.mb === mb && r.what === what).map((r) => (what === 'genre' ? genreName(r.value) : r.value)));
+    const all = (mb, what) => new Set(found.filter((r) => r.mb === mb && r.what === what)
+      .map((r) => (what === 'genre' ? genreName(r.value) : r.value)));
     const me = all(id, 'genre'), listed = new Set([id, ...near.map((a) => a.artist_mbid)]), common = new Map();
     const people = near.map((a) => ({ id: a.artist_mbid, name: a.name, score: Number(a.score) || 0, genres: all(a.artist_mbid, 'genre') }));
     for (const { genres } of people) for (const genre of genres) common.set(genre, (common.get(genre) || 0) + 1);
@@ -120,7 +125,8 @@ export function createPage({ begin, json, patiently, cached, together }, { whoIs
   async function links(id, name) {
     const known = await linksOf(id);
     if (!known) return null;
-    const names = [name, ...((await factsOf(id))?.names || [])], face = SPOTIFY_ID.test(known.spotify || '') && await spotifyFace([known.spotify], names);
+    const names = [name, ...((await factsOf(id))?.names || [])];
+    const face = SPOTIFY_ID.test(known.spotify || '') && await spotifyFace([known.spotify], names);
     const url = (kind) => (kind === 'spotify' ? face?.page : known[kind] && ADDRESS[kind](known[kind]));
     const list = Object.keys(LABEL).filter(url).map((kind) => ({ kind, label: LABEL[kind], url: url(kind) }));
     return list.length ? list : null;
@@ -132,7 +138,8 @@ export function createPage({ begin, json, patiently, cached, together }, { whoIs
     const until = Date.now() + patience, soon = (task) => within(Math.max(0, until - Date.now()), task.catch((error) => ({ error })), LATE);
     const missing = (answer) => answer === LATE || !!answer?.error;
     const wait = (answer) => (answer === LATE ? SOON : Math.max(SOON, Math.ceil(answer.error.wait || LATER)));
-    const parts = { about, albums, similar, links }, page = { id, name, about: null, albums: null, similar: null, links: null, pending: [], again: null };
+    const parts = { about, albums, similar, links };
+    const page = { id, name, about: null, albums: null, similar: null, links: null, pending: [], again: null };
     const who = id || await soon((async () => (await whoIs(name, titles)) || slowlyWho(name, titles[0]))());
     if (!who) return null;
     if (missing(who)) return { ...page, pending: Object.keys(parts), again: wait(who) };
