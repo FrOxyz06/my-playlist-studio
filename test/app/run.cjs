@@ -95,6 +95,7 @@ async function until(fn, what, ...args) { return within(80, fn, what, ...args); 
 async function within(tries, fn, what, ...args) { for (let i = 0; i < tries; i++) { const v = await run(fn, ...args).catch(() => null); if (v) return v; await sleep(50); } throw new Error('Timed out waiting for: ' + what); }
 const only = process.argv.filter((a) => a.startsWith('--only=')).map((a) => a.slice(7).toLowerCase());
 let usual = null; // what checks from here on expect to find, for one that runs without those before it
+/** A `bare` check starts from where the one before it ended, so picked by name it needs that one as well. */
 async function check(name, task, { bare = false } = {}) {
   if (only.length && task !== noErrors) {
     if (!only.some((part) => name.toLowerCase().includes(part))) return;
@@ -399,7 +400,7 @@ app.whenReady().then(async () => {
     const theirs = 'spotify:track:' + 'f'.repeat(22), dialogSays = (p, what) => within(160, (x) => new RegExp(x).test(document.querySelector('dialog')?.innerText || ''), what, p); spotify.items.made2.push(theirs); // added on the website
     await click('Send to Spotify'); await click('Update that playlist'); await dialogSays('was changed on Spotify[^]*1 song added', 'asks first'); assert.equal(spotify.items.made2.length, wanted.length); await click('Keep those changes'); await dialogSays('up to date', 'kept');
     assert.equal(spotify.items.made2.length, wanted.length + 1); assert.equal(spotify.items.made2.at(-1), theirs); assert.doesNotMatch(await run(async () => JSON.stringify((await import('/src/ui/state.js')).state.playlists.map((p) => p.sent))), /tester/, 'the account is not written down'); await click('Done');
-  });
+  }, { bare: true });
   await check('YouTube: setup, a live version that waits for a yes, a refused video, and an update of the same playlist', async () => {
     const text = (pattern, what) => until((p) => new RegExp(p).test(document.querySelector('dialog.sheet')?.innerText || ''), what, pattern);
     await drop('tube.playlist.json', JSON.stringify({ format: 'playlist-studio', version: 1, name: 'Tube', tracks: [1, 3, 5, 7].map((n) => ({ title: 'Song ' + n, artist: 'Artist ' + n })) })); await until(() => document.querySelector('.name')?.value === 'Tube', 'playlist');
@@ -418,14 +419,14 @@ app.whenReady().then(async () => {
     await until(() => document.querySelector('.missing .choice'), 'alternative'); await run(() => document.querySelector('.missing .choice').click()); await text('Added: Song 3', 'one click after continuing'); assert.deepEqual(held()[1], ['Song 2', 'Song 3 (Live)', 'Song 4']); await click('Done');
     await click('More'); await sleep(100); await click('Delete playlist'); await sleep(200); await run(() => [...document.querySelectorAll('.shelf-item')].find((b) => /Tube/.test(b.textContent)).click()); await sleep(150);
     assert.doesNotMatch(await run(async () => JSON.stringify([await desktop.youtube('status'), { ...localStorage }])), /yt-access|yt-refresh|test-only/);
-  });
+  }, { bare: true });
   await check('YouTube details older than 30 days are gone after a start; the choice stays', async () => {
     const match = (write) => run(async (at) => { const { ask } = await import('/src/ui/state.js'), song = { artist: 'Artist 7', title: 'Song 7' }, m = await ask('match', song); if (at) await ask('saveMatch', { ...song, match: { ...m, at } }); return m; }, write);
-    const { id: video, title } = await match(Date.now() - 31 * 86400000); assert.equal(title, 'Song 7'); await reload(); await until(() => document.querySelector('.track'), 'opened'); await sleep(300);
+    const { id: video, title } = await match(Date.now() - 31 * 86400000); assert.equal(title, 'Song 7'); await reload(); await until(() => document.querySelector('.shelf-item'), 'opened'); await sleep(300);
     assert.deepEqual(Object.keys(await match()).sort(), ['at', 'chosen', 'id', 'other', 'score']); await run(() => [...document.querySelectorAll('.shelf-item')].find((b) => /Tube/.test(b.textContent)).click()); await sleep(150);
     await click('YouTube'); await until(() => /Song 7/.test([...document.querySelectorAll('.match > :nth-child(2)')].map((x) => x.innerText).join()), 'asked for again'); assert.equal((await match()).id, video); await click('Close');
     await click('More'); await sleep(100); await click('Delete playlist'); await sleep(200); await run(() => [...document.querySelectorAll('.shelf-item')].find((b) => /Artist 3/.test(b.textContent)).click()); await sleep(150);
-  });
+  }, { bare: true });
   await check('a sign-in that ends says so, and offers the way back', async () => {
     refused = true;
     await run(async () => {
@@ -451,14 +452,14 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 40 && await sentAs(); i++) await sleep(50);
     assert.equal(await sentAs(), '', 'nor after leaving from the menu');
     await signIn('code=x'); await until(() => /Test Listener/.test(document.querySelector('.account').innerText), 'connected again'); await run(() => [...document.querySelectorAll('.shelf-item')].find((b) => /Artist 3/.test(b.textContent)).click()); await sleep(200);
-  });
+  }, { bare: true });
   await check('once connected, all of Spotify can be searched, and only its own covers are shown', async () => {
     await run(() => localStorage.removeItem('studio-online')); await click('More'); await sleep(100); await click('Add a song');
     await run(() => { const i = document.querySelector('.palette input'); i.value = 'far away'; i.dispatchEvent(new Event('input')); }); await until(() => /On Spotify[^]*Far Away/.test(document.querySelector('.palette').innerText), 'Spotify results'); await key('Enter');
     await until(() => [...document.querySelectorAll('.track-main b')].at(-1).textContent === 'Far Away', 'added'); assert.equal(await run(async () => (await (await import('/src/ui/state.js')).spotify.search('x'))[0].cover), 'https://i.scdn.co/image/cover');
     await run(() => localStorage.setItem('studio-online', 'off')); await key('Z', ['control']); assert.ok(!(await titles()).includes('Far Away'));
     assert.equal(await run(async () => (await import('/src/ui/state.js')).catalog.source()), null, 'offline stays offline');
-  });
+  }, { bare: true });
   await check('renames are saved per playlist, and undoing a delete keeps the open one connected', async () => {
     await run(() => { const n = document.querySelector('.name'); n.value = 'Renamed'; n.dispatchEvent(new Event('change')); }); await click('Make another like this'); await sleep(500);
     await reload(); await until(() => [...document.querySelectorAll('.shelf-item b')].some((b) => b.textContent === 'Renamed'), 'rename kept');
