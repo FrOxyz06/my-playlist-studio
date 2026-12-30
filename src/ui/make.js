@@ -127,8 +127,8 @@ function describeNote(n) {
     return note('search', (n.got ? 'Only ' + plural(n.got, 'new song') : 'No new songs') + ' by artists you know '
       + (n.got === 1 ? 'was' : 'were') + ' found this time. The others are by new artists.');
   if (n.kind === 'little-known')
-    return note('search', 'Little is known about songs like yours. ' + (n.answered ? 'Only ' + n.answered : 'None') + ' of your '
-      + n.asked + ' favorites tried had similar songs to offer, so some new songs may just be worldwide hits.');
+    return note('search', 'Similar songs were found for only ' + n.answered + ' of the ' + n.asked
+      + ' favorites tried, so some of these may just be worldwide hits.');
   if (n.kind === 'short') {
     if (!n.got) return note('alert', 'Nothing in your history fits this yet. Try a wider period or fewer choices.');
     return note('alert', 'Your history has ' + plural(n.got, 'song') + ' for this, not ' + n.wanted + '.' + widen(current().recipe, n.capped));

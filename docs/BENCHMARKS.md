@@ -27,9 +27,30 @@ Settings were chosen on the first five months only. The last five are the *held-
 
 **Second correction, December 2026.** Song lengths were estimated from the whole history, including plays after the clock stopped, so 2.0 saw a trace of the future. An automated review of the pull request found it. A test now guards against it and the two result tables were measured again. Forgotten went from 17.4% to 16.5% and Seeded from 20.2% to 20.0%. The table on staying close to a chosen song was not measured again.
 
+## A real listener
+
+**Before *Forgotten* was changed.** One year, about 30,000 plays, in the basic export format (no skip information). Totals only. The change to *Forgotten* described below came after this and has not been run on this history yet. Each new version gets one run, three at most, and the count is published here. Versions tried since: 0.
+
+Share played in the next 28 days. Three numbers are tuning months / held-out months / all ten, one number is all ten. An empty cell was not recorded.
+
+| | 2.0 | Fading, 6 weeks | Fading, 6 months | Most played | 1.0.21 | Chance |
+| --- | --- | --- | --- | --- | --- | --- |
+| Favorites | 94.4 / 95.7 / 95.0 | 94.4 / 96.0 / **95.2** | | | 88.7 | |
+| Lately | 93.4 / 95.4 / 94.4 | **95.2** | | | | |
+| Forgotten | 14.4 / 25.3 / 19.8 | 18.4 / 32.0 / **25.2** | 20.8 | 18.4 | | 6.7 |
+| Seeded | **21.4** | | | | 9.9 | |
+
+- *Forgotten* lost clearly to plays that fade over 6 weeks, on the tuning months too.
+- *Favorites* and *Lately* are within a point of that rule, not better.
+- *Different songs*, pressed 0 to 6 times. Favorites: 95.6, 91.2, 90.4, 89.6, 92.8, 89.6, 91.6. Forgotten: 20.0, 15.2, 16.8, 17.2, 14.8, 17.6, 18.0.
+
+An older table here compared an earlier 2.0 with 1.0.21 only. It is in the history of this file.
+
 ## Against simple rules
 
-The earlier 2.0 beat 1.0.21 but was never compared with just counting plays. When it was, counting won almost everywhere. *Favorites*, *Lately* and *Forgotten* now learn from the listener's own past months which way of counting works for them, and keep the rules about artists and order.
+The earlier 2.0 beat 1.0.21 but was never compared with just counting plays. When it was, counting won almost everywhere. *Favorites*, *Lately* and *Forgotten* now learn from the listener's own past months which way of counting works for them, and keep the rules about artists and order. Past months that cannot tell the ways apart change nothing. Days with a song count, not plays, so one night of repeats does not make a favorite.
+
+**Forgotten** means liked, played on at least two days, and not played for more than 60 days. The 60 days have not changed. Among those songs, the ones that went quiet lately now count for more, because they return more often. Half of the songs on a list have been quiet for more than 73 to 79 days, about as long as before. For loops it is 111 days, and was 143.
 
 ### The listeners
 
@@ -45,18 +66,18 @@ All are made up. The sample was written alongside the recommender. The other fou
 
 ### Result on held-out months
 
-Points above or below the best simple rule, over five new random versions of each listener. Nothing was adjusted after seeing these. The best rule is picked afterwards for each row, which favors the rules.
+Points above or below the best simple rule, over five new random versions of each listener. These months were looked at twice, once for the previous version and once for this one. Settings were chosen on the tuning months both times. The best rule is picked afterwards for each row, which favors the rules. *First* is the 2.0 that had never been compared with simple rules.
 
-| | Favorites, before | now | Lately, before | now | Forgotten, before | now |
+| | Favorites, first | now | Lately, first | now | Forgotten, first | now |
 | --- | --- | --- | --- | --- | --- | --- |
-| Sample | -3.8 | -0.6 | -1.0 | -0.7 | -4.2 | -0.3 |
-| Albums | -1.2 | +2.2 | +0.5 | +3.1 | -2.2 | **-1.4** |
-| Loops | -1.2 | -0.3 | -0.9 | **-2.4** | -0.4 | +0.2 |
-| Routines | -4.7 | +0.8 | -1.2 | +0.3 | -16.6 | +7.4 |
-| Explorer | -1.7 | **-3.1** | -7.8 | **-3.3** | -0.3 | 0.0 |
-| Average | -2.5 | -0.2 | -2.1 | -0.6 | -4.8 | +1.2 |
+| Sample | -3.8 | -0.7 | -1.0 | -0.5 | -4.2 | -0.4 |
+| Albums | -1.2 | +2.3 | +0.5 | +2.7 | -2.2 | -0.4 |
+| Loops | -1.2 | **-1.1** | -0.9 | **-2.0** | -0.4 | +0.1 |
+| Routines | -4.7 | +1.2 | -1.2 | +0.9 | -16.6 | +9.2 |
+| Explorer | -1.7 | **-1.8** | -7.8 | **-2.5** | -0.3 | 0.0 |
+| Average | -2.5 | 0.0 | -2.1 | -0.3 | -4.8 | +1.7 |
 
-**A simple rule still wins in places.** For the explorer, most played is about three points better on *Favorites* and *Lately*. For loops, fading over 6 weeks is better on *Lately*, and the earlier 2.0 was too. On the sample, every list is still slightly behind. No single rule is best for everyone: fading over 6 weeks mostly leads on the sample and routines, most played leads for the explorer.
+**A simple rule still wins in places.** For the explorer, most played is about two points better on *Favorites* and *Lately*. For loops, fading over 6 weeks is better on *Lately*, and the earlier 2.0 was too. On the sample, every list is still slightly behind. No single rule is best for everyone: fading over 6 weeks mostly leads on the sample and routines, most played leads for the explorer.
 
 What the rules do not do is make a list that plays well. On the sample, the best one repeats an artist back to back 1.5 times per playlist, and 2.0 never does.
 
@@ -66,20 +87,20 @@ What the rules do not do is make a list that plays well. On the sample, the best
 
 | | Chance | Fading, 6 weeks | Fading, 6 months | Most played | 1.0.21 | 2.0 | 2.0 against the best rule |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Sample, Favorites | 48.0 | **96.0** | 90.4 | 65.6 | 84.2 | 93.9 | -1.7, p = .23 |
-| Sample, Lately | 48.0 | **96.0** | 90.4 | 65.6 | 93.1 | 95.5 | -0.4, p = .81 |
-| Sample, Forgotten | 23.3 | **37.6** | 35.2 | 29.6 | 13.8 | 36.0 | -2.8, p = .047 |
-| Albums, Favorites | 19.2 | 32.8 | 23.2 | 16.8 | 28.2 | **37.4** | +2.6, p = .43 |
-| Albums, Lately | 19.2 | 32.8 | 23.2 | 16.8 | 29.1 | **40.6** | +3.5, p = .32 |
-| Albums, Forgotten | 13.1 | **19.2** | 14.4 | 15.2 | 16.5 | 11.4 | -4.4, p = .17 |
-| Loops, Favorites | 0.4 | **11.2** | 8.8 | 4.8 | 8.0 | 10.4 | -1.6, p = .31 |
-| Loops, Lately | 0.4 | **11.2** | 8.8 | 4.8 | 9.4 | 7.5 | -3.2, p = .016 |
-| Loops, Forgotten | 0.1 | 5.6 | **7.2** | 4.8 | 4.6 | 6.7 | -0.2, p = .50 |
-| Routines, Favorites | 34.8 | **94.4** | 85.6 | 60.8 | 80.6 | 94.1 | -1.3, p = .17 |
-| Routines, Lately | 34.8 | **94.4** | 85.6 | 60.8 | 92.0 | 93.9 | -1.0, p = .38 |
-| Routines, Forgotten | 4.0 | 10.4 | 1.6 | 0.0 | 0.0 | **20.0** | +8.9, p = .002 |
-| Explorer, Favorites | 5.5 | 75.2 | 77.6 | **78.4** | 77.4 | 74.7 | -3.4, p = .13 |
-| Explorer, Lately | 5.5 | 75.2 | 77.6 | **78.4** | 74.7 | 74.1 | -4.6, p = .031 |
+| Sample, Favorites | 48.0 | **96.0** | 90.4 | 65.6 | 84.2 | 94.6 | -2.1, p = .141 |
+| Sample, Lately | 48.0 | **96.0** | 90.4 | 65.6 | 93.1 | 95.2 | -1.2, p = .344 |
+| Sample, Forgotten | 23.3 | 37.6 | 35.2 | 29.6 | 13.8 | **37.9** | -1.8, p = .188 |
+| Albums, Favorites | 19.2 | 32.8 | 23.2 | 16.8 | 28.2 | **37.1** | +1.4, p = .727 |
+| Albums, Lately | 19.2 | 32.8 | 23.2 | 16.8 | 29.1 | **42.6** | +3.1, p = .492 |
+| Albums, Forgotten | 13.1 | **19.2** | 14.4 | 15.2 | 16.5 | 12.8 | -3.8, p = .141 |
+| Loops, Favorites | 0.4 | **11.2** | 8.8 | 4.8 | 8.0 | 9.6 | -1.4, p = .438 |
+| Loops, Lately | 0.4 | **11.2** | 8.8 | 4.8 | 9.4 | 7.2 | -3.5, p = .016 |
+| Loops, Forgotten | 0.1 | 5.6 | **7.2** | 4.8 | 4.6 | 6.6 | -1.5, p = .313 |
+| Routines, Favorites | 34.8 | **94.4** | 85.6 | 60.8 | 80.6 | 93.8 | -2.2, p = .125 |
+| Routines, Lately | 34.8 | **94.4** | 85.6 | 60.8 | 92.0 | 93.6 | -1.4, p = .219 |
+| Routines, Forgotten | 4.0 | 10.4 | 1.6 | 0.0 | 0.0 | **21.6** | +10.8, p = .002 |
+| Explorer, Favorites | 5.5 | 75.2 | 77.6 | **78.4** | 77.4 | 75.2 | -3.4, p = .188 |
+| Explorer, Lately | 5.5 | 75.2 | 77.6 | **78.4** | 74.7 | 74.1 | -4.6, p = .094 |
 | Explorer, Forgotten | 0 | 0 | 0 | 0 | 0 | 0 | nothing came back |
 
 The last column covers all ten months, the others the held-out five.
@@ -90,11 +111,11 @@ Held-out months, share of the rest of a real sitting found.
 
 | | 1.0.21 | 2.0 |
 | --- | --- | --- |
-| Sample | 35.9 | **38.5** |
-| Albums | **83.5** | 61.4 |
+| Sample | 35.9 | **38.9** |
+| Albums | **83.5** | 61.5 |
 | Loops | 0 | 0 |
-| Routines | 41.0 | **51.9** |
-| Explorer | 54.6 | 55.6 |
+| Routines | 41.0 | **52.2** |
+| Explorer | 54.6 | 56.2 |
 
 **1.0.21 is much better for someone who plays whole records.** It fills the list with the chosen artist, and 2.0 limits how many songs one artist gets.
 
@@ -104,64 +125,44 @@ The button used to leave out everything it had shown, as long as the remaining s
 
 Nine rules were compared over six presses on the tuning months of all five listeners. Always putting unseen songs first, down to a limit of 60%, gave 54.3% on average, 47.8% at the worst press and 96 different songs out of 175. A limit of 80% gave 58.0%, 52.0% and 67 songs. The chosen rule gave 56.1%, 49.5% and 93. It costs about two points against the stricter limit and brings many more songs.
 
-Played later, after pressing 0 to 6 times, on held-out months of the sample (*Favorites*, chance 50%): 92, 81, 82, 80, 87, 83, 85%. Every press changes the whole list. *Forgotten* changes 81%, because in the early months too few songs qualify.
+Played later, after pressing 0 to 6 times, on held-out months of the sample (*Favorites*, chance 50%): 92, 81, 82, 80, 86, 83, 85%. Every press changes the whole list. *Forgotten* changes 74%, because in the early months too few songs qualify. The nine rules were compared before the counting of days, and not again.
 
 ## New music
 
-A history cannot say whether someone would have liked a song they never played. This test comes close: take an invented listener who plays 24 artists, hide half of the artists, and count how many come back as suggestions. The lists of similar songs are real answers from ListenBrainz, saved once (41 of 48 songs had one). Four invented people: dream pop and metal were used for choosing settings, jazz and rap were not.
+A history cannot say whether someone would have liked a song they never played. This test comes close: take an invented listener, hide half of the artists, and count how many come back as suggestions. The lists of similar songs are real answers from ListenBrainz, saved once. Dream pop and metal were used for choosing settings. Jazz and rap were not, and neither was the fifth person, who plays French and North African music (20 artists, the others 12). The simple rule names the artists found in most of the lists of the person's own songs.
 
-| Average of the four | Before | Now |
-| --- | --- | --- |
-| Hidden artists found, *mostly artists you've never played* | 74% | **84%** |
-| Hidden artists found, *a mix of both* | 71% | 71% |
-| The same, naming the most popular songs in the world | 0% | 0% |
-| The same, naming the songs in most lists | 23% | 23% |
-| Songs by hidden artists, *mostly never played* | **24%** | 17% |
-| Worldwide hits, *mostly never played* | 29% | **6%** |
-| Worldwide hits, *a mix of both* | 30% | **2%** |
-| By artists you know, *mostly artists you know* (aim 75%) | 17% | 54% |
-| By artists you know, *a mix of both* (aim 50%) | 11% | 49% |
-| By artists you know, *mostly never played* (aim 10%) | 3% | 8% |
-| New songs that change on *Different songs*, first press | 100% | 90% |
-| Never shown before, after pressing *Different songs* twice | 17% | **77%** |
-| The same, three times | 11% | **69%** |
+From the first version of 2.0 to now. One number means there is nothing to compare.
 
+| | Dream pop, metal | Jazz, rap | French, North African |
+| --- | --- | --- | --- |
+| Hidden artists found, *mostly artists you've never played* | 73.5% to 78.5% | 73.5% to 91% | 29% to 26% |
+| The same by the simple rule | 70.5% | 90% | 24% |
+| The same, naming the most popular songs in the world | 0% | 0% | 0% |
+| Hidden artists found, *a mix of both* | 71% to 60.5% | 72% to 77.5% | 27% to 25% |
+| Songs by hidden artists, *mostly never played* | 29.5% to 19% | 32% to 22% | 18% to 10% |
+| Worldwide hits, *mostly never played* | 36.5% to 8% | 22% to 4% | 13% to 9% |
+| The same by the simple rule | 32% | 13% | 16% |
+| Worldwide hits, *a mix of both* | 36.5% to 2.5% | 22.5% to 4% | 13% to 7% |
+| By artists you know, *mostly artists you know* (aim 75%) | 20.5% to 62% | 24.5% to 61% | 17% to 33% |
+| By artists you know, *a mix of both* (aim 50%) | 14% to 52% | 16.5% to 51.5% | 7% to 31% |
+| By artists you know, *mostly never played* (aim 10%) | 5.5% to 8% | 9% to 8% | 3% to 8% |
+| New songs that change on *Different songs*, first press | 100% to 95.5% | 100% to 92.5% | 100% to 79% |
+| Never shown before, after pressing it twice | 14.5% to 86% | 29% to 74.5% | 89% to 74% |
+| The same, three times | 10% to 72.5% | 17% to 64% | 38% to 66% |
+
+- **The simple rule is close.** For jazz and rap it finds as many artists as the app. What the app adds there is fewer worldwide hits.
+- **French and North African music did not get better at finding artists.** Of the 20 songs, 16 have a list. Gims, Saad Lamjarred, ElGrandeToto and Hoba Hoba Spirit have none. The app now tries up to 16 favorites, and says so when most have nothing to offer. Trying more did not find more artists here.
+- Genres cannot keep the hits out. Those of Stromae are dance-pop and electropop, the same as for Ava Max. ListenBrainz also knows the country of an artist, which may help. It is not used yet.
+- At most a quarter of the new songs goes with one starting song that the app picked, so a large scene does not crowd out a small one. That costs about three points on *a mix of both*. Most of the fall there has another cause: half of those songs now go to artists the person knows, as the choice promises.
 - *Songs by hidden artists* fell because a new artist now gets one song before anyone gets two.
-- *Mostly artists you know* cannot reach 75% for someone with few artists. The page says so when that happens. With a longer invented history it reached 76, 52 and 8%.
-- Finding the metal listener's artists by counting lists alone works nearly as well (75% against 82%). For jazz and rap it finds nobody.
+- *Mostly artists you know* cannot reach 75% for someone with few artists. The page says so, also when there are none.
 - A worldwide hit is one of about 980 most played songs on ListenBrainz. Fewer hits does not prove that people like the songs more.
+- An earlier table here used a weaker simple rule, and counted songs by several artists against the first version. Both made the gain look larger than it was.
+- These lists come from newer lookups than the ones this version was built with, where the service had begun to refuse one kind of question.
 
-## A real listener, measured with the earlier 2.0
+## Staying close to a chosen song
 
-**This section was not measured again.** *Favorites*, *Lately*, *Forgotten* and *Different songs* have changed since, and the simple rules were never tried on this history.
-
-One year, about 30,000 plays of 3,400 songs, in the basic export format (no skip information). Totals only.
-
-| Task | Chance | 1.0.21 | 2.0 | 2.0, held out | Difference | p |
-| --- | --- | --- | --- | --- | --- | --- |
-| Forgotten | 6.7% | 5.2% | **16.5%** | 19.2% | +11.3 (7.8 to 15.1) | .002 |
-| Seeded | n/a | 9.9% | **20.0%** | 22.0% | +10.1 (7.3 to 12.9) | .002 |
-| Favorites | 18.2% | 88.7% | 88.9% | 89.9% | +0.2 (-2.1 to 2.8) | .955 |
-| Lately | 18.2% | 92.6% | 93.0% | 93.4% | +0.4 (-2.6 to 2.8) | .844 |
-
-**Forgotten and Seeded improved. Favorites and Lately did not**: they were already close to the ceiling, and on the held-out months 2.0 scores slightly lower on both (89.9 against 90.6, 93.4 against 95.5), within noise.
-
-What changed for those two is the shape of the list:
-
-| | 1.0.21 | 2.0 |
-| --- | --- | --- |
-| Favorites: different artists | 79% | 90% |
-| Favorites: same artist twice in a row, per playlist | 0.72 | 0 |
-| Favorites: how often neighbouring songs belong together (0 to 1) | .195 | .382 |
-| Favorites: songs that change on *Different songs* | 57% | 34% |
-| Seeded: different artists | 44% | 78% |
-| Seeded: songs by the starting song's artist | 55% | 19% |
-
-The lower change on shuffle is a trade: lists stay closer to your best songs.
-
-That was one new list against the next. The button itself now leaves out what it showed before, see *Different songs* below.
-
-### Staying close to a chosen song
+**Measured on the real listener with an earlier 2.0, and not again.**
 
 Seeded rewards guessing what comes next, and favorites are always a good guess. Judged on that number alone, 2.0 filled a playlist with favorites whatever song it started from. It now gives up about two points to stay closer. Twelve settings were compared over 690 starting songs, and this one was chosen for the balance, not for the highest score.
 
@@ -173,7 +174,7 @@ Seeded rewards guessing what comes next, and favorites are always a good guess. 
 | By the same artist or played near the song | 89% | 96% |
 | The same, for songs played fewer than four times | 49% | 73% |
 
-These were measured without the final ordering and averaged over starting songs instead of months, so the first row differs slightly from the table above. Whether the result feels closer has not been tested with listeners.
+These were measured without the final ordering and averaged over starting songs instead of months, so the first row cannot be compared with the tables above. Whether the result feels closer has not been tested with listeners.
 
 ## Speed
 
@@ -198,7 +199,7 @@ Import took 1.7 s in an earlier measurement and was not compared again under equ
 
 ## What this does not show
 
-- One real person, and only with the earlier 2.0. The other listeners are invented, and invented habits are simpler than real ones.
+- One real person. The other listeners are invented, and invented habits are simpler than real ones.
 - Playing a song again is a stand-in for liking it.
 - Nobody has said whether they liked the new songs. The test with hidden artists only shows that suggestions point the right way.
 - Ten months overlap in the history they learn from, so p-values are approximate.

@@ -1,5 +1,5 @@
 // Made-up people for the discovery test: the songs are real, the listeners are not. One song per artist.
-// The first two were used to choose settings, the last two were held out.
+// The first two were used to choose settings, the others were not. The last one is from a scene the lists know little about.
 const from = (text) => text.trim().split('\n').map((line) => line.trim().split(' | '));
 export const PEOPLE = {
   dreamy: from(`
@@ -54,4 +54,25 @@ export const PEOPLE = {
     SZA | Good Days
     Childish Gambino | Redbone
     Mac Miller | The Spins`),
+  maghreb: from(`
+    Stromae | Papaoutai
+    Gims | Sapés comme jamais
+    Saad Lamjarred | Lm3allem
+    ElGrandeToto | Mghayer
+    Aya Nakamura | Djadja
+    Soolking | Guérilla
+    PNL | Au DD
+    Khaled | Aïcha
+    Oum | Taragalte
+    Hoba Hoba Spirit | Fhamator
+    Rachid Taha | Ya rayah
+    Cheb Mami | Parisien du Nord
+    Indila | Dernière danse
+    Damso | Macarena
+    Ninho | Goutte d'eau
+    Booba | DKR
+    Orelsan | Basique
+    Angèle | Balance ton quoi
+    Souad Massi | Raoui
+    Tinariwen | Sastanàqqàm`),
 };

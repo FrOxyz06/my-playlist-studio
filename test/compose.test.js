@@ -337,11 +337,11 @@ test('new music tries further favorites until enough of them are known', async (
   const similar = (known) => async (t) => { asked.push(t.key); return known(Number(t.artist.slice(1))) ? [[{ artist: 'B', title: t.key }]] : []; };
   const half = await collect(starts, similar((i) => i % 2), { enough: 4 });
   assert.deepEqual(half.lists.map((l) => l.anchor.artist), ['A1', 'A3', 'A5', 'A7']); assert.ok(asked.length < 12);
-  assert.equal(half.answered, 4); assert.ok(half.empty >= 4);
+  assert.ok(half.answered >= 4); assert.ok(half.asked >= 8);
   const poor = await collect(starts, similar((i) => i === 3), { enough: 4 });
-  assert.deepEqual([poor.answered, poor.empty], [1, 15]);
+  assert.deepEqual([poor.answered, poor.asked], [1, 16]);
   const offline = await collect(starts, async () => { throw new Error('offline'); }, { enough: 4 });
-  assert.deepEqual([offline.answered, offline.empty], [0, 0], 'a failure is not an answer');
+  assert.deepEqual([offline.answered, offline.lists], [0, []], 'a failure is not an error');
 });
 test('a new song is never explained by one the listener has not played or chosen', () => {
   const e = build([['Beyoncé', 'Halo', 1]]);

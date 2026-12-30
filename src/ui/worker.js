@@ -105,7 +105,7 @@ async function discover(engine, recipe, report) {
     found = await collect(queue, similar, { enough: chosen ? Infinity : ENOUGH, report });
   } finally { searching--; }
   if (mine !== epoch) throw new Error('Your history changed. Try again.');
-  const { answered, empty } = found, little = !chosen && empty > answered ? { asked: answered + empty, answered } : null;
+  const { answered, asked } = found, little = !chosen && answered < asked / 2 ? { answered, asked } : null;
   const result = { pool: mergeCandidates(engine, [...lists, ...found.lists]), reached, little };
   if (reached) { if (pools.size > 20) pools.delete(pools.keys().next().value); pools.set(id, result); }
   return result;

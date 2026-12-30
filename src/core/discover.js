@@ -47,23 +47,23 @@ export function anchors(engine, recipe, amount = ENOUGH) {
 
 /**
  * Ask for the lists beside each starting song, three at a time, until `enough` of them have one. Smaller scenes have fewer lists, so
- * there are more starting songs than needed. `similar(song)` gives its lists; `empty` counts the songs for which nothing is known.
+ * there are more starting songs than needed. `similar(song)` gives its lists. `answered` of the `asked` songs had one.
  */
 export async function collect(starts, similar, { enough = Infinity, report = () => {} } = {}) {
   const found = [], total = Math.min(enough, starts.length);
-  let next = 0, answered = 0, empty = 0, done = 0;
+  let next = 0, answered = 0, done = 0;
   await Promise.all([1, 2, 3].map(async () => {
     while (next < starts.length && answered < enough) {
       const at = next++;
       try {
         const lists = await similar(starts[at]);
-        if (lists.length) answered++; else empty++;
+        if (lists.length) answered++;
         found[at] = lists.map((tracks) => ({ anchor: starts[at], tracks }));
       } catch { /* one missing list only makes the pool smaller */ }
       report({ done: Math.min(++done, total), total });
     }
   }));
-  return { lists: found.filter((l) => l?.length).slice(0, enough).flat(), answered: Math.min(answered, enough), empty };
+  return { lists: found.filter((l) => l?.length).slice(0, enough).flat(), answered, asked: next };
 }
 
 // Lists of similar songs start with worldwide hits: four in ten of the first songs, against one in thirty of the last. So the place in a
