@@ -11,12 +11,13 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Task | State |
 | --- | --- |
 | Baseline: engineering, design, testing, independent ratings | Done |
-| Home, artist pages, Artists and genres | Built, rejected by review (7 important problems), being fixed |
+| Home, artist pages, Artists and genres | Problems of the first review fixed, in the second review |
 | Reliability and editing | Approved in the second review, merged |
-| Lookups: genres, artist pictures, discovery, search, right covers | Running |
-| Recommendations: guests, simple baselines, discovery test, fast reopening | Running |
-| Saving to Spotify and YouTube | Running |
-| Settings, search, *Your listening* and *Make* after the design specification | Next |
+| Lookups: genres, artist pictures, search, right covers | Approved in the third check, merged |
+| Artist page data: short text, albums, similar artists, links | Running |
+| Recommendations: guests, simple baselines, discovery test, fast reopening | Gains confirmed by review, 3 important problems and *Forgotten* being fixed |
+| Saving to Spotify and YouTube | Rejected twice for losing songs added by hand, third version in review. Simulated accounts only |
+| Settings, search, *Your listening* and *Make* after the design specification | Built, in review |
 | Combining, full test, second rating | Later |
 
 ## Decisions of this round
@@ -26,12 +27,15 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 - ListenBrainz's popularity service is no longer used. It started refusing programs without an account.
 - The stack of coloured genre bands from the first prototype was rejected in favour of rows of pictures.
 
+- The app never removes a song from a playlist unless it can show it put it there, or *Replace* was chosen in that save.
+- The recommender runs on the owner's real history at most three times per change, totals only, so it is not tuned to it.
+
 ## Confirmed problems
 
 | Problem | Found by | State |
 | --- | --- | --- |
-| Famous artists have no genre although lookups are on | Owner | One song decides per artist: songs with guests find nothing, and that answer is never retried. Three errors in a row also stop the lookup without a word |
-| No artist has a picture, and *Your genres* is a bare form | Owner | Design and sources being worked out |
+| Famous artists have no genre although lookups are on | Owner | One song decides per artist: songs with guests find nothing, and that answer is never retried. Three errors in a row also stop the lookup without a word. Fixed: 15 of 15 right in the reviewer's live test |
+| No artist has a picture, and *Your genres* is a bare form | Owner | Pictures found: 14 of 15 right, none wrong, in the reviewer's live test. Screens in review |
 
 ## Ratings
 
@@ -46,6 +50,7 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 
 - Whether the app may name this public repository when it asks MusicBrainz and Wikimedia, as both request
 - Uploading the new main page and cover fix to the 2.0 branch
-- YouTube sign-in with a real account
+- YouTube sign-in with a real account, and one save to a real test playlist on each service
+- Spotify's official logo file, which someone has to download after accepting its rules
 - Signed updates: own offline key, or SignPath, which needs an open-source license
 - Merging and releasing
