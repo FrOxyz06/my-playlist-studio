@@ -26,7 +26,8 @@ export function readHistory(text) {
 function broken(text) {
   const start = text.trimStart().slice(0, 4000);
   // A list of plays that begins well but cannot be read was cut off or damaged on the way.
-  return /^\[\s*\{/.test(start) && /"(endTime|ts|msPlayed|ms_played)"/.test(start) ? 'this file is cut off or damaged. Unpack or download it again.' : 'this is not a Spotify history file.';
+  const plays = /^\[\s*\{/.test(start) && /"(endTime|ts|msPlayed|ms_played)"/.test(start);
+  return plays ? 'this file is cut off or damaged. Unpack or download it again.' : 'this is not a Spotify history file.';
 }
 function whyNothing(rows) {
   const some = (test) => rows.some((r) => r && typeof r === 'object' && test(r));

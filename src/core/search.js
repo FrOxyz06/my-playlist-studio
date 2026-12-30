@@ -44,11 +44,14 @@ export function arrange(query, [heading, mine], outside = ['', []]) {
 }
 
 function index(list) {
-  return { items: list.map((names) => { const flat = names.map(plain); return { text: ' ' + words(flat.join(' ')).join(' '), solid: flat.map(squash) }; }), byWord: null };
+  const item = (names) => { const flat = names.map(plain); return { text: ' ' + words(flat.join(' ')).join(' '), solid: flat.map(squash) }; };
+  return { items: list.map(item), byWord: null };
 }
 /** Punctuation never has to be typed: "dont stop" finds "Don't Stop", and "acdc" finds "AC/DC". */
 function exact({ items }, terms, joined) {
-  const hit = ({ text, solid }) => (terms.length > 0 && terms.every((t) => text.includes(' ' + t) || (t.length > 3 && text.includes(t)))) || solid.some((name) => name.startsWith(joined) || (joined.length > 4 && name.includes(joined)));
+  const byWords = (text) => terms.length > 0 && terms.every((t) => text.includes(' ' + t) || (t.length > 3 && text.includes(t)));
+  const byLetters = (name) => name.startsWith(joined) || (joined.length > 4 && name.includes(joined));
+  const hit = ({ text, solid }) => byWords(text) || solid.some(byLetters);
   const out = [];
   items.forEach((item, i) => { if (hit(item)) out.push(i); });
   return out;
@@ -64,7 +67,9 @@ function near(search, terms, found, byLove) {
   if (!terms.length || terms.length > 12 || !terms.some(allowed)) return [];
   if (!search.byWord) {
     search.byWord = new Map();
-    search.items.forEach(({ text }, i) => { for (const word of new Set(text.trim().split(' '))) { const list = search.byWord.get(word); list ? list.push(i) : search.byWord.set(word, [i]); } });
+    search.items.forEach(({ text }, i) => {
+      for (const word of new Set(text.trim().split(' '))) { const list = search.byWord.get(word); list ? list.push(i) : search.byWord.set(word, [i]); }
+    });
   }
   let total = null; // item → mistakes so far, for items that fit every word up to here
   for (const term of terms) {
@@ -94,7 +99,8 @@ export function mistakes(term, word, most) {
     for (let j = 1; j <= width; j++) {
       const same = term.charCodeAt(i - 1) === word.charCodeAt(j - 1);
       let n = Math.min(before[j - 1] + (same ? 0 : 1), before[j] + 1, row[j - 1] + 1);
-      if (i > 1 && j > 1 && term.charCodeAt(i - 1) === word.charCodeAt(j - 2) && term.charCodeAt(i - 2) === word.charCodeAt(j - 1)) n = Math.min(n, earlier[j - 2] + 1);
+      const swapped = i > 1 && j > 1 && term.charCodeAt(i - 1) === word.charCodeAt(j - 2) && term.charCodeAt(i - 2) === word.charCodeAt(j - 1);
+      if (swapped) n = Math.min(n, earlier[j - 2] + 1);
       row[j] = n;
       if (n < low) low = n;
     }

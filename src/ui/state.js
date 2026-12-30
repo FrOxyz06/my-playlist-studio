@@ -17,9 +17,14 @@ worker.onmessage = ({ data }) => {
 };
 worker.onerror = () => { for (const call of waiting.values()) call.reject(new Error('Playlist Studio’s engine stopped. Restart the app.')); waiting.clear(); };
 // Requests that store something. The window waits for these before it closes; anything else may be cut short.
-const WRITES = new Set(['savePlaylist', 'deletePlaylist', 'shown', 'feedback', 'taste', 'setGenres', 'importGenres', 'saveMatch', 'import', 'undoImport', 'clear']), writing = new Set();
+const WRITES = new Set(['savePlaylist', 'deletePlaylist', 'shown', 'feedback', 'taste', 'setGenres', 'importGenres', 'saveMatch',
+  'import', 'undoImport', 'clear']), writing = new Set();
 export function ask(action, value, onProgress) {
-  const answer = new Promise((resolve, reject) => { const id = ++nextId; waiting.set(id, { resolve, reject, onProgress }); worker.postMessage({ id, action, value }); });
+  const answer = new Promise((resolve, reject) => {
+    const id = ++nextId;
+    waiting.set(id, { resolve, reject, onProgress });
+    worker.postMessage({ id, action, value });
+  });
   if (WRITES.has(action)) { const ended = answer.then(() => {}, () => {}).then(() => writing.delete(ended)); writing.add(ended); }
   return answer;
 }

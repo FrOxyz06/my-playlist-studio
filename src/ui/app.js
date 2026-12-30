@@ -99,7 +99,9 @@ async function importFiles(files) {
   try {
     const result = await ask('import', { files }, (p) => { label.textContent = p.stage === 'learning' ? 'Learning what you finish, skip and return to' : 'Reading ' + p.name; if (p.plays) count.textContent = number(p.plays) + ' plays so far'; });
     importing = false; s.close();
-    if (!result.ready || (!result.added && !result.duplicates)) return void problemSheet('No listening history found', result.notes); // what was here, sample or history, stays
+    if (!result.ready || (!result.added && !result.duplicates)) {
+      return void problemSheet('No listening history found', result.notes); // what was here, sample or history, stays
+    }
     const first = !state.summary.ready || state.summary.sample;
     setSummary(result);
     if (first) {
@@ -170,7 +172,7 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
     function draw(outside, waiting) {
       const song = ({ near, ...t }) => ({ title: t.title, detail: t.artist, glyph: 'song', near, ...(songsOnly ? { run: () => pick(t) }
         : { plays: t.plays, run: () => build({ type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.uri }) }) });
-      const artist = (a) => ({ title: a.name, detail: 'Artist', plays: a.plays, glyph: 'artist', near: a.near, run: () => build({ type: 'artist', key: a.key, name: a.name }) });
+      const artist = ({ key, name, plays, near }) => ({ title: name, detail: 'Artist', plays, near, glyph: 'artist', run: () => build({ type: 'artist', key, name }) });
       const genre = (g) => ({ title: g, detail: 'Genre', glyph: 'tag', run: () => build({ type: 'genre', name: g }) });
       const kept = () => state.playlists.filter((p) => query && words.every((w) => p.name.toLowerCase().includes(w))).slice(0, 5);
       const groups = songsOnly ? arrange(query, ['', found.songs.map(song)], outside) : [
