@@ -10,6 +10,7 @@ require('electron').shell.openExternal = async (url) => { external.push(url); };
 app.on('browser-window-created', (_e, w) => w.webContents.on('console-message', (e) => { if (e.level === 'error') problems.push(e.message); }));
 
 // Stand-ins for every outside service, so this test never touches the network.
+let refused = false; // Spotify has ended the sign-in
 let coverless = null; // a song nobody has a cover for
 const lookups = [], spotify = { playlists: [], items: {} }, id = (text) => [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0') + '-0000-0000-0000-000000000000';
 const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), picture = () => new Response(PICTURE, { headers: { 'Content-Type': 'image/png' } });
@@ -26,6 +27,8 @@ globalThis.fetch = async (url, options) => {
 app.whenReady().then(() => require('electron').session.defaultSession.protocol.handle('https', async (request) => {
   const u = new URL(request.url), headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' }, reply = (value) => Response.json(value, { headers });
   if (request.method === 'OPTIONS') return new Response('', { headers });
+  if (u.pathname === '/api/token' && refused) return Response.json({ error: 'invalid_grant' }, { status: 400, headers });
+  if (refused) return Response.json({}, { status: 401, headers });
   if (u.pathname === '/api/token') return reply({ access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 3600, scope: 'playlist-modify-private playlist-modify-public' });
   if (u.pathname === '/v1/me') return reply({ id: 'tester', display_name: 'Test Listener', images: [] });
   if (u.pathname === '/v1/search' && !u.searchParams.get('q').startsWith('track:')) return reply({ tracks: { items: [{ name: 'Far Away', artists: [{ name: 'Nobody Here' }], uri: 'spotify:track:' + 'f'.repeat(22), duration_ms: 200000, album: { name: 'X', images: [{ url: 'https://i.scdn.co/image/cover', width: 300 }, { url: 'https://evil.example/x', width: 120 }] } }] } });
@@ -52,6 +55,7 @@ const key = async (name, modifiers = []) => {
   return sleep(120);
 };
 const titles = () => run(() => [...document.querySelectorAll('.track-main b')].map((b) => b.textContent));
+const keys = () => run(() => [...document.querySelectorAll('.track')].map((r) => r.dataset.key)); // two songs may share a title
 const click = (text) => run((t) => { const b = [...document.querySelectorAll('button')].filter((x) => x.offsetParent !== null || x.closest('[popover],dialog')).find((x) => x.textContent.trim() === t || x.getAttribute('aria-label') === t); if (!b) throw new Error('No button: ' + t); b.click(); return true; }, text);
 /** 40 songs by 10 artists over 100 days, in Spotify's basic format. */
 const rows = (() => { const out = []; for (let d = 0; d < 100; d++) for (let i = 0; i < 12; i++) { const n = (d * 7 + i * 3) % 40; out.push({ endTime: new Date(Date.now() - d * 86400000 - i * 240000).toISOString().slice(0, 16).replace('T', ' '), artistName: 'Artist ' + (n % 10), trackName: 'Song ' + n, msPlayed: 200000 }); } return out; })();
@@ -92,6 +96,9 @@ app.whenReady().then(async () => {
     await drop('StreamingHistory_music_0.json', JSON.stringify(rows)); await until(() => /Added 1,200 plays/.test(document.getElementById('toasts').innerText), 'import');
     await drop('StreamingHistory_music_0.json', JSON.stringify(rows)); await until(() => /already had all/.test(document.getElementById('toasts').innerText), 'second import');
     await drop('notes.json', '{"a":1}'); await until(() => /not a Spotify/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'friendly refusal'); await click('Close');
+    for (const [name, text, why] of [['cut.json', JSON.stringify(rows).slice(0, 5000), /cut off or damaged/], ['none.json', '', /empty/], ['talk.json', JSON.stringify([{ ts: '2026-01-01T00:00:00Z', ms_played: 9, master_metadata_track_name: null, episode_name: 'Talk' }]), /only podcasts/], ['odd.json', JSON.stringify([{ ...rows[0], endTime: '1970-01-01 00:00' }]), /usable date/]]) {
+      await drop(name, text); await until((w) => new RegExp(w).test(document.querySelector('dialog.sheet')?.innerText || ''), name, why.source); await click('Close');
+    }
   });
   await check('changing the recipe rebuilds the playlist at once', async () => {
     await until(() => document.querySelectorAll('.track').length === 25, 'full playlist'); await run(() => { const i = document.querySelector('.length input[type=number]'); i.value = 30; i.dispatchEvent(new Event('change')); }); await until(() => document.querySelectorAll('.track').length === 30, 'longer playlist');
@@ -120,6 +127,26 @@ app.whenReady().then(async () => {
     await key('Z', ['control']); assert.deepEqual((await titles()).slice(0, 2), [now[1], now[0]]);
     assert.ok(await run(() => document.activeElement.classList.contains('track') || document.activeElement === document.body));
   });
+  await check('a dragged song takes the place it is dropped on, the last one too', async () => {
+    const drag = (from, to) => run((a, b) => { const r = [...document.querySelectorAll('.track')], d = new DataTransfer(), go = (n, k) => r.at(n).dispatchEvent(new DragEvent(k, { dataTransfer: d, bubbles: true, cancelable: true })); go(a, 'dragstart'); go(b, 'dragover'); const mark = r.at(b).className, tall = r.at(b).offsetHeight; if (tall !== r[5].offsetHeight) throw new Error('rows move under the pointer'); go(b, 'drop'); go(a, 'dragend'); return mark; }, from, to);
+    const start = await keys(); assert.match(await drag(2, 3), /landing below/); assert.equal((await keys()).indexOf(start[2]), 3, 'one row down');
+    await drag(3, -1); assert.equal((await keys()).at(-1), start[2], 'to the end'); await drag(-1, 0); assert.equal((await keys())[0], start[2], 'to the front');
+    for (let i = 0; i < 3; i++) await key('Z', ['control']); assert.deepEqual(await keys(), start);
+  });
+  await check('an impossible length is explained, and an emptied playlist offers a way on', async () => {
+    const size = (n) => run((v) => { const i = document.querySelector('.length input[type=number]'); i.value = v; i.dispatchEvent(new Event('change')); }, n), count = (await titles()).length;
+    for (const n of [0, -5]) { await run(() => document.getElementById('toasts').replaceChildren()); await size(n); await until(() => /1 to 200/.test(document.getElementById('toasts').innerText), 'explanation of ' + n); await sleep(200); assert.equal((await titles()).length, count); }
+    await run(() => document.querySelector('.track').focus()); while ((await titles()).length) { await run(() => document.querySelector('.track [aria-label^=Remove]').click()); }
+    assert.match(await run(() => document.querySelector('.songs').innerText), /No songs here[^]*Add a song/); assert.ok(!(await run(() => /came back/.test(document.querySelector('.songs').innerText)))); await run(() => [...document.querySelectorAll('.empty button')].find((b) => b.textContent === 'Undo').click()); assert.equal((await titles()).length, 1);
+    await run(() => document.querySelector('.track [aria-label^=Remove]').click()); await click('Fill it again'); await until(() => document.querySelectorAll('.track').length > 5, 'filled again');
+  });
+  await check('Different songs brings other songs, and says so when the history has run out of them', async () => {
+    await click('More'); await sleep(100); await click('Start over'); await run(() => document.querySelector('.length [value="10"]').click()); await until(() => document.querySelectorAll('.track').length === 10 && !document.querySelector('.loading'), 'ten songs'); await run(() => document.querySelectorAll('.track')[4].focus()); await key('L');
+    const stays = (await keys())[4], seen = new Set(await keys());
+    for (let i = 0; i < 2; i++) { await click('Different songs'); await until(() => !document.querySelector('.loading'), 'others'); const now = await keys(); assert.equal(now[4], stays); for (const t of now) if (t !== stays) { assert.ok(!seen.has(t), t + ' again'); seen.add(t); } }
+    for (let i = 0; i < 5; i++) { await click('Different songs'); await until(() => !document.querySelector('.loading'), 'others'); } await until(() => /came back/.test(document.querySelector('.note')?.innerText || ''), 'a word about repeats');
+    await run(() => document.querySelector('.length [value="25"]').click()); await until(() => document.querySelectorAll('.track').length === 25, 'as before');
+  });
   await check('starting from an artist puts them first', async () => {
     await click('More'); await sleep(100); await click('Start over'); await sleep(200);
     await run(() => { const i = document.querySelector('.start input'); i.focus(); i.value = 'artist 3'; i.dispatchEvent(new Event('input')); }); await until(() => document.querySelector('.result b')?.textContent === 'Artist 3', 'suggestion'); await key('Enter'); await sleep(400);
@@ -128,7 +155,7 @@ app.whenReady().then(async () => {
     await until(() => document.querySelector('.name').value === 'Artist 3' && document.querySelector('.track-main span')?.textContent === 'Artist 3', 'artist playlist');
   });
   await check('kept playlists and the working one survive a restart', async () => {
-    await click('Keep'); await until(() => document.querySelectorAll('.shelf-item').length === 1, 'kept'); const kept = await titles();
+    await run(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent === 'Keep'); b.click(); b.click(); }); await until(() => document.querySelectorAll('.shelf-item').length > 0, 'kept'); await sleep(300); assert.equal(await run(() => document.querySelectorAll('.shelf-item').length), 1, 'a double click keeps one'); const kept = await titles();
     await reload(); await until(() => document.querySelector('.shelf-item'), 'shelf'); await run(() => document.querySelector('.shelf-item').click()); await sleep(200); assert.deepEqual(await titles(), kept);
     await click('More'); await sleep(100); await click('Delete playlist'); await until(() => !document.querySelector('.shelf-item'), 'deleted'); await click('Undo'); await until(() => document.querySelector('.shelf-item'), 'restored');
   });
@@ -204,6 +231,17 @@ app.whenReady().then(async () => {
     await click('Send to Spotify'); await click('Save to Spotify'); await until(() => /already saved/.test(document.querySelector('dialog')?.innerText || ''), 'already saved'); assert.equal(spotify.playlists.length, 1);
     await click('Save a new copy'); await until(() => /is on Spotify with/.test(document.querySelector('dialog')?.innerText || ''), 'new copy'); assert.equal(spotify.playlists.length, 2); await click('Done');
   });
+  await check('a sign-in that ends says so, and offers the way back', async () => {
+    refused = true; await run(async () => { const { state } = await import('/src/ui/state.js'), p = state.playlists.find((x) => x.id === state.openId); p.tracks.forEach((t) => { delete t.uri; }); p.sent = {}; });
+    await click('Send to Spotify'); await click('Save to Spotify'); await until(() => /expired/.test(document.querySelector('dialog .error')?.innerText || '') && [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Connect Spotify'), 'connect button beside the problem');
+    assert.match(await run(() => document.querySelector('.account').innerText), /Not connected/); refused = false;
+    const signIn = async (search) => { await click('Connect Spotify'); await sleep(300); await new Promise((resolve) => require('node:http').get({ host: '127.0.0.1', port: 8791, path: '/callback?' + search + '&state=' + new URL(external.at(-1)).searchParams.get('state') }, (r) => { r.resume(); resolve(); })); };
+    await signIn('error=access_denied'); await until(() => [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Connect Spotify' && !b.disabled), 'ready to try again after cancelling');
+    await signIn('code=x'); await until(() => [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Save to Spotify'), 'signed in'); await click('Close');
+    await click('Settings'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Disconnect'), 'settings'); assert.match(await run(() => document.querySelector('.settings section').innerText), /every six months/); await click('Disconnect'); await until(() => /Not connected/.test(document.querySelector('.settings section').innerText), 'disconnected');
+    assert.deepEqual(await run(async () => (await import('/src/ui/state.js')).spotify.accounts()), [], 'nothing is left to sign in with');
+    await signIn('code=x'); await until(() => /Test Listener/.test(document.querySelector('.account').innerText), 'connected again'); await run(() => [...document.querySelectorAll('.shelf-item')].find((b) => /Artist 3/.test(b.textContent)).click()); await sleep(200);
+  });
   await check('once connected, all of Spotify can be searched, and only its own covers are shown', async () => {
     await run(() => localStorage.removeItem('studio-online')); await click('More'); await sleep(100); await click('Add a song');
     await run(() => { const i = document.querySelector('.palette input'); i.value = 'far away'; i.dispatchEvent(new Event('input')); }); await until(() => /On Spotify[^]*Far Away/.test(document.querySelector('.palette').innerText), 'Spotify results'); await key('Enter');
@@ -257,8 +295,17 @@ app.whenReady().then(async () => {
   });
   await check('the sample can open shared playlists and delete kept ones', async () => {
     await click('Try the sample'); await until(() => document.querySelectorAll('.track').length === 25, 'sample'); await click('Keep'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Make another like this'), 'kept');
+    await drop('photo.json', 'not music'); await until(() => /No listening history/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'refusal'); await click('Close'); assert.equal((await titles()).length, 25, 'a wrong file leaves the sample alone'); assert.ok(await run(() => !!document.querySelector('.shelf-item')));
     await click('More'); await sleep(100); await click('Delete playlist'); await until(() => !document.querySelector('.shelf-item'), 'deleted');
     await drop('mix.playlist.json', JSON.stringify({ format: 'playlist-studio', version: 1, name: 'From Kim', tracks: [{ title: 'Z', artist: 'Q' }] })); await until(() => document.querySelector('.name')?.value === 'From Kim', 'shared');
+  });
+  await check('closing the window at once keeps the last change, and a name still being typed', async () => {
+    await drop('StreamingHistory_music_0.json', JSON.stringify(rows)); await until(() => /Added 1,200/.test(document.getElementById('toasts').innerText), 'own history'); if (await run(() => !!document.querySelector('dialog.sheet'))) await click('Stay offline');
+    await until(() => document.querySelectorAll('.track').length === 25 && !document.querySelector('.loading'), 'playlist'); await sleep(500);
+    const [first] = await titles(); await run(() => document.querySelector('.track').focus()); await key('Delete'); await run(() => { const n = document.querySelector('.name'); n.focus(); n.select(); }); await page.debugger.sendCommand('Input.insertText', { text: 'Half a na' });
+    app.removeAllListeners('window-all-closed'); app.on('window-all-closed', () => {}); const began = Date.now(), gone = new Promise((r) => window.once('closed', r)); window.close(); await gone; assert.ok(Date.now() - began < 2000, 'closed in ' + (Date.now() - began) + ' ms');
+    const again = new BrowserWindow({ show: false }); await again.loadURL('http://127.0.0.1:8791/'); page = again.webContents; await until(() => document.querySelectorAll('.track').length > 5, 'opened again');
+    assert.equal(await run(() => document.querySelector('.name').value), 'Half a na'); assert.equal((await titles()).length, 24); assert.ok(!(await titles()).includes(first));
   });
   await check('no errors were logged', async () => assert.deepEqual(problems, []));
 
