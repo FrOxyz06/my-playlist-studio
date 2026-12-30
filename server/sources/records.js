@@ -40,9 +40,10 @@ export function firstRecord(rows) {
   return { name, albums: [...new Set(same.flatMap((r) => r.ids))], groups: [...new Set(same.flatMap((r) => r.groups))] };
 }
 
-export function createRecords({ json, cached, together }) {
+export function createRecords({ patiently, cached, together }) {
+  // Waits out a short "slow down": meanwhile ListenBrainz is asked as well, and this answer is still the better one.
   const ask = together(async (songs) => {
-    const rows = await askWikidata(json, RECORDS(songs), { lane: 'covers' });
+    const rows = await askWikidata(patiently, RECORDS(songs), { lane: 'covers' });
     return songs.map((_, i) => firstRecord(rows.filter((r) => r.n === String(i))));
   }, { most: 50, wait: 60 });
   return (artist, title) => cached('first-record', artist + '\n' + plainTitle(title), () => ask([artist, plainTitle(title)]));

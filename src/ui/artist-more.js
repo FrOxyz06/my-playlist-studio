@@ -1,7 +1,7 @@
-import { insist, loadImage, place, whenSeen } from './covers.js';
+import { insist, loadPicture, place, whenSeen } from './covers.js';
 import { artistLink, visit } from './face.js';
 import { button, fill, h, icon, link, plural } from './kit.js';
-import { createQueue } from './queue.js';
+import { arriving, createQueue, LATE } from './queue.js';
 import { ask, colorOf, desktop, lookupsReady, online } from './state.js';
 
 /* What others know about an artist: albums, similar artists, a short text and links. It takes seconds to arrive, or never comes. */
@@ -79,10 +79,15 @@ function albums({ albums: list }, name, key) {
     if (wanted.length !== grid.children.length || wanted.some((node, i) => node !== grid.children[i])) fill(grid, wanted);
   }
   function nodeOf(a) { if (!nodes.has(a.id)) nodes.set(a.id, album(a)); return nodes.get(a.id); }
-  function album({ title: called, year, image }) {
+  function album({ id, title: called, year, image }) {
     const cover = h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(key) } }), wanted = () => cover.isConnected;
     whenSeen(cover, async () => {
-      const found = await insist(wanted, () => covers(() => loadImage(image), wanted));
+      // Those seen without "Show all" go first, also when they come back into the line.
+      const ahead = list.slice(0, ROW).some((a) => a.id === id) ? 1 : 0;
+      const found = await insist(wanted, async () => {
+        const cover = await arriving(covers, loadPicture(image), { wanted, ahead });
+        return cover === LATE ? null : cover;
+      });
       if (found) place(cover, found);
     });
     return h('a', { class: 'album', href: `https://open.spotify.com/search/${encodeURIComponent(name + ' ' + called)}/albums`,

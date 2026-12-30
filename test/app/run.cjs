@@ -21,6 +21,8 @@ app.on('browser-window-created', (_e, w) => w.webContents.on('console-message', 
 let network = 'up'; // 'down': nothing can be reached. 'silent': no answer until that changes
 let refused = false; // Spotify has ended the sign-in
 let coverless = null; // a song nobody has a cover for
+let slowCard = 0; // milliseconds until Spotify shows a card
+let slowArchive = 0; // and until the archive gives a cover
 let facts = false, held = false; // is there more to say about artists, and is the list of their albums late?
 const youtube = { lists: {}, about: {}, left: Infinity, videos: {}, channels: 0, off: true, refuse: null };
 const lookups = [], spotify = { playlists: [], half: 'Old name', items: {} }, id = (text) => [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0') + '-0000-0000-0000-000000000000';
@@ -49,9 +51,24 @@ function google(u, { method = 'GET', body } = {}) {
   youtube.lists[data.snippet.playlistId].splice(data.snippet.position, 0, entry);
   return Response.json({ id: entry.id });
 }
+const escaped = []; // what would have reached the real network. Nothing may
+const refuse = (what) => { escaped.push(what); console.error('WOULD REACH THE NETWORK: ' + what); };
+const LOCAL = /^(127\.0\.0\.1|localhost|\[?::1\]?)$/;
 globalThis.fetch = async (url, options) => {
   const u = new URL(url);
   if (u.hostname.endsWith('googleapis.com')) return google(u, options);
+  refuse('fetch ' + u.origin); throw new TypeError('fetch failed');
+};
+// Below every other way out of Node's side.
+const { Socket } = require('node:net'), connect = Socket.prototype.connect;
+Socket.prototype.connect = function (...args) {
+  const { path: pipe, host = 'localhost' } = [args[0]].flat()[0]?.constructor === Object ? [args[0]].flat()[0] : { host: args[1] };
+  if (!pipe && typeof host === 'string' && !LOCAL.test(host)) { refuse('socket ' + host); return this.destroy(new Error('refused by the test')); }
+  return connect.apply(this, args);
+};
+/** The services lookups ask, as the lookups' own session finds them. */
+async function services(url, options) {
+  const u = new URL(url);
   // Long questions to Wikidata travel in the body, so they are read from both places.
   const query = u.pathname === '/sparql' ? new URLSearchParams(options?.body ?? u.search).get('query') : '';
   lookups.push(u.href + (options?.body ? ' ' + query : '')); await sleep(120);
@@ -61,11 +78,13 @@ globalThis.fetch = async (url, options) => {
     const release = id('cover' + q.artist_credit_name); artistOf[release] = q.artist_credit_name;
     return { index, recording_mbid: id(q.artist_credit_name + q.recording_name), artist_mbids: [id('a')], artist_credit_name: q.artist_credit_name, release_name: 'Record', release_mbid: q.recording_name === coverless ? null : release };
   }));
+  if (u.hostname === 'coverartarchive.org') await sleep(slowArchive);
   if (u.hostname === 'coverartarchive.org' || u.hostname === 'image-cdn-ak.spotifycdn.com') return picture(artistOf[u.pathname.split('/')[2]]);
   if (options?.method === 'POST' && u.pathname.includes('spotify-id-from-metadata')) return Response.json(JSON.parse(options.body).map((t) => {
     const track = id(t.track_name).replaceAll('-', '').slice(0, 22); artistOf[track] = t.artist_name;
     return { ...t, spotify_track_ids: t.track_name === coverless ? [] : [track] };
   }));
+  if (u.pathname === '/oembed') await sleep(slowCard);
   if (u.pathname === '/oembed') return Response.json({ thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/' + u.searchParams.get('url').split('/').at(-1) });
   if (facts && u.pathname.includes('recording-search')) return Response.json(['First', 'Second'].map((title) => ({ recording_name: title, artist_credit_name: 'Newcomer 0' })));
   if (u.pathname.includes('recording-search')) return Response.json([{ recording_name: 'Outside (Someone cover)', artist_credit_name: 'Someone' }, { recording_name: 'Outside', artist_credit_name: 'Elsewhere' }]);
@@ -93,7 +112,21 @@ globalThis.fetch = async (url, options) => {
   }
   if (u.pathname.includes('similar-recordings')) return Response.json(Array.from({ length: 30 }, (_, i) => ({ recording_name: 'Fresh ' + i, artist_credit_name: 'Newcomer ' + i, score: 100 - i, recording_mbid: id('r' + i) })));
   return Response.json([]);
-};
+}
+/** In every session, plain addresses may only lead to this computer. Of all but the window's, https is answered here or refused. */
+function fence(session) {
+  session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'ws://*/*', 'wss://*/*'] }, ({ url }, answer) => {
+    const cancel = !LOCAL.test(new URL(url).hostname);
+    if (cancel) refuse(url);
+    answer({ cancel });
+  });
+  const { defaultSession, fromPartition } = require('electron').session;
+  if (session !== defaultSession) session.protocol.handle('https', async (request) => {
+    if (session !== fromPartition('lookups')) { refuse('another session ' + new URL(request.url).origin); return Response.error(); }
+    return services(request.url, { method: request.method, body: await request.text() || undefined }).catch(() => Response.error());
+  });
+}
+app.whenReady().then(() => { fence(require('electron').session.defaultSession); app.on('session-created', fence); });
 app.whenReady().then(() => require('electron').session.defaultSession.protocol.handle('https', async (request) => {
   const u = new URL(request.url), headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' }, reply = (value) => Response.json(value, { headers });
   if (request.method === 'OPTIONS') return new Response('', { headers });
@@ -146,7 +179,7 @@ const keys = () => run(() => [...document.querySelectorAll('.track')].map((r) =>
 const click = (text) => run((t) => { const b = [...document.querySelectorAll('button')].filter((x) => (x.offsetParent !== null || x.closest('[popover]')) && !x.closest('dialog:not([open])')).find((x) => x.textContent.trim() === t || x.getAttribute('aria-label') === t); if (!b) throw new Error('No button: ' + t); b.click(); return true; }, text);
 /** 40 songs by 10 artists over 100 days, in Spotify's basic format. */
 const rows = (() => { const out = []; for (let d = 0; d < 100; d++) for (let i = 0; i < 12; i++) { const n = (d * 7 + i * 3) % 40; out.push({ endTime: new Date(Date.now() - d * 86400000 - i * 240000).toISOString().slice(0, 16).replace('T', ' '), artistName: 'Artist ' + (n % 10), trackName: 'Song ' + n, msPlayed: 200000 }); } return out; })();
-const noErrors = async () => assert.deepEqual(problems, []);
+const noErrors = async () => { assert.deepEqual(problems, []); assert.deepEqual(escaped, [], 'nothing may reach the network'); };
 /** Opens every page, and the `more` places given, as [view, id]. None may fail, stay blank or log an error. */
 async function everyPage(when, ...more) {
   const before = problems.length;
@@ -524,11 +557,27 @@ app.whenReady().then(async () => {
         set.call(this, url);
       } });
     });
-    await click('Turn on lookups');
-    await until(() => document.querySelectorAll('.sleeve img').length === 1, 'cover'); await until(() => atOnce.asked > 5, 'covers in the list');
+    slowCard = 2500; await click('Turn on lookups');
+    await within(200, () => document.querySelectorAll('.sleeve img').length === 1, 'cover'); slowCard = 0; // the slow card alone takes 2.5 s
+    assert.ok(await run(() => performance.getEntriesByType('resource').some((r) => r.responseStatus === 503 && /artwork/.test(r.name))), 'a cover still under way is asked for again, and is not taken for none');
+    assert.ok(await run(() => [...document.querySelectorAll('img')].every((i) => i.naturalWidth === i.naturalHeight)), 'and the answer "not yet" is never shown'); await until(() => atOnce.asked > 5, 'covers in the list');
     assert.equal(await run(() => atOnce.quick), 3, 'three covers at a time, so searching always finds a free line'); assert.match(await run(() => document.querySelector('.studio').style.getPropertyValue('--tone')), /^rgb/, 'the page takes the colour of the cover'); assert.ok((await run(() => document.querySelector('.sleeve-face').title)).startsWith(second + ' by ')); assert.match(await run(() => document.querySelector('.sleeve-face').href), /^https:\/\/open\.spotify\.com\//, 'the cover leads to the song'); assert.ok(lookups.some((u) => u.includes('/oembed')));
     assert.ok(!(await run(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Show covers'))), 'the offer is gone');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await click('Different songs'); await until(() => !document.querySelector('.sleeve img'), 'no covers when offline');
+  });
+  await check('a cover that stays under way is still looked for at the connected Spotify, but not in the slow archive', async () => {
+    slowCard = 6000;
+    try {
+      const [found, archive] = await run(async () => {
+        const { online, catalog } = await import('/src/ui/state.js'), { coverOf } = await import('/src/ui/covers.js'), was = online.on(), { cover } = catalog, now = Date.now;
+        const image = document.createElement('canvas'); image.width = image.height = 8; image.getContext('2d').fillRect(0, 0, 8, 8);
+        await online.set(true); catalog.cover = async () => image.toDataURL();
+        setTimeout(() => { Date.now = () => now() + 60000; }, 300); // as if it had been waited for long enough
+        try { return [(await coverOf({ key: 'late', artist: 'Late Artist', title: 'Late Song' }))?.naturalWidth, performance.getEntriesByType('resource').some((r) => /from=archive/.test(r.name) && /Late/.test(r.name))]; }
+        finally { Date.now = now; catalog.cover = cover; await online.set(was); }
+      });
+      assert.deepEqual([found, archive], [8, false]);
+    } finally { slowCard = 0; }
   });
   await check('artists show a credited photo, or a whole cover without one, and each is asked for once', async () => {
     await run(async () => {
@@ -664,6 +713,7 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 2; i++) { await click('Back (Alt Left)'); await sleep(400); seen.push(await heading()); }
     assert.deepEqual(seen, ['Artist 9', 'Artists and genres', 'Home']);
   });
+  // Covers go before the open page, and that before faces, so on a page full of covers the others may take some seconds.
   await check('people who said yes when less was sent are asked once, and nothing more is sent before that or after a no', async () => {
     const stored = () => run(() => [localStorage.getItem('studio-terms'), localStorage.getItem('studio-photos')]);
     /** Opens the app as someone who agreed to an earlier text, and notes what the page asks its own service for. */
@@ -685,7 +735,7 @@ app.whenReady().then(async () => {
       await reload(); await click('Home'); await until(() => document.querySelector('.person'), 'home'); await sleep(200); assert.ok(await run(() => !document.querySelector('.offer')), 'not asked again');
       await click('Settings'); await until(() => /Sooner covers/.test(document.querySelector('.settings').innerText), 'the way to change it'); await run(() => [...document.querySelectorAll('.settings button')].find((b) => b.textContent === 'Allow').click()); await until(() => document.querySelector('.settings') && !/Sooner covers/.test(document.querySelector('.settings').innerText), 'allowed');
       assert.deepEqual(await stored(), ['2', 'off'], 'a no to photos outlives it');
-      await earlier(null); await click('Allow'); await until(() => window.asked.some((url) => url.startsWith('/api/artist-photo')), 'photos are looked for'); assert.deepEqual(await stored(), ['2', 'on']); assert.ok((await asked('/api/lookups')).includes('/api/lookups?on=1&terms=2'));
+      await earlier(null); await click('Allow'); await within(300, () => window.asked.some((url) => url.startsWith('/api/artist-photo')), 'photos are looked for'); assert.deepEqual(await stored(), ['2', 'on']); assert.ok((await asked('/api/lookups')).includes('/api/lookups?on=1&terms=2'));
       await run(async () => { localStorage.removeItem('studio-photos'); localStorage.removeItem('studio-terms'); const { online } = await import('/src/ui/state.js'); await online.set(false); await online.set(true); }); assert.deepEqual(await stored(), ['2', 'on'], 'a new yes covers everything');
       await run(async () => { const { online } = await import('/src/ui/state.js'); online.setPhotos(false); await online.set(false); await online.set(true); }); assert.deepEqual(await stored(), ['2', 'off'], 'a no to photos outlives lookups being off'); await run(() => localStorage.setItem('studio-photos', 'on'));
     } finally { facts = false; }
@@ -701,7 +751,7 @@ app.whenReady().then(async () => {
     facts = held = true;
     try {
       await run(async () => { await (await import('/src/ui/state.js')).online.set(true); }); await open('artist2'); await until(() => document.querySelectorAll('.plays li').length === 4, 'their own songs at once'); await open('artist3');
-      await within(200, () => document.querySelector('.artist-links a'), 'what is known already'); assert.deepEqual(await parts(), ['Similar artists', 'About Artist 3'], 'and nothing about the one before');
+      await within(300, () => document.querySelector('.artist-links a') && document.querySelector('.alike'), 'what is known already'); assert.deepEqual(await parts(), ['Similar artists', 'About Artist 3'], 'and nothing about the one before');
       const seen = await run(() => ({ text: document.querySelector('.artist-about p').textContent, tags: document.querySelectorAll('.artist-about b').length, source: document.querySelector('.artist-about .hint').textContent, links: [...document.querySelectorAll('.artist-more section a')].map((a) => a.href), people: [...document.querySelectorAll('.alike .person')].map((p) => p.innerText.split('\n').filter(Boolean)) }));
       assert.match(seen.text, /^A singer <b>from<\/b> somewhere/); assert.equal(seen.tags, 0, 'a text stays a text'); assert.equal(seen.source, 'From Wikipedia, shortened. CC BY-SA 4.0');
       assert.deepEqual(seen.links, ['https://en.wikipedia.org/wiki/The_Artist', 'https://creativecommons.org/licenses/by-sa/4.0/', 'https://www.the-artist.com/', 'https://www.instagram.com/theartist/']); assert.match(await run(() => document.querySelector('.artist-links').innerText), /Website \(the-artist\.com\)/); assert.deepEqual(seen.people, [['Artist 1', '120 plays'], ['Newcomer 0']]);
@@ -710,10 +760,15 @@ app.whenReady().then(async () => {
       held = false; await within(400, () => document.querySelectorAll('.album').length === 6, 'the albums, later'); assert.deepEqual(await run(() => [window.places(), [...document.querySelectorAll('.album b')].slice(0, 3).map((b) => b.textContent)]), [await run(() => window.were), ['Album 2', 'Album 5', 'Album 7']], 'nothing moved; the album they play first, then one that holds a top song, then the newest');
       assert.equal(await run(() => document.querySelector('.artist-page').lastElementChild.lastElementChild.textContent.trim()), 'Album covers from the Cover Art Archive.', 'credits come last');
       await until(() => { document.querySelector('.albums').scrollIntoView(); return document.querySelectorAll('.album .filled').length === 6; }, 'their covers'); await click('Show all 8'); assert.equal(await run(() => document.querySelectorAll('.album').length), 8);
+      slowArchive = 2500; await run(async () => { // one that takes its time is there when it arrives, not at some later try
+        const { arriving, createQueue } = await import('/src/ui/queue.js'), { loadPicture } = await import('/src/ui/covers.js'), from = performance.now();
+        window.slowly = await arriving(createQueue(1), loadPicture('/api/album-cover?id=99999999-0000-0000-0000-000000000000'), {}).then((image) => [image.naturalWidth === image.naturalHeight, performance.now() - from]);
+      });
+      const [whole, took] = await run(() => window.slowly); assert.ok(whole && took < 4500, 'took ' + took); slowArchive = 0;
       await run(() => [...document.querySelectorAll('.alike .person')].at(-1).click()); await until(() => document.querySelector('.artist-page h1')?.textContent === 'Newcomer 0', 'a page for someone new'); await run(() => document.querySelector('.artist-head .primary').click()); await within(400, () => document.querySelector('.chip')?.textContent.includes('Newcomer 0') && !document.querySelector('.loading') && [...document.querySelectorAll('.track .by')].some((b) => b.textContent === 'Newcomer 0'), 'a playlist with songs of theirs');
       await click('Back (Alt Left)'); await click('Back (Alt Left)'); await until(() => document.querySelector('.artist-page h1')?.textContent === 'Artist 3', 'back'); assert.deepEqual(await parts(), ['Albums', 'Similar artists', 'About Artist 3'], 'at once, in the usual order');
       await run(() => [...document.querySelectorAll('.alike .person')][0].click()); await until(() => document.querySelector('.artist-page h1')?.textContent === 'Artist 1' && document.querySelector('.plays'), 'someone known opens with their songs');
-    } finally { facts = held = false; }
+    } finally { facts = held = false; slowArchive = 0; }
     await run(async () => { await (await import('/src/ui/state.js')).online.set(false); await fetch('/api/lookups', { method: 'DELETE', headers: { 'Content-Type': 'application/json' } }); }); await click('Make a playlist'); await until(() => document.querySelector('.track') && !document.querySelector('.loading'), 'the playlist');
   });
   await check('edits and navigation during a search for new music are kept', async () => {
@@ -763,6 +818,40 @@ app.whenReady().then(async () => {
     page.send('updates:prompt', { id: 'x', title: 'Update ready', message: 'Restart?', buttons: ['Restart and install', 'Later'] }); await until(() => /Update ready/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'prompt');
     await run(async () => { (await import('/src/ui/state.js')).state.busy = 1; }); await click('Restart and install'); assert.ok(await run(() => !!document.querySelector('dialog.sheet')), 'restart is held back while saving'); await run(async () => { (await import('/src/ui/state.js')).state.busy = 0; });
     await key('Escape'); await until(() => !document.querySelector('dialog.sheet'), 'dismissed');
+  });
+  await check('lookups leave through a session of their own, which sends no cookie and keeps nothing', async () => {
+    const fs = require('node:fs'), path = require('node:path'), { session } = require('electron'), key = 'c0ffee'.repeat(5) + 'c0', asked = [], closed = [];
+    const server = require('node:http').createServer(async (q, answer) => {
+      let body = ''; for await (const part of q) body += part;
+      asked.push({ path: q.url.split('?')[0], headers: q.headers, body });
+      if (q.url === '/moved') answer.writeHead(302, { Location: '/elsewhere' }).end();
+      else if (q.url.startsWith('/slow')) { q.socket.on('close', () => closed.push(q.url)); if (q.url === '/slow-body') answer.write('part'); }
+      else if (q.url === '/dropped' && count('/dropped') === 1) q.socket.destroy();
+      else if (q.url === '/cut' && count('/cut') === 1) { answer.writeHead(200, { 'Content-Length': 100 }).write('['); setTimeout(() => q.socket.destroy(), 50); }
+      else answer.writeHead(200, { 'Set-Cookie': 'who=me; Max-Age=9999', 'Cache-Control': 'max-age=9999' }).end('["fine"]');
+    });
+    const count = (at) => asked.filter((a) => a.path === at).length, ends = async (task, name) => assert.equal((await task.then(() => ({}), (error) => error)).name, name);
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const at = `http://127.0.0.1:${server.address().port}`, lookups = require('../../desktop/lookups.cjs').createLookups(session), { createNet } = await import('../../server/sources/net.js');
+      const net = createNet({ cacheDir: path.join(app.getPath('userData'), 'unused'), fetch: lookups.fetch, pace: {} }), ask = net.begin((where, options) => net.json(at + where, options));
+      const own = session.fromPartition('lookups'); assert.ok(own !== page.session && !own.isPersistent() && !own.storagePath, 'in memory, apart from the window');
+      await assert.rejects(ask('/moved', { redirect: 'error' }), /redirect/); assert.deepEqual([count('/moved'), count('/elsewhere')], [1, 0], 'a redirect is not followed, and not tried again');
+      await ends(ask('/slow', { limit: 200 }), 'TimeoutError'); await ends(ask('/slow-body', { limit: 200 }), 'TimeoutError');
+      const waiting = ends(ask('/slow-stopped'), 'AbortError'); while (!count('/slow-stopped')) await sleep(10); net.stop(); await waiting;
+      await sleep(100); assert.deepEqual(closed.sort(), ['/slow', '/slow-body', '/slow-stopped'], 'each asked once, and its connection closed');
+      for (let i = 0; i < 2; i++) assert.deepEqual(await ask('/cookie?api_key=' + key), ['fine']);
+      const [, again] = asked.filter((a) => a.path === '/cookie'); assert.ok(again, 'asked again, not answered from a cache');
+      assert.deepEqual([again.headers.cookie, again.headers['user-agent'], again.headers['accept-language'], again.headers['x-studio-secret']], [undefined, 'desktop-playlist-app/2.0', '*', undefined]);
+      assert.equal((await own.cookies.get({})).length, 0);
+      await ask('/sparql', { method: 'POST', body: new URLSearchParams({ query: 'SELECT é' }) }); assert.equal(new URLSearchParams(asked.at(-1).body).get('query'), 'SELECT é');
+      for (const where of ['/dropped', '/cut']) { assert.deepEqual(await ask(where), ['fine'], where); assert.equal(count(where), 2, where + ' is tried once more'); }
+      await lookups.forget(); const { checkKey } = await import('../../server/lastfm.js'); await assert.rejects(checkKey(key, lookups.fetch), /did not accept/);
+      await own.flushStorageData(); await sleep(300);
+      const port = String(server.address().port), found = fs.readdirSync(app.getPath('userData'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name))
+        .filter((file) => { let text = ''; try { text = fs.readFileSync(file, 'latin1'); } catch { /* in use by the window */ } return [key, 'audioscrobbler', '127.0.0.1:' + port].some((t) => text.includes(t)); });
+      assert.deepEqual(found, [], 'nothing about it is in the profile, its logs included');
+    } finally { server.closeAllConnections(); server.close(); }
   });
   await check('deleting everything removes both the new and the old copy', async () => {
     await click('Settings'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Delete everything'), 'settings'); await click('Delete everything'); await run(() => document.querySelector('dialog .button.danger').click()); await until(() => document.querySelector('.welcome'), 'empty');

@@ -79,6 +79,36 @@ test('covers: a record that is not on Spotify is shown from the archive', async 
   assert.equal(await shown(s, 'Kids'), 'group'); assert.equal(await shown(s, 'Kids'), 'group');
   assert.equal(count('coverartarchive.org'), 1);
 });
+/** Records by title, whose editions MusicBrainz knows with these cards at Spotify. */
+const linked = (cards, more = {}) => {
+  const made = sources((call) => {
+    const { host, path: p, query } = call, id = query.get('url')?.split('/').pop();
+    if (host === 'musicbrainz.org') return more.links?.() ?? { releases: Object.keys(cards).map((card) => ({ relations: [{ url: { resource: 'https://open.spotify.com/album/' + card } }] })) };
+    if (host === 'coverartarchive.org') return (more.archive || never)();
+    if (p === '/oembed') return { title: cards[id], thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/' + id };
+    if (p !== '/sparql') return host.startsWith('image') ? picture(p.split('/').pop()) : never();
+    return query.get('query').includes('?born') ? rows([{ n: 0, ...on('Parallel Lines', 1980, { id: '', group: mbid(7) }) }]) : rows([]);
+  });
+  return made;
+};
+test('covers: a record without an address at Spotify is found by its editions, and only under exactly its name', async () => {
+  const right = spotifyId('right'), other = spotifyId('other'), quick = linked({ [other]: 'Parallel Lines (Super Deluxe)', [right]: 'Parallel Lines' });
+  assert.equal(await shown(quick.s, 'Kids'), right, 'before the slow archive');
+  const wrong = linked({ [other]: 'Parallel Lines Live' }, { archive: () => picture('group') }); assert.equal(await shown(wrong.s, 'Kids'), 'group');
+  const away = linked({}, { archive: () => picture('group'), links: () => new Response('', { status: 500 }) }); assert.equal(await shown(away.s, 'Kids'), 'group');
+});
+test('covers: the picture of such a record is asked for as soon as the page is prepared, and once', async () => {
+  const { s, count } = linked({}, { archive: () => picture('group') });
+  await s.prepare([['Blondie', 'Kids']]); await new Promise((r) => setTimeout(r, 50)); assert.equal(count('coverartarchive.org'), 1);
+  assert.equal(await shown(s, 'Kids'), 'group'); assert.equal(count('coverartarchive.org'), 1); assert.equal(count('musicbrainz.org'), 1);
+});
+test('covers: an archive that fails is a failure, not a cover under way', async () => {
+  const listens = ({ path: p, body }) => (p.includes('acr-lookup') ? lookup(body, { 'Blondie|Call': { artist: A, release: 'Unknown' } })
+    : p.includes('spotify-id') ? body.map((q) => ({ ...q, spotify_track_ids: [spotifyId('a'), spotifyId('b')] })) : []);
+  for (const [answer, late] of [[() => new Response('', { status: 500 }), undefined], [() => new Response('', { status: 429, headers: { 'Retry-After': '9' } }), undefined], [never, true]]) {
+    await assert.rejects(shown(world({ listens, archive: answer }).s, 'Call'), (error) => error.late === late);
+  }
+});
 test('covers: a known original goes before Spotify’s first find for a song', async () => {
   const listens = ({ path: p, body }) => (p.includes('spotify-id') ? body.map((q) => ({ ...q, spotify_track_ids: [spotifyId('collection')] })) : []);
   assert.equal(await shown(world({ listens, records: { Call: [on('Parallel Lines', 1980)] } }).s, 'Call'), spotifyId('Parallel Lines'));

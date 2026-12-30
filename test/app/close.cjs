@@ -11,7 +11,10 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 shell.openExternal = async () => {};
 // Every outside service is so slow that no answer arrives while a step runs, and nothing reaches the network.
 globalThis.fetch = (_url, { signal } = {}) => new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
-app.whenReady().then(() => require('electron').session.defaultSession.protocol.handle('https', () => new Response('', { status: 503 })));
+app.whenReady().then(() => {
+  require('electron').session.defaultSession.protocol.handle('https', () => new Response('', { status: 503 }));
+  app.on('session-created', (session) => session.protocol.handle('https', () => new Promise(() => {}))); // that of the lookups
+});
 require('../../desktop/main.cjs');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

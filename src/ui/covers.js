@@ -1,13 +1,14 @@
 import { artistKey } from '../core/text.js';
 import { drawnCover, isInvented } from './drawn.js';
 import { h } from './kit.js';
-import { createQueue } from './queue.js';
+import { arriving, createQueue, LATE } from './queue.js';
 import { catalog, colorOf, online } from './state.js';
 
 /* Pictures of songs: where they come from, the colour they are remembered by, and the small square that shows one. */
 
-/** Everything that waits for the app's own service to fetch a picture stands in this line: covers, and pictures of artists. */
+/** Everything that waits for the app's own service to fetch a picture stands in this line: covers first, then pictures of artists. */
 export const pictures = createQueue(3);
+const BIG = 4000, LEADING = 20000; // milliseconds: how long small covers wait for the big ones, and how long one is looked for that leads a playlist
 const TRIED = 4; // songs of a playlist that may lend it their cover
 
 /** A loaded picture, or null. */
@@ -17,6 +18,15 @@ export const loadImage = (src) => new Promise((done) => {
   image.onload = () => done(image); image.onerror = () => done(null);
   image.src = src;
 });
+
+/**
+ * Loads a picture of the app's own service, for `arriving`. Three points in a row mean "still under way" (NOT_YET in server.js).
+ * Each try has its own address, because a browser shows a picture it already has without asking.
+ */
+export const loadPicture = (address) => async (again) => {
+  const image = await loadImage(address + (again ? '&again=' + again : ''));
+  return image?.naturalWidth === 3 && image.naturalHeight === 1 ? LATE : image;
+};
 
 /** Can this song have a cover without asking anyone's leave first? */
 const mayShow = (track) => online.on() || isInvented(track) || catalog.hasCover(track);
@@ -36,16 +46,20 @@ const observer = new IntersectionObserver((entries) => {
 const archiveLine = createQueue(1);
 export async function coverOf(track, wanted = () => true, patient = true, ahead = false) {
   if (isInvented(track)) return loadImage(drawnCover(track));
-  const { artist, title, uri } = track, artwork = (more) =>
-    pictures(() => loadImage('/api/artwork?' + new URLSearchParams({ artist, title, ...more })), wanted, { ahead });
+  const { artist, title, uri } = track;
+  const artwork = (more) => (
+    arriving(pictures, loadPicture('/api/artwork?' + new URLSearchParams({ artist, title, ...more })), { wanted, ahead: ahead ? 2 : 1 }));
+  let late = false;
   if (!catalog.hasCover(track)) {
     if (!online.on()) return null;
     const quick = await artwork(uri ? { uri } : {});
-    if (quick || !patient || !wanted()) return quick;
+    late = quick === LATE; // it has one, or may have. The slow archive is for songs without
+    if ((quick && !late) || !patient || !wanted()) return late ? null : quick;
   }
   const url = await catalog.cover(track), own = url && wanted() && await loadImage(url);
-  if (own || !online.on() || !wanted()) return own || null;
-  return archiveLine(() => artwork({ from: 'archive' }), () => wanted() && online.on());
+  if (own || late || !online.on() || !wanted()) return own || null;
+  const slow = await archiveLine(() => artwork({ from: 'archive' }), () => wanted() && online.on());
+  return slow === LATE ? null : slow;
 }
 const LATER = [0, 3000, 12000, 40000]; // the first again is soon: by then the answer is often here, and nobody outside is asked twice
 /**
@@ -64,7 +78,8 @@ export async function insist(here, ask, missed) {
   return null;
 }
 /** The first song of a playlist that has a cover, with that cover: { track, image }, or null. */
-export async function leadingCover(tracks, wanted, ahead) {
+export async function leadingCover(tracks, still, ahead) {
+  const end = Date.now() + LEADING, wanted = () => still() && Date.now() < end;
   for (const patient of [false, true]) for (const track of tracks.slice(0, TRIED)) {
     const image = await coverOf(track, wanted, patient, ahead);
     if (!wanted()) return null;
@@ -161,7 +176,7 @@ export function mosaics(lists, { anyLead = false } = {}) {
       const own = tracks.filter((t) => artistKey(t.artist) === by);
       if (anyLead) own.splice(1, Infinity, ...others);
       const quick = fill(lead, own);
-      big.push(quick);
+      big.push(Promise.race([quick, new Promise((r) => { setTimeout(r, BIG); })]));
       // Then the cover its own page leads with.
       quick.then((found) => found || insist(() => lead.isConnected, async () => await fill(lead, own, true) || fill(lead, tracks, false, true)));
     });

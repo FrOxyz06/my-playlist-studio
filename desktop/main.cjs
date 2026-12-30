@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session: sessions, shell } = require('electron');
 const crypto = require('node:crypto'), fs = require('node:fs/promises'), path = require('node:path');
 const log = require('electron-log/main');
 
@@ -77,11 +77,12 @@ async function start() {
   handle('chrome:appearance', (name) => { if (CHROME[name]) { window.setTitleBarOverlay({ ...CHROME[name], height: 48 }); window.setBackgroundColor(CHROME[name].color); } });
   handle('open', (url) => external(url));
   handle('open:website', (url) => external(url, true));
-  handle('data:forget', async () => { await youtube.forget(); await window.webContents.session.clearCache(); });
+  const lookups = require('./lookups.cjs').createLookups(sessions);
+  handle('data:forget', async () => { await youtube.forget(); await window.webContents.session.clearCache(); await lookups.forget(); });
 
   // Other programs on this computer can reach the local server too. Only this window knows the secret it asks for.
   const { createServer } = await import('../server/server.js'), secret = crypto.randomBytes(32).toString('base64url');
-  server = createServer({ dataDir: data, secret, keys: await lastfmKeys(at), onCallback: (search) => {
+  server = createServer({ dataDir: data, secret, fetch: lookups.fetch, keys: await lastfmKeys(at), onCallback: (search) => {
     if (!window || window.isDestroyed() || !spotify.expects(search)) return false;
     const report = (result) => { if (!window.isDestroyed()) { window.webContents.send('spotify:returned', { ...result, status: spotify.status() }); window.show(); window.focus(); } };
     spotify.finish(search).then((target) => report({ ok: true, target }), (error) => report({ ok: false, error: error.message }));
