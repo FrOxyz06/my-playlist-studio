@@ -378,7 +378,7 @@ main:has(.listening-head) { scroll-padding-top: 80px; }
 .person { display: grid; justify-items: center; align-content: start; min-width: 0; border-radius: var(--radius-s); text-align: center; }
 .person b, .person small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person b { margin-top: 10px; font-weight: 560; }
-.people:not(.many) .person b { white-space: normal; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+:is(.people:not(.many), .genre-people) .person b { white-space: normal; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .person small { color: var(--ink-3); font-size: 13px; }
 .person .listen { width: 100%; }
 .person .art { width: 100%; height: auto; aspect-ratio: 1; }
@@ -734,10 +734,12 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
 }
 /* Little room: the reason follows the artist, on the same line. */
 /* With this much room the artist gets a column of their own, so the length does not stand far from the words. */
-@container songs (min-width: 1250px) {
+@container songs (min-width: 880px) {
   .tracks { --places: 22px 44px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 38px 122px; }
   .track-main { display: contents; }
   .track-main span { font-size: 14px; }
+  .track-main :is(b, span) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+  .track-main .by { display: inline; white-space: normal; }
 }
 @container songs (max-width: 760px) {
   .tracks { display: block; }
