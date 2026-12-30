@@ -110,14 +110,13 @@ export function sendToSpotify(playlist, save) {
     const finish = () => finished({ ...outcome('Spotify', result, { have: total - left.size - result.out.length, total,
       to: spotify.profile()?.display_name || 'your account', who: WHO }), open: 'Open in Spotify', url: result.url, close: () => s.close() });
     const go = h('div', {}, result ? finish() : h('p', {}, 'Spotify has none of these songs as they are here, so nothing was saved.'));
-    const find = async (song) => (result && !spotify.canRead() ? [] : await spotify.near(song)).map((c) => ({ title: c.title,
+    const find = async (song) => (await spotify.near(song)).map((c) => ({ title: c.title,
       detail: c.why + (c.why.startsWith('By ') ? '' : ', ' + c.artist), take: take(song, c.uri) }));
     // Adding one more changes the playlist, and for that the app has to look at it first.
-    const looks = spotify.canRead();
-    show(go, !looks && result && missing.length > 0 && h('div', { class: 'stack' },
-      h('p', { class: 'hint' }, 'To add another version of a missing song from here, the app has to look at the playlist first. Connect once more to allow it.'),
-      h('div', { class: 'row' }, connectButton('Connect Spotify', connect, { target: playlist.id }, 'plain'))),
-    missingSongs(missing, { find, saved: !!result, other: (song) => link('Search on Spotify', spotifyUrl({ ...song, uri: null })) }));
+    const looks = !result || spotify.canRead();
+    show(go, missingSongs(missing, { find: looks ? find : null,
+      note: 'To add another version from here, the app has to look at the playlist first. Connect once more to allow it.', saved: !!result, other: (song) => link('Search on Spotify', spotifyUrl({ ...song, uri: null })) }));
+    if (!looks) body.querySelector('.missing > .hint')?.after(h('div', { class: 'row' }, connectButton('Connect Spotify', connect, { target: playlist.id }, 'plain')));
     body.querySelector('.sent .primary')?.focus();
   }
 }

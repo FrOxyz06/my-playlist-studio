@@ -173,8 +173,12 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
       if (i >= DELAYS.length) return missing(key, r);
       await wait(DELAYS[i]);
     }
-    const c = undecided(found, during ? null : r.ask, now), any = !!(c.added.length || c.removed.length || c.moved || c.name !== null || c.privacy !== null);
-    if (any && !quiet && !(answered() && (theirs === 'replace' || !now.list.some((e) => service.fixed?.(e.id))))) throw ask(now, r, c);
+    const c = undecided(found, during ? null : r.ask, now);
+    const any = !!(c.added.length || c.removed.length || c.moved || c.name !== null || c.privacy !== null);
+    if (any && !quiet && !(answered() && (theirs === 'replace' || !now.list.some((e) => service.fixed?.(e.id))))) {
+      if (found.sure) { confirm(r); await store(key, r); } // known from now on, whatever happens until the answer
+      throw ask(now, r, c);
+    }
     accept(r, now, found);
     if (any && theirs === 'replace') r.ask = { added: c.added, removed: c.removed, moved: c.moved, name: c.name, privacy: c.privacy };
     else if (!during) {
@@ -186,16 +190,23 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
     const list = now.list, owed = r.rest.map((id) => ({ id, item: null }));
     return { list, owed, now };
   }
+  /** The step in the record happened: what it put in is ours, what it took out no longer is, and what it cut off is owed. */
+  function confirm(r) {
+    const { step } = r, gone = [step.remove, ...(step.gone || [])];
+    r.seen.ids = after(r.seen.ids, step);
+    r.placed = [...new Set([...r.placed, ...(step.add ? [step.add] : step.fresh || [])])].filter((id) => !gone.includes(id));
+    if (step.write) r.rest = step.rest || [];
+    r.step = null;
+  }
   /** Write down what is there now, whose it is as far as that can be shown, and what is owed. */
   function accept(r, now, found) {
+    if (found.sure) confirm(r);
     const ids = now.list.map((e) => e.id), { step } = r, lost = found.any && !found.sure;
     if (step?.write) {
       // Songs from before the rewrite. If it cannot be shown how far that came, whatever is missing of them is put back.
       const old = minus(step.write, step.fresh || []).concat(step.rest || []);
-      if (found.sure) r.rest = step.rest || [];
-      else if (found.done || lost) r.rest = minus(step.at ? r.rest : [...old, ...minus(r.rest, old)], step.at ? minus(ids, r.seen.ids) : ids);
+      if (found.done || lost) r.rest = minus(step.at ? r.rest : [...old, ...minus(r.rest, old)], step.at ? minus(ids, r.seen.ids) : ids);
     } else if (r.rest.length) r.rest = minus(r.rest, found.added);
-    if (found.sure) r.placed.push(...(step.add ? [step.add] : step.fresh || []));
     const all = [...ids, ...r.rest], there = new Set(all), times = (list, id) => list.reduce((n, x) => n + (x === id), 0);
     // When a song is there more than once and it cannot be told which one is left, it is not ours.
     const unclear = new Set([...(found.done || lost ? [step?.remove, ...(step?.gone || [])] : []),
@@ -211,12 +222,16 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
     const exact = theirs === 'replace', refusals = [], there = new Set(), put = () => store(key, r);
     if (!r.id) { r.want = plan; await create(key, r, plan); }
     else ({ list, owed, now } = await look(key, r, plan, { theirs, shown, quiet: putBack }));
-    const has = (field) => (putBack ? r.seen[field] ?? plan[field] : !exact && r.given?.[field] != null && r.given.over[field] === plan[field] ? r.given[field] : plan[field]);
+    const has = (field) => {
+      if (putBack) return r.seen[field] ?? plan[field];
+      return !exact && r.given?.[field] != null && r.given.over[field] === plan[field] ? r.given[field] : plan[field];
+    };
     const name = has('name'), privacy = has('privacy');
     const aim = () => {
       const before = [...list, ...owed];
       old = new Set(before);
-      target = putBack ? before : merge(before, { ...r, ids: plan.ids, exact }).filter((e) => old.has(e) || !(r.refused.includes(e.id) || there.has(e.id)));
+      target = putBack ? before : merge(before, { ...r, ids: plan.ids, exact })
+        .filter((e) => old.has(e) || !(r.refused.includes(e.id) || there.has(e.id)));
     };
     const held = () => { const got = new Set([...r.seen.ids, ...there]); return plan.ids.filter((id) => got.has(id)).length; };
     aim();
@@ -245,10 +260,9 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
         const made = await service.apply(r.id, step, value, r);
         if (step.add) value.item = made ?? null;
         list = after(list, step, value);
-        r.seen.ids = list.map((e) => e.id);
-        r.placed = [...new Set([...r.placed, ...(step.add ? [step.add] : step.fresh || [])])].filter((id) => id !== step.remove && !step.gone?.includes(id));
-        if (step.write) { r.rest = step.rest; for (const e of value) old.add(e); }
-        r.step = null; wrote = true; tries = misses = 0; worked ||= !!(step.add || step.write);
+        confirm(r);
+        if (step.write) for (const e of value) old.add(e);
+        wrote = true; tries = misses = 0; worked ||= !!(step.add || step.write);
       } catch (error) {
         const what = service.trouble?.(error);
         if (!error.ambiguous) r.step = null; // it certainly did not happen
@@ -282,7 +296,8 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
     const result = { url: address(r.id), name: r.seen.name, privacy: r.seen.privacy, wantedPrivacy: privacy, ids: plan.ids, count,
       refused: left.filter((id) => !r.out.includes(id)), out: left.filter((id) => r.out.includes(id)), already: !wrote, updated: !!r.asked, continued,
       stay: (r.asked?.ids || []).filter((id) => !plan.ids.includes(id) && r.seen.ids.includes(id)).length };
-    Object.assign(r, { asked: plan, want: null, step: null, rest: [], ask: null, at: Date.now() }, exact ? { out: [], loose: false, given: null } : {});
+    Object.assign(r, { asked: plan, want: null, step: null, rest: [], ask: null, at: Date.now() },
+      exact ? { out: [], loose: false, given: null } : {});
     await put();
     return result;
   }

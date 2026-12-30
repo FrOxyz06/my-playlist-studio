@@ -139,8 +139,10 @@ The timeline was meant to be the one idea of 2.0 and sat at the top of the main 
 ## Saving a playlist
 
 - **The service is the truth.** Spotify and YouTube share one way of saving (`src/core/saving.js`). Per playlist and account it keeps one record: what the service last confirmed, what is wanted, and what was asked for without an answer. Before an update the playlist is read and compared with that record.
-- **Changes made on the website are the person's.** If there are any, the app says which and asks: keep them, replace them, or save a new playlist. What looks different or missing is read again after some seconds first, because servers can lag.
-- **Never a copy by accident.** An unconfirmed creation is looked for before anything else is made. A playlist that cannot be found is asked about and stays remembered.
+- **A song is only taken out when the app can show it put it there, or when the person chose Replace in that very save.** The choice is never written down: a Replace that was cut off is asked about again. In doubt a song stays, and the dialog says so. `test/saving-random.test.js` checks this with thousands of random lives of a playlist on both services.
+- **Spotify only takes whole lists, 100 songs at a time.** What a longer rewrite still has to put back is written down before it begins.
+- **Changes made on the website are the person's.** If there are any, the app says which and asks: keep them, replace them, or save a new playlist. The answer counts only for what was shown. What looks different or missing is read again after some seconds first, because servers can lag.
+- **Never a copy by accident.** An unconfirmed creation is looked for before anything else is made. Only an empty playlist with the app's note is taken for it; any other candidate is for the person to judge. A playlist that cannot be found is asked about and stays remembered.
 - **Nothing is claimed that was not read back**, such as who can see the playlist.
 - **Reading needs a permission.** Spotify asks for `playlist-read-private` to show a person's private playlists. Its screen says "Access your private playlists". Someone who connected before is asked to connect once more, only when a playlist is updated. The app reads only playlists it made, and the list of playlists when a creation was never confirmed.
 - **Deleting on Spotify only takes a playlist out of the library**, so the app also asks whether it is still there.

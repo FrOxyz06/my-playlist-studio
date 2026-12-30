@@ -38,7 +38,8 @@ export function outcome(service, result, { have, total, to, who }) {
   return { title: `“${name}” is ${already || updated ? 'up to date on' : 'on'} ${service}`, detail: [already && 'Nothing needed to change.',
     (have < total ? have + ' of ' : '') + plural(total, 'song') + ', saved to ' + to + '.', seen,
     continued && 'It finished the playlist that an earlier try began.', out.length && plural(out.length, 'song') + ' you took out there ' + (out.length > 1 ? 'stay' : 'stays') + ' out.',
-    stay && plural(stay, 'song') + (stay > 1 ? ' stay' : ' stays') + ' on ' + service + ', because the app only takes out songs it added.'].filter(Boolean).join(' ') };
+    stay && plural(stay, 'song') + (stay > 1 ? ' stay' : ' stays') + ' on ' + service
+      + ', because the app only takes out songs it added.'].filter(Boolean).join(' ') };
 }
 
 /** Somebody changed the playlist on the website. What to do with that is their choice. */
@@ -64,7 +65,7 @@ export const goneThere = (error, { look, copy }) => [problem(error),
  * `find(song)` gives choices as [{ title, detail, take }]; `take` adds one to the playlist that was just saved. When there are none,
  * `other(song, choose)` is shown, which may still offer a choice.
  */
-export function missingSongs(songs, { find, other, saved = true }) {
+export function missingSongs(songs, { find, other, saved = true, note }) {
   if (!songs.length) return null;
   let left = songs.length;
   const say = () => (!saved ? 'What could be used instead' : left ? plural(left, 'song is', 'songs are') + ' missing'
@@ -85,6 +86,7 @@ export function missingSongs(songs, { find, other, saved = true }) {
     const row = h('li', {}, art(song), h('div', {}, h('b', {}, song.title), h('small', {}, song.artist), state, choices));
     line = line.then(async () => {
       if (!row.isConnected) return;
+      if (!find) { state.remove(); choices.append(other(song, (choice) => choose(choice)())); return; }
       const found = await find(song).catch(() => []);
       if (!found.length) { state.textContent = 'Nothing close was found.'; choices.append(other(song, (choice) => choose(choice)())); return;
         }
@@ -95,5 +97,5 @@ export function missingSongs(songs, { find, other, saved = true }) {
     return row;
   });
   return h('div', { class: 'stack missing' }, head,
-    h('p', { class: 'hint' }, 'Another version is only added when you choose it.'), h('ul', {}, rows));
+    h('p', { class: 'hint' }, find ? 'Another version is only added when you choose it.' : note), h('ul', {}, rows));
 }

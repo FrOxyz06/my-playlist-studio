@@ -60,7 +60,7 @@ function youtube(d) {
     try { return w.request(how !== 'GET', () => answer(endpoint, params, how, body)); }
     catch (error) { throw Object.assign(error, error.kind === 'refused' ? { quota: true, status: 403 } : { ambiguous: true, status: d.chance(0.2) ? 503 : undefined }); }
   };
-  w.record = () => records[w.me] || null;
+  w.record = (me = w.me) => records[me] || null;
   w.save = ({ plan, ...how }) => createSaving({ service: youtubeService({ api, taken: () => Object.values(records).map((r) => r.id) }), load: (key) => records[key] || null,
     store: async (key, r) => { if (r) records[key] = structuredClone(r); else delete records[key]; }, wait: async () => {} }).save(w.me, plan, how);
   return w;
@@ -96,7 +96,7 @@ function spotify(d) {
     try { return { ok: true, value: await s[action](value), status: s.status() }; } catch (e) { return { ok: false, error: e.message, code: e.status, ambiguous: e.ambiguous, status: s.status() }; }
   } } });
   let sent = {}, last = {};
-  w.record = () => last[w.me] || null;
+  w.record = (me = w.me) => last[me] || null;
   w.save = ({ plan, ...how }) => app.save({ name: plan.name, uris: plan.ids, isPublic: plan.privacy === 'public', sent, ...how,
     onSent: async (next) => { const was = sent.spotify || {}; for (const [code, r] of Object.entries(next.spotify)) if (JSON.stringify(was[code]) !== JSON.stringify(r)) last[w.me] = r; sent = structuredClone(next); } });
   return w;
@@ -133,10 +133,10 @@ export async function live(kind, seed, { faults = true, steps = 12, long = kind 
   }
   const lost = (l) => minus(of(l).hand, ids(l));
   /** Songs that are missing because a save was cut off must at least be written down, to be put back. */
-  const owed = () => JSON.stringify(w.record() || {});
+  const owed = (l) => JSON.stringify(w.record(l.owner) || {});
   function check(l, done) {
     const gone = lost(l); if (!gone.length) return;
-    if (done || failed[l.owner] !== l.id || gone.some((x) => !owed().includes(x))) fail(`hand-added ${brief(gone)} lost`);
+    if (done || failed[l.owner] !== l.id || gone.some((x) => !owed(l).includes(x))) fail(`hand-added ${brief(gone)} lost`);
   }
 
   async function save({ calm = false, mode = null } = {}) {
@@ -144,6 +144,7 @@ export async function live(kind, seed, { faults = true, steps = 12, long = kind 
     for (let turn = 0; turn < 12 && !wrong; turn++) {
       w.fault = faults && !calm && d.chance(0.45) ? { in: 1 + d.below(d.chance(0.7) ? 4 : 2 * plan.ids.length + 4), kind: d.one(['before', 'after', 'refused']) } : null;
       const goal = structuredClone(plan), before = Object.keys(w.lists).length, had = mine().id; let result = null, error = null; w.hit = null;
+      const empty = Object.values(w.lists).filter((x) => !x.list.length && !of(x).touched).map((x) => x.id);
       const start = had && JSON.stringify(ids(w.lists[had]));
       try { result = await w.save({ plan: goal, mode, theirs, shown }); } catch (e) { error = e; }
       w.fault = null; creates = Object.keys(w.lists).length - before;
@@ -157,17 +158,20 @@ export async function live(kind, seed, { faults = true, steps = 12, long = kind 
       }
       if (error?.known === 'changed' && start !== JSON.stringify(ids(w.lists[had])) && !w.hit && error.changes.added + error.changes.removed === 0) fail('changed before the question');
       failed[w.me] = result ? null : l?.id;
-      for (const x of Object.values(w.lists)) check(x, x === l ? !!result : true);
+      for (const x of Object.values(w.lists)) check(x, x === l ? !!result : x.owner === w.me);
       if (l && w.record()?.seen?.ids.join() === ids(l).join()) { a.gone?.clear(); a.fresh = []; }
       if (result) {
         const there = ids(l);
-        if (!result.url.endsWith(l.id)) { fail('saved into another playlist than the last one'); return true; }
+        const other = Object.values(w.lists).find((x) => result.url.endsWith(x.id));
+        // One of ours that an earlier, abandoned try left empty may be taken for an unconfirmed new one.
+        if (other !== l && empty.includes(other.id) && mode === 'new') { mine().id = other.id; return true; }
+        if (other !== l) { fail('saved into another playlist than the last one'); return true; }
         if (!w.hit) {
           if ((theirs === 'replace' || !a.touched) && there.join() !== goal.ids.join()) fail('the list is not the one asked for: ' + brief(there));
           const missing = goal.ids.filter((x) => !there.includes(x) && !a.out.has(x)); if (missing.length) fail('missing ' + brief(missing));
           const extra = minus(there, a.hand).filter((x, i, rest) => rest.indexOf(x) !== i || !(goal.ids.includes(x) || a.unsure.has(x))); if (extra.length) fail('left behind or twice: ' + brief(extra));
         }
-        if (theirs === 'replace') { a.out.clear(); a.hand = a.hand.filter((x) => there.includes(x)); a.touched = a.hand.length > 0; }
+        if (theirs === 'replace') { a.out.clear(); a.hand = a.hand.filter((x) => there.includes(x)); a.touched = a.hand.length > 0 || a.unsure.size > 0; }
         return true;
       }
       if (error.known === 'saved') { mode = d.chance(0.9) ? 'update' : 'new'; theirs = null; }
