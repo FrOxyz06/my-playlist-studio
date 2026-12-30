@@ -227,7 +227,7 @@ p.result { display: block; cursor: default; }
 .note .icon { color: var(--ink-3); }
 .note .button { margin-left: auto; min-height: 28px; }
 .tracks { list-style: none; padding: 0; }
-.list-end { padding: 14px 0 8px; }
+.list-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 0 8px; }
 .list-end:empty { display: none; }
 .tracks::after { content: attr(data-empty); display: block; padding: 4px 0; color: var(--ink-3); }
 .tools .find-song { width: 190px; }
@@ -235,7 +235,8 @@ p.result { display: block; cursor: default; }
 .track:hover, .track:focus-within, .track[aria-current] { background: var(--raised); }
 .track:focus-visible { outline-offset: -2px; }
 .track.dragging { opacity: .4; }
-.track.drop::before { content: ''; position: absolute; inset: -1px 0 auto; height: 2px; background: var(--accent); }
+.track.landing::before { content: ''; position: absolute; inset: -1px 0 auto; height: 2px; background: var(--accent); }
+.track.landing.below::before { inset: auto 0 -1px; }
 .track-number { color: var(--ink-3); text-align: right; font-stretch: 88%; font-variant-numeric: tabular-nums; }
 .track.locked .track-number { color: var(--ink); }
 .art { position: relative; width: 44px; height: 44px; border-radius: 4px; overflow: hidden; background: var(--c, var(--c-rest)); display: grid; place-items: center; color: #fff; font-weight: 700; font-stretch: 80%; font-size: 17px; }

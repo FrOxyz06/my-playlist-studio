@@ -16,7 +16,8 @@ export function blend(engine, friend, recipe, never = { songs: new Set(), artist
     claim(t); picks.push({ ...t, reason });
   };
   const random = randomFrom(recipe.salt || 1), weight = new Map(friend.songs.map((t) => [t.key, t.strength * (0.75 + 0.5 * random())]));
-  const theirs = friend.songs.slice().sort((a, b) => weight.get(b.key) - weight.get(a.key));
+  const shown = new Map((recipe.avoid || []).map((key, i) => [key, i])), turn = (t) => shown.get(t.key) ?? -1; // not shown yet first, then the longest ago
+  const theirs = friend.songs.slice().sort((a, b) => turn(a) - turn(b) || weight.get(b.key) - weight.get(a.key));
   // Songs you have both played use your own copy. Ones you muted or always skip are neither shared nor new, so they stay out.
   const mineOf = (t) => engine.index.get(t.key), played = (t) => mineOf(t) !== undefined && engine.profile.plays[mineOf(t)] > 0;
   const shared = theirs.filter((t) => played(t) && engine.profile.loved[mineOf(t)] > 0).map((t) => describe(engine, mineOf(t))), other = theirs.filter((t) => !played(t));

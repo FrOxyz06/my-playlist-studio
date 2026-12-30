@@ -1,5 +1,5 @@
 import { button, confirmSheet, day, download, field, fill, h, icon, iconButton, link, number, pickFile, plural, segmented, toast, toggle } from './kit.js';
-import { ask, bus, changed, desktop, forgetSaves, online, recentStarts, setSummary, spotify, state, working } from './state.js';
+import { ask, bus, changed, desktop, forgetSaves, forgetSent, online, recentStarts, setSummary, spotify, state, working } from './state.js';
 import { chooseClient, clientSteps, connectButton, youtube } from './send.js';
 
 export function renderSettings(main, { importFiles, go }) {
@@ -14,13 +14,14 @@ async function accounts(node) {
     const list = await spotify.accounts().catch(() => []);
     const id = h('input', { type: 'text', value: spotify.client() === spotify.defaultClient ? '' : spotify.client(), placeholder: '32 letters and numbers', spellcheck: false, autocomplete: 'off' });
     fill(node, head('Spotify', spotify.connected() ? 'Connected' : 'Not connected', spotify.connected()),
-      h('p', { class: 'hint' }, 'Creates the playlists you send and answers when you search for a song. With online lookups on, it also fills in missing covers. Spotify asks you to sign in again every 30 days.'),
-      list.length > 0 && h('ul', { class: 'list' }, list.map((a) => h('li', {}, a.images.length ? h('img', { class: 'avatar', src: a.images.at(-1).url, alt: '' }) : icon('artist'), h('span', {}, a.display_name), a.active ? h('span', { class: 'state on' }, 'In use') : a.expired ? connectButton('Sign in again', fail, { another: true }, 'plain') : button('Use', async () => { try { await working(() => spotify.switchTo(a.id)); changed('accounts'); } catch (e) { fail(e); } draw(); }), iconButton('Remove ' + a.display_name, 'close', async () => { await spotify.removeAccount(a.id); if (a.active) await spotify.disconnect(); changed('accounts'); draw(); })))),
-      h('div', { class: 'row' }, connectButton(spotify.connected() ? 'Add another account' : 'Connect Spotify', fail, { another: list.length > 0 }, spotify.connected() ? 'plain' : 'primary'), spotify.connected() && button('Disconnect', async () => { await spotify.disconnect(); changed('accounts'); draw(); })),
+      h('p', { class: 'hint' }, 'Creates the playlists you send and answers when you search for a song. With online lookups on, it also fills in missing covers. Spotify asks you to sign in again every six months.'),
+      list.length > 0 && h('ul', { class: 'list' }, list.map((a) => h('li', {}, a.images.length ? h('img', { class: 'avatar', src: a.images.at(-1).url, alt: '' }) : icon('artist'), h('span', {}, a.display_name), a.active ? h('span', { class: 'state on' }, 'In use') : a.expired ? connectButton('Sign in again', fail, { another: true }, 'plain') : button('Use', async () => { try { await working(() => spotify.switchTo(a.id)); changed('accounts'); } catch (e) { fail(e); } draw(); }), iconButton('Forget ' + a.display_name, 'close', () => leave(a.active ? spotify.disconnect() : spotify.removeAccount(a.id)))))),
+      h('div', { class: 'row' }, connectButton(spotify.connected() ? 'Add another account' : 'Connect Spotify', fail, { another: list.length > 0 }, spotify.connected() ? 'plain' : 'primary'), spotify.connected() && button('Disconnect', async () => { await leave(spotify.disconnect()); toast('Disconnected. The sign-in was removed from this computer.'); }, { title: 'Signs out and forgets this account here. Your Spotify playlists stay.' })),
       h('details', {}, h('summary', {}, 'Use your own Spotify app'), h('div', { class: 'stack' },
         h('p', { class: 'hint' }, 'Spotify limits small apps to five invited people, so your account may not be allowed on the built-in one. Create a free app at the ', link('Spotify dashboard', 'https://developer.spotify.com/dashboard'), ' (its owner needs Premium), add http://127.0.0.1:8791/callback as the redirect address, and paste its Client ID here. Never paste the Client Secret.'),
         field('Client ID', id), h('div', {}, button('Connect with this app', () => spotify.connect({ clientId: id.value.trim() || spotify.defaultClient }).catch(fail))))));
   };
+  const leave = async (step) => { await step; await forgetSent(); draw(); };
   await draw();
 }
 

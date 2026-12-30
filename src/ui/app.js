@@ -1,4 +1,5 @@
 import { decodePlaylist } from '../core/share.js';
+import { arrange } from '../core/search.js';
 import { button, confirmSheet, day, h, icon, iconButton, number, pickFile, plural, sheet, toast, link } from './kit.js';
 import { addPlaylist, ask, bus, changed, colorOf, desktop, keep, loadPlaylists, newRecipe, online, lookupsReady, persist, removePlaylist, setSummary, spotify, state } from './state.js';
 import { addTrack, everywhere, focusFind, hasEditor, onNavigate, onOpen, redraw, renderMake, songItem, startField, startWith, undo } from './make.js';
@@ -98,7 +99,9 @@ async function importFiles(files) {
   try {
     const result = await ask('import', { files }, (p) => { label.textContent = p.stage === 'learning' ? 'Learning what you finish, skip and return to' : 'Reading ' + p.name; if (p.plays) count.textContent = number(p.plays) + ' plays so far'; });
     importing = false; s.close();
-    if (!result.ready || (!result.added && !result.duplicates)) { if (state.summary.sample) { setSummary(result); state.draft = null; await loadPlaylists(); go('make'); } problemSheet('No listening history found', result.notes); return; }
+    if (!result.ready || (!result.added && !result.duplicates)) {
+      return void problemSheet('No listening history found', result.notes); // what was here, sample or history, stays
+    }
     const first = !state.summary.ready || state.summary.sample;
     setSummary(result);
     if (first) {
@@ -161,14 +164,21 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
     mark(items.length ? 0 : -1);
     const { found: others, problem } = await more.result;
     if (mine !== run || !more.waiting) return;
-    draw([more.title, others.map((t) => ({ ...songItem(t), run: () => (songsOnly ? pick(t) : startWith({ seeds: [songItem(t).seed] }, () => go('make'))) }))], problem);
-    mark(items.length ? Math.max(0, Math.min(active, items.length - 1)) : -1);
+    const chosen = active > 0 && items[active]; // moved to on purpose, so it stays chosen where it lands
+    draw([more.title, others.map((t) => ({ ...songItem(t), run: () => (songsOnly ? pick(t) : build(songItem(t).seed)) }))], problem);
+    mark(items.length ? Math.max(0, items.findIndex((x) => chosen && x.title === chosen.title && x.detail === chosen.detail)) : -1);
 
+    function build(seed) { startWith({ seeds: [seed] }, () => go('make')); }
     function draw(outside, waiting) {
-      const groups = songsOnly ? [['', found.songs.map((t) => ({ title: t.title, detail: t.artist, glyph: 'song', run: () => pick(t) }))], outside] : [
-        ['Build around', [...found.artists.map((a) => ({ title: a.name, detail: 'Artist', plays: a.plays, glyph: 'artist', run: () => startWith({ seeds: [{ type: 'artist', key: a.key, name: a.name }] }, () => go('make')) })), ...found.songs.slice(0, 6).map((t) => ({ title: t.title, detail: t.artist, plays: t.plays, glyph: 'song', run: () => startWith({ seeds: [{ type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.uri }] }, () => go('make')) })), ...found.genres.map((g) => ({ title: g, detail: 'Genre', glyph: 'tag', run: () => startWith({ seeds: [{ type: 'genre', name: g }] }, () => go('make')) }))]],
-        outside,
-        ['Kept playlists', state.playlists.filter((p) => query && words.every((w) => p.name.toLowerCase().includes(w))).slice(0, 5).map((p) => ({ title: p.name, detail: plural(p.tracks.length, 'song'), glyph: 'keep', run: () => go('playlist', p.id) }))],
+      const song = ({ near, ...t }) => ({ title: t.title, detail: t.artist, glyph: 'song', near, ...(songsOnly ? { run: () => pick(t) }
+        : { plays: t.plays, run: () => build({ type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.uri }) }) });
+      const artist = ({ key, name, plays, near }) => ({ title: name, detail: 'Artist', plays, near, glyph: 'artist', run: () => build({ type: 'artist', key, name }) });
+      const genre = (g) => ({ title: g, detail: 'Genre', glyph: 'tag', run: () => build({ type: 'genre', name: g }) });
+      const kept = () => state.playlists.filter((p) => query && words.every((w) => p.name.toLowerCase().includes(w))).slice(0, 5);
+      const order = (group) => (more.offer ? [...arrange(query, group), outside] : arrange(query, group, outside));
+      const groups = songsOnly ? order(['', found.songs.map(song)]) : [
+        ...order(['Build around', [...found.artists.map(artist), ...found.songs.slice(0, 6).map(song), ...found.genres.map(genre)]]),
+        ['Kept playlists', kept().map((p) => ({ title: p.name, detail: plural(p.tracks.length, 'song'), glyph: 'keep', run: () => go('playlist', p.id) }))],
         ['Commands', commands.filter((c) => !query || words.every((w) => c.title.toLowerCase().includes(w)))],
       ];
       items = groups.flatMap(([, g]) => g);
@@ -258,5 +268,5 @@ async function welcomeBack(problem, signedIn) {
   changed('accounts');
   if (state.view === 'settings' && signedIn) go('settings');
 }
-spotify.onReturn((problem) => welcomeBack(problem, !problem));
+spotify.onReturn((problem) => { changed('returned'); welcomeBack(problem, !problem); });
 start();

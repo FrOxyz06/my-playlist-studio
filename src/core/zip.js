@@ -1,4 +1,6 @@
 // Minimal ZIP reader for Spotify exports. Reads JSON history entries in memory; nothing is written to disk.
+import { decodeText } from './reading.js';
+
 const MB = 1024 * 1024;
 const LIMIT = { entry: 60 * MB, total: 600 * MB, files: 200 }; // Spotify writes about 12 MB per file
 
@@ -41,7 +43,7 @@ export async function* readHistoryZip(buffer) {
 async function inflate(payload, method, size) {
   if (method === 0) {
     if (payload.length !== size) throw new Error('This ZIP entry does not match its declared size.');
-    return new TextDecoder().decode(payload);
+    return decodeText(payload);
   }
   if (method !== 8) throw new Error('This ZIP uses an unsupported compression. Extract it and choose the JSON files inside.');
   const reader = new Blob([payload]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
@@ -55,5 +57,5 @@ async function inflate(payload, method, size) {
     length += value.length;
   }
   if (length !== size) throw new Error('This ZIP entry is incomplete.');
-  return new TextDecoder().decode(out);
+  return decodeText(out);
 }

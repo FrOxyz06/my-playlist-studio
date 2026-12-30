@@ -51,11 +51,12 @@ test('nothing the page can ask for ever contains a token', async () => {
   assert.ok(!SPOTIFY_ACTIONS.includes('finish') && !SPOTIFY_ACTIONS.includes('expects'), 'the page cannot finish a sign-in itself');
   assert.equal(store.session, null);
 });
-test('sign-ins end after thirty days without losing a new one under way', async () => {
-  const store = makeStore(saved({ authorizedAt: Date.now() - 31 * DAY })), first = await make(makeStore()); await first.begin();
+test('sign-ins last as long as Spotify allows, six months, and end without losing a new one under way', async () => {
+  const store = makeStore(saved({ authorizedAt: Date.now() - 185 * DAY })), first = await make(makeStore()); await first.begin();
   store.pending = { state: 's', verifier: 'v', clientId: 'a'.repeat(32), time: Date.now(), target: 'p1' };
   const s = await make(store);
   assert.equal(s.status().connected, false); assert.equal(store.session, null);
+  assert.equal((await make(makeStore(saved({ authorizedAt: Date.now() - 170 * DAY })))).status().connected, true);
   route = () => token(); assert.equal(await s.finish('?code=C&state=s'), 'p1');
   assert.equal(s.status().connected, true); assert.equal(s.status().clientId, 'a'.repeat(32));
 });
@@ -86,7 +87,7 @@ test('the page cannot send Spotify anything but a playlist of tracks', async () 
 });
 test('accounts verify identity on switching and never activate the wrong one', async () => {
   const entry = (id, more) => ({ profile: { id, display_name: id, images: [{ url: 'https://evil.example/x.png' }] }, clientId: 'b'.repeat(32), session: saved({ access_token: 'token-' + id, ...more }) });
-  const store = makeStore(saved({ accountId: 'one' }), [entry('one'), entry('two'), entry('old', { authorizedAt: Date.now() - 40 * DAY })]), s = await make(store);
+  const store = makeStore(saved({ accountId: 'one' }), [entry('one'), entry('two'), entry('old', { authorizedAt: Date.now() - 200 * DAY })]), s = await make(store);
   const list = await s.accounts(); assert.equal(list[2].expired, true); assert.equal(list[0].images.length, 0);
   assert.equal(s.status().clientId, 'b'.repeat(32), 'a session saved before 2.0 finds its client through its account');
   await assert.rejects(s.switchTo('old'), /expired/);
@@ -94,6 +95,25 @@ test('accounts verify identity on switching and never activate the wrong one', a
   route = () => ok({ id: 'two', images: [{ url: 'https://evil.example/x.png' }, { url: 'https://i.scdn.co/image/a' }] });
   assert.equal((await s.switchTo('two')).images.length, 1); assert.equal(store.session.access_token, 'token-two');
   assert.equal(requests.at(-1).headers.Authorization, 'Bearer token-two');
+});
+test('disconnecting forgets the account; a refused sign-in stays listed as needing a new one', async () => {
+  const entry = (id) => ({ profile: { id, display_name: id, images: [] }, clientId: 'b'.repeat(32), session: saved() });
+  const store = makeStore(saved({ accountId: 'one', expires: 0 }), [entry('one'), entry('two')]), s = await make(store);
+  route = () => ok({ error: 'invalid_grant' }, 400); await assert.rejects(s.loadProfile(), /expired/);
+  assert.deepEqual((await s.accounts()).map((a) => a.expired), [true, false]); await assert.rejects(s.switchTo('one'), /expired/);
+  const other = makeStore(saved({ accountId: 'one' }), [entry('one'), entry('two')]), t = await make(other);
+  await t.disconnect(); assert.deepEqual(other.accounts.map((a) => a.profile.id), ['two']); assert.equal(other.session, null); assert.equal(t.status().connected, false);
+});
+test('disconnecting forgets the account when the session does not say whose it is', async () => {
+  const entry = { profile: { id: 'one', display_name: 'One', images: [] }, clientId: 'b'.repeat(32), session: saved() }, other = structuredClone(entry);
+  Object.assign(other.profile, { id: 'two' }); other.session.refresh_token = 'theirs';
+  const store = makeStore(saved(), [entry, other]), s = await make(store);
+  route = () => { throw new Error('offline'); };
+  await s.disconnect(); assert.deepEqual(store.accounts.map((a) => a.profile.id), ['two']);
+});
+test('server trouble comes with advice', async () => {
+  const s = await make(makeStore(saved())); route = () => ok({}, 502);
+  await assert.rejects(s.create({ name: 'N' }), /Wait a minute, then try again/); route = () => ok({}, 400); await assert.rejects(s.create({ name: 'N' }), /Try again/);
 });
 test('signing in again replaces a saved account instead of duplicating it', async () => {
   const store = makeStore(saved()), s = await make(store); route = () => ok({ id: 'one', display_name: 'One' });
@@ -129,6 +149,7 @@ const page = async (store = makeStore(saved())) => {
 const service = (state) => (url, options) => {
   const body = options.body && JSON.parse(options.body);
   if (url.endsWith('/me')) return ok({ id: 'me' });
+  if (options.method === 'PUT' && /playlists\/\w+$/.test(url)) { if (state.lost) return ok({}, 404); state.name = body.name; return ok({}); }
   if (url.endsWith('/me/playlists')) { state.created++; return ok({ id: 'P' + state.created }, 201); }
   if (state.fail?.()) return ok({}, 500);
   if (options.method === 'PUT') state.items = [...body.uris]; else state.items.push(...body.uris);
@@ -139,12 +160,21 @@ test('an interrupted save continues the same playlist with no repeats', async ()
   route = service(state); state.fail = () => ++n === 2;
   const plan = { name: 'Mix', uris, onJob: (j) => { job = j; } };
   await assert.rejects(s.save(plan)); assert.equal(state.created, 1);
-  state.fail = null; const result = await s.save({ ...plan, job });
+  state.fail = null; const result = await s.save({ ...plan, job }); assert.equal(result.continued, true);
   assert.equal(state.created, 1); assert.deepEqual(state.items, uris); assert.match(result.url, /playlist\/P1$/);
   assert.equal((await s.save({ ...plan, job })).already, true, 'saving again says so'); assert.deepEqual(state.items, uris, 'and changes nothing');
   await s.save({ ...plan, job, name: 'Another' }); assert.equal(state.created, 2);
   await assert.rejects(s.save({ ...plan, uris: [] }), /None of these/);
   assert.ok(!(localStorage.dump() + sessionStorage.dump()).includes('access'), 'the page stores no tokens');
+});
+test('after a failed save, a changed song list goes into the playlist that was already made', async () => {
+  const { s } = await page(), state = { created: 0, items: [], fail: () => true }; let job = null; const onJob = (j) => { job = j; };
+  route = service(state); await assert.rejects(s.save({ name: 'Mix', uris: [uri(1), uri(2)], onJob }), /Try|try/); state.fail = null;
+  const finished = await s.save({ name: 'New name', uris: [uri(3)], job, onJob }); assert.equal(state.created, 1); assert.equal(state.name, 'New name');
+  assert.equal(finished.continued, true, 'say so: it may be one the user has deleted, which Spotify does not tell');
+  assert.deepEqual(state.items, [uri(3)]); assert.equal(job.complete, true);
+  state.fail = () => true; await assert.rejects(s.save({ name: 'Third', uris: [uri(4)], job, onJob })); state.fail = null; state.lost = true; // deleted on Spotify in between
+  assert.equal((await s.save({ name: 'Third', uris: [uri(5)], job, onJob })).continued, false); assert.equal(state.created, 3);
 });
 test('songs are found by link, then careful search, then free lookup; misses are listed', async () => {
   const { s } = await page(), tracks = [{ title: 'Has', artist: 'A', uri: uri(1) }, { title: 'Found', artist: 'A' }, { title: 'Gone', artist: 'A' }, { title: 'Free', artist: 'A' }];

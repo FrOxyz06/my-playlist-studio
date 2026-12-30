@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { alternatives, compose } from '../src/core/compose.js';
+import { blend } from '../src/core/blend.js';
+import { alternatives, compose, remembering } from '../src/core/compose.js';
 import { anchors, mergeCandidates } from '../src/core/discover.js';
 import { createEngine } from '../src/core/engine.js';
 import { backtest } from '../src/core/evaluate.js';
 import { addPlays, emptyLibrary } from '../src/core/history.js';
-import { ideas, overview, searchLibrary, suspects, timeline } from '../src/core/insights.js';
+import { ideas, overview, suspects, timeline } from '../src/core/insights.js';
+import { searchLibrary } from '../src/core/search.js';
 import { sampleLibrary } from '../src/core/sample.js';
 import { artistKey, fold, songKey, table } from '../src/core/text.js';
 
@@ -27,6 +29,32 @@ test('the same recipe and salt give the same playlist; a new salt changes it', (
   const recipe = { flavor: 'surprise', length: 20, salt: 7 };
   assert.deepEqual(keys(compose(engine, recipe)), keys(compose(engine, recipe)));
   assert.notDeepEqual(keys(compose(engine, recipe)), keys(compose(engine, { ...recipe, salt: 8 })));
+});
+test('Different songs brings other songs for as long as good ones last; locked songs stay', () => {
+  for (const recipe of [{}, { flavor: 'lately' }, { flavor: 'surprise' }, { seeds: [{ type: 'song', ...library.tracks[3] }] }]) {
+    let list = compose(engine, { ...recipe, salt: 1 }), avoid = []; const locked = [{ track: list.tracks[5], index: 5 }], seen = new Set(), few = recipe.flavor === 'lately' || !!recipe.seeds; // this sample has fewer of those
+    for (let salt = 2; salt < 5; salt++) {
+      if (few) seen.clear();
+      list.tracks.forEach((t) => seen.add(t.key)); avoid = remembering(avoid, list.tracks.filter((t) => t.key !== locked[0].track.key && !t.isSeed));
+      list = compose(engine, { ...recipe, salt, avoid, locked });
+      assert.equal(list.tracks[5].key, locked[0].track.key); assert.equal(list.tracks.length, 25);
+      assert.equal(list.tracks.filter((t) => !t.locked && !t.isSeed && seen.has(t.key)).length, 0, JSON.stringify(recipe)); assert.ok(few || !list.notes.some((n) => n.kind === 'repeats'));
+    }
+  }
+});
+test('a history too small for other songs repeats the longest unseen first, and says so', () => {
+  const small = build(Array.from({ length: 12 }, (_, i) => ['Band ' + i, 'Song ' + i, i + 1])), first = compose(small, { length: 5 }), second = compose(small, { length: 5, salt: 2, avoid: remembering([], first.tracks) });
+  assert.ok(second.tracks.every((t) => !keys(first).includes(t.key)));
+  const third = compose(small, { length: 5, salt: 3, avoid: remembering(remembering([], first.tracks), second.tracks) });
+  assert.equal(third.tracks.length, 5); assert.ok(third.tracks.every((t) => !keys(second).includes(t.key)), 'nothing from the list just seen'); assert.ok(third.notes.some((n) => n.kind === 'repeats' && n.count === 3));
+  assert.deepEqual(remembering(['a', 'b', 'c'], [{ key: 'a' }]), ['b', 'c', 'a']);
+});
+test('a blend and new music move on to other songs too', () => {
+  const friend = { name: 'Sam', songs: Array.from({ length: 60 }, (_, i) => ({ key: 'band' + i + '|theirs' + i, title: 'Theirs ' + i, artist: 'Band ' + i, strength: 1 + (i % 9) })) }, recipe = { length: 20, perArtist: 3, seeds: [], exclude: [] };
+  const one = blend(engine, friend, { ...recipe, salt: 1 }), two = blend(engine, friend, { ...recipe, salt: 2, avoid: remembering([], one) }), before = new Set(one.map((t) => t.key));
+  assert.equal(two.length, 20); assert.equal(two.filter((t) => before.has(t.key)).length, 0);
+  const pool = Array.from({ length: 60 }, (_, i) => ({ key: 'n' + i + '|s' + i, title: 'S' + i, artist: 'N' + i, score: 1 - i / 100 })), a = compose(engine, { newness: 1 }, pool), b = compose(engine, { newness: 1, salt: 2, avoid: remembering([], a.tracks) }, pool);
+  assert.equal(b.tracks.filter((t) => t.isNew).length, 25); assert.equal(b.tracks.filter((t) => keys(a).includes(t.key)).length, 0);
 });
 test('forgotten holds only songs unplayed for sixty days; lately holds recent ones', () => {
   const last = (t) => engine.profile.last[engine.index.get(t.key)];
@@ -108,7 +136,7 @@ test('skips do not count as liking a song', () => {
 test('short history is reported, never padded with repeats', () => {
   const result = compose(build([['A', 'One', 1], ['B', 'Two', 2]]), { length: 10 });
   assert.equal(result.tracks.length, 2);
-  assert.deepEqual(result.notes[0], { kind: 'short', wanted: 10, got: 2 });
+  assert.deepEqual(result.notes[0], { kind: 'short', wanted: 10, got: 2, capped: false });
   assert.equal(compose(build([]), {}).tracks.length, 0);
 });
 test('artists are never back to back when it can be avoided', () => {

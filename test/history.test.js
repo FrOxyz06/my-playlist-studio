@@ -66,6 +66,13 @@ function zip(entries, { lie } = {}) {
 }
 const readHistoryZip = (buffer) => Array.fromAsync(readZip(buffer));
 const HISTORY = { name: 'MyData/StreamingHistory_music_0.json', text: '[{"trackName":"Song"}]' };
+test('a history file inside a ZIP is read whatever it was saved as', async () => {
+  const text = '[{"trackName":"Déjà Vu","artistName":"Beyoncé"}]';
+  for (const saved of [Buffer.from(text), Buffer.from('\ufeff' + text, 'utf16le'), Buffer.from(text, 'latin1')]) for (const method of [0, 8]) {
+    const [found] = await readHistoryZip(zip([{ name: HISTORY.name, text: saved, method }]));
+    assert.equal(JSON.parse(found.text)[0].artistName, 'Beyoncé');
+  }
+});
 test('a Spotify ZIP gives only listening history, never identity or payment files', async () => {
   for (const method of [0, 8]) {
     const found = await readHistoryZip(zip([{ name: 'MyData/Payments.json', text: '{"card":1}' }, { ...HISTORY, method }, { name: 'MyData/Identity.json', text: '{}' }]));

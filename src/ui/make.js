@@ -1,8 +1,11 @@
-import { MOMENTS } from '../core/compose.js';
+import { MOMENTS, remembering } from '../core/compose.js';
+import { arrange } from '../core/search.js';
 import { encodePlaylist, spotifyUrl, toCsv, toLinks } from '../core/share.js';
 import { artistKey, fold, songKey } from '../core/text.js';
 import { button, clock, download, duration, h, icon, iconButton, keepFocus, menu, plural, popover, segmented, select, field, toast } from './kit.js';
 import { addPlaylist, ask, catalog, colorOf, keep, nameFor, newRecipe, online, periodName, periodSelect, recentStarts, removePlaylist, saveSoon, state } from './state.js';
+import { widen } from './advice.js';
+import { createQueue } from './queue.js';
 import { sleeve } from './sleeve.js';
 import { askOnline, openShared, openSearch } from './app.js';
 import { sendToSpotify, sendToYouTube } from './send.js';
@@ -37,8 +40,9 @@ export function update(changes, { fresh = false } = {}) {
   if (!state.summary.ready && !(changes.seeds || (fresh ? [] : playlist.recipe.seeds)).length) { state.draft = null; removePlaylist('draft'); return page.go(); }
   remember();
   if (fresh) { playlist.tracks = []; playlist.recipe = newRecipe({ length: playlist.recipe.length, perArtist: playlist.recipe.perArtist }); playlist.named = false; playlist.sent = {}; }
-  Object.assign(playlist.recipe, changes);
+  Object.assign(playlist.recipe, { avoid: [] }, changes); // another recipe may bring back any song
   playlist.stale = true;
+  save(); // at once, so a window closed during a slow search opens with this choice and builds it then
   drawRecipe();
   recompose();
 }
@@ -51,6 +55,7 @@ export function startWith(changes, go) {
 function replaceDraft(draft, go) {
   const old = state.draft;
   state.draft = draft;
+  saveSoon(draft);
   go();
   if (old?.tracks.length) toast('Started a new playlist.', { label: 'Bring back the last one', run: () => { state.draft = old; saveSoon(old); go(); } });
 }
@@ -103,7 +108,9 @@ function again() {
   remember();
   const { recipe, tracks } = current();
   ask('shown', { keys: tracks.filter((t) => !t.locked && !t.isSeed).map((t) => t.key) });
+  recipe.avoid = remembering(recipe.avoid, tracks.filter((t) => !t.locked && !t.isSeed));
   recipe.salt++; current().stale = true;
+  save();
   compose();
 }
 
@@ -116,7 +123,12 @@ function describeNote(n) {
   if (n.kind === 'offline') return note('alert', state.summary.ready ? 'The music databases could not be reached, so these are all songs you know.' : 'The music databases could not be reached.', button('Try again', recompose));
   if (n.kind === 'sample') return note('search', 'The sample listener is fictional, so there is nothing real to discover from. Import your own history to find new music.');
   if (n.kind === 'few-new') return note('search', n.got ? 'Found ' + n.got + ' of ' + n.wanted + ' new songs for this mix. The rest are songs you know.' : 'No new songs were found for this mix. Try another starting song.');
-  if (n.kind === 'short') return note('alert', n.got ? 'Your history has ' + plural(n.got, 'song') + ' for this, not ' + n.wanted + '. A wider period or more songs per artist gives more.' : 'Nothing in your history fits this yet. Try a wider period or fewer choices.');
+  if (n.kind === 'short') {
+    if (!n.got) return note('alert', 'Nothing in your history fits this yet. Try a wider period or fewer choices.');
+    return note('alert', 'Your history has ' + plural(n.got, 'song') + ' for this, not ' + n.wanted + '.' + widen(current().recipe, n.capped));
+  }
+  if (n.kind === 'repeats' && n.count > n.total / 10 && current().tracks.length)
+    return note('again', 'You have seen the songs that fit best, so ' + plural(n.count, 'song') + ' came back.');
   return null;
 }
 
@@ -128,8 +140,15 @@ function recipeBar() {
   const at = Math.round(recipe.newness * 4), out = h('output', {}, NEW[at]);
   const range = h('input', { type: 'range', min: 0, max: 4, step: 1, value: at, 'aria-label': 'New music', 'aria-valuetext': NEW[at], vars: { '--fill': at * 25 + '%' },
     onInput: () => { out.textContent = NEW[range.value]; range.style.setProperty('--fill', range.value * 25 + '%'); range.setAttribute('aria-valuetext', NEW[range.value]); }, onChange: () => update({ newness: range.value / 4 }) });
-  const resize = (length) => update({ length: Math.max(1, Math.min(200, Math.round(length) || recipe.length)) }), known = state.summary.ready;
-  const other = !LENGTHS.includes(recipe.length), size = h('input', { type: 'number', min: 1, max: 200, value: other ? recipe.length : '', placeholder: 'Other', class: other ? 'chosen' : '', 'aria-label': 'Another number of songs', title: 'Type any number up to 200', onChange: () => { if (size.value && +size.value !== recipe.length) resize(+size.value); else drawRecipe(); }, onFocus: () => size.select(), onKeydown: (e) => { if (e.key === 'Enter') size.blur(); } });
+  const resize = (length) => {
+    if (!(length >= 1 && length <= 200)) toast('A playlist holds 1 to 200 songs.');
+    const next = Math.min(200, Math.round(length));
+    next >= 1 && next !== recipe.length ? update({ length: next }) : drawRecipe();
+  }, known = state.summary.ready;
+  const other = !LENGTHS.includes(recipe.length), size = h('input', { type: 'number', min: 1, max: 200, value: other ? recipe.length : '', placeholder: 'Other',
+    class: other ? 'chosen' : '', 'aria-label': 'Another number of songs', title: 'Type any number up to 200',
+    onChange: () => { if (size.value) resize(+size.value); else drawRecipe(); },
+    onFocus: () => size.select(), onKeydown: (e) => { if (e.key === 'Enter') size.blur(); } });
   const lengths = segmented('length', 'Length', LENGTHS.map((n) => [n, String(n)]), recipe.length, resize);
   lengths.classList.add('length'); lengths.append(size);
   const extra = [recipe.moment, recipe.perArtist !== 3, recipe.order !== 'flow', recipe.adventure !== 0.5, recipe.onlySeeds].filter(Boolean).length;
@@ -205,14 +224,17 @@ export function startField(recipe = current().recipe, pick = null) {
     }
     const { songs, artists, genres } = await ask('search', { query });
     if (late()) return;
-    const mine = ['', [...artists.slice(0, 3).map(artistItem), ...songs.slice(0, 6).map(songItem), ...genres.map((g) => ({ glyph: 'tag', title: g, detail: 'Genre', seed: { type: 'genre', name: g } }))]];
+    const genreItem = (g) => ({ glyph: 'tag', title: g, detail: 'Genre', seed: { type: 'genre', name: g } });
+    const mine = ['', [...artists.slice(0, 3).map(artistItem), ...songs.slice(0, 6).map(songItem), ...genres.map(genreItem)]];
     const more = everywhere(query, songs, late, () => input.focus());
-    draw([mine, ['', more.offer ? [more.offer] : []]], more.waiting || (mine[1].length || more.offer ? '' : known ? 'Nothing in your history matches “' + query + '”.' : 'Keep typing the name of a song'));
+    const nothing = mine[1].length || more.offer ? '' : known ? 'Nothing in your history matches “' + query + '”.' : 'Keep typing the name of a song';
+    draw([...arrange(query, mine), ['', more.offer ? [more.offer] : []]], more.waiting || nothing);
     mark(items.length ? 0 : -1);
     const { found, problem } = await more.result;
     if (late() || more.offer || !more.waiting) return;
-    draw([mine, [more.title, found.map(songItem)]], problem || (mine[1].length || found.length ? '' : 'Nothing matches “' + query + '”.'));
-    mark(items.length ? Math.max(0, Math.min(active, items.length - 1)) : -1);
+    const chosen = active > 0 && items[active]; // moved to on purpose, so it stays chosen where it lands
+    draw(arrange(query, mine, [more.title, found.map(songItem)]), problem || (mine[1].length || found.length ? '' : 'Nothing matches “' + query + '”.'));
+    mark(items.length ? Math.max(0, items.indexOf(chosen)) : -1);
   }
   input.addEventListener('input', show); input.addEventListener('focus', () => { if (!quiet) show(); }); input.addEventListener('blur', close);
   input.addEventListener('click', () => { if (results.hidden) show(); });
@@ -233,13 +255,27 @@ function quietly(change) {
   quiet = true;
   try { change(); page.start?.querySelector('input')?.focus(); } finally { quiet = false; }
 }
-export const songItem = (t) => ({ glyph: 'song', title: t.title, detail: t.artist, plays: t.plays, seed: { type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.uri, ...(t.durationMs ? { durationMs: t.durationMs } : {}) } });
-const artistItem = (a) => ({ glyph: 'artist', title: a.name, detail: 'Artist', plays: a.plays, seed: { type: 'artist', key: a.key, name: a.name } });
+export const songItem = ({ key, title, artist, uri, durationMs, plays, near }) =>
+  ({ glyph: 'song', title, detail: artist, plays, near, seed: { type: 'song', key, title, artist, uri, ...(durationMs ? { durationMs } : {}) } });
+const artistItem = ({ key, name, plays, near }) => ({ glyph: 'artist', title: name, detail: 'Artist', plays, near, seed: { type: 'artist', key, name } });
 
 /* Playlist */
 /** Lives as long as the page, so a playlist arriving mid-word never takes the name away from whoever is typing it. */
 function nameField(playlist) {
-  const name = h('textarea', { class: 'name', rows: 1, 'aria-label': 'Playlist name', maxLength: 100, spellcheck: false, onChange: () => { remember(); const typed = name.value.replace(/\s+/g, ' ').trim(); playlist.named = !!typed; playlist.name = typed || nameFor(playlist.recipe); name.value = playlist.name; save(playlist); }, onKeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); name.blur(); } } });
+  let before = null; // how it was when typing began, so undo takes back the whole name and not one letter
+  const take = () => {
+    if (!before) { remember(); before = history.at(-1); }
+    const typed = name.value.replace(/\s+/g, ' ').trim();
+    playlist.named = !!typed; playlist.name = typed || nameFor(playlist.recipe);
+    save(playlist);
+  };
+  const leave = () => {
+    if (before && before.name === playlist.name) { playlist.named = before.named; if (history.at(-1) === before) history.pop(); }
+    before = null; name.value = playlist.name;
+  };
+  // Saved while typing: a window closed in the middle of a word keeps the word.
+  const name = h('textarea', { class: 'name', rows: 1, 'aria-label': 'Playlist name', maxLength: 100, spellcheck: false, onInput: take,
+    onChange: () => { take(); leave(); }, onBlur: leave, onKeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); name.blur(); } } });
   return name;
 }
 /** Narrows the list on screen. The playlist itself does not change. */
@@ -261,7 +297,8 @@ function drawPlaylist() {
   if (document.activeElement !== page.name) page.name.value = playlist.name;
   if (!page.head.firstChild) { page.head.append(page.sleeve.root, h('div', { class: 'about' }, page.start, page.name, h('p', { class: 'meta figures' }), h('div', { class: 'actions' }))); page.tools.append(h('div', { class: 'change' }), page.find); }
   page.sleeve.show(tracks, online.on(), online.on() || state.summary.sample || !tracks.length ? null : button('Show covers', () => askOnline(drawPlaylist), { glyph: 'image' }));
-  page.head.querySelector('.meta').textContent = tracks.length ? [plural(tracks.length, 'song'), duration(total), plural(artists, 'artist'), fresh && fresh + ' new to you'].filter(Boolean).join(', ') : isDraft() && !page.result ? '' : 'No songs yet';
+  const facts = [plural(tracks.length, 'song'), duration(total), plural(artists, 'artist'), fresh && fresh + ' new to you'].filter(Boolean);
+  page.head.querySelector('.meta').textContent = tracks.length ? facts.join(', ') : isDraft() && !page.result ? '' : 'No songs';
   const actions = () => page.head.querySelector('.actions');
   keepFocus(actions, () => actions().replaceWith(h('div', { class: 'actions' },
       button('Send to Spotify', () => sendToSpotify(playlist, () => save(playlist)), { kind: 'primary', disabled: !tracks.length }),
@@ -270,33 +307,46 @@ function drawPlaylist() {
       button('Share or export', (e) => menu(e.currentTarget, exports(playlist), { label: 'Share or export' }), { 'aria-haspopup': 'menu', disabled: !tracks.length }),
       iconButton('More', 'more', (e) => more(e.currentTarget), { 'aria-haspopup': 'menu' }))));
   const change = () => page.tools.firstChild;
-  keepFocus(change, () => change().replaceWith(h('div', { class: 'change' }, isDraft() ? button('Different songs', again, { glyph: 'again', disabled: !tracks.length }) : button('Make another like this', () => replaceDraft({ id: 'draft', name: '', recipe: { ...newRecipe(), ...playlist.recipe, salt: Date.now() % 1e6, exclude: [] }, tracks: [], sent: {} }, page.go), { glyph: 'again' }))));
+  const another = () => {
+    const recipe = { ...newRecipe(), ...playlist.recipe, salt: Date.now() % 1e6, exclude: [], avoid: remembering([], playlist.tracks) };
+    replaceDraft({ id: 'draft', name: '', recipe, tracks: [], sent: {} }, page.go);
+  };
+  keepFocus(change, () => change().replaceWith(h('div', { class: 'change' }, isDraft()
+    ? button('Different songs', again, { glyph: 'again', disabled: !tracks.length })
+    : button('Make another like this', another, { glyph: 'again' }))));
   page.notes.replaceChildren(...(isDraft() ? (page.result || []).map(describeNote).filter(Boolean) : []));
   page.list.replaceChildren(...tracks.map(row));
-  page.foot.replaceChildren(...(tracks.length ? [button('Add a song', pickSong, { glyph: 'plus' }), online.on() && h('span', { class: 'hint' }, 'Covers from Spotify and the Cover Art Archive')].filter(Boolean) : []));
+  const below = () => [button('Add a song', pickSong, { glyph: 'plus' }), online.on() && h('span', { class: 'hint' }, 'Covers from Spotify and the Cover Art Archive')];
+  page.foot.replaceChildren(...(tracks.length ? below().filter(Boolean) : page.drawn || !isDraft() ? [emptied()] : []));
+  page.drawn ||= tracks.length > 0;
   if (tracks.length < 8) page.find.value = '';
   filterSongs();
   if (focus) page.list.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
+/** Every song was taken out. Say what can be done next instead of leaving the page blank. */
+const emptied = () => h('div', { class: 'empty' }, h('h2', {}, 'No songs here'), h('div', { class: 'row' },
+  button('Add a song', pickSong, { kind: 'primary', glyph: 'plus' }),
+  isDraft() && (state.summary.ready || current().recipe.seeds.length > 0) && button('Fill it again', recompose, { glyph: 'again' }),
+  history.length > 0 && button('Undo', undo)));
 export const onNavigate = (go) => { if (page) page.go = go; };
 
 /**
  * A loaded picture for a song, or null. The quick source answers first. With `patient`, the connected Spotify and the slow
  * archive fill in what it lacks, one song at a time. Nothing is asked once it is no longer `wanted`.
  */
-let archiveLine = Promise.resolve();
+const quickLine = createQueue(3), archiveLine = createQueue(1); // the browser allows six requests at once, and searching needs some
 async function coverOf(track, wanted = () => true, patient = true) {
   const get = (src) => new Promise((done) => { const image = new Image(); image.decoding = 'async'; image.alt = ''; image.onload = () => done(image); image.onerror = () => done(null); image.src = src; });
   if (!catalog.hasCover(track)) {
     if (!online.on()) return null;
-    const quick = await get('/api/artwork?' + new URLSearchParams({ artist: track.artist, title: track.title, ...(track.uri && { uri: track.uri }) }));
+    const which = new URLSearchParams({ artist: track.artist, title: track.title, ...(track.uri && { uri: track.uri }) });
+    const quick = await quickLine(() => get('/api/artwork?' + which), wanted);
     if (quick || !patient || !wanted()) return quick;
   }
   const url = await catalog.cover(track), own = url && wanted() && await get(url);
   if (own || !online.on() || !wanted()) return own || null;
-  const answer = archiveLine.then(() => (wanted() && online.on() ? get('/api/artwork?' + new URLSearchParams({ artist: track.artist, title: track.title, from: 'archive' })) : null));
-  archiveLine = answer;
-  return answer;
+  const slow = new URLSearchParams({ artist: track.artist, title: track.title, from: 'archive' });
+  return archiveLine(() => get('/api/artwork?' + slow), () => wanted() && online.on());
 }
 /** `ready` shows only a cover that is already here, for lists that change with every letter typed. */
 export function art(track, { ready = false } = {}) {
@@ -349,11 +399,11 @@ function wireList(list) {
     if (run) { e.preventDefault(); run(); }
   });
   list.addEventListener('contextmenu', (e) => { const i = at(e); if (i >= 0) { e.preventDefault(); rowMenu(i, list.children[i].querySelector('.track-actions > :last-child')); } });
-  let from = -1;
+  let from = -1; // a song takes the place of the row it is dropped on, so every place can be reached, first and last too
   list.addEventListener('dragstart', (e) => { from = at(e); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', current().tracks[from]?.title || ''); e.target.classList.add('dragging'); });
-  list.addEventListener('dragover', (e) => { if (from < 0) return; e.preventDefault(); list.querySelector('.drop')?.classList.remove('drop'); e.target.closest('.track')?.classList.add('drop'); });
-  list.addEventListener('drop', (e) => { if (from < 0) return; e.preventDefault(); e.stopPropagation(); const to = at(e); if (to >= 0 && to !== from) move(from, to > from ? to - 1 : to); });
-  list.addEventListener('dragend', () => { from = -1; list.querySelectorAll('.dragging, .drop').forEach((n) => n.classList.remove('dragging', 'drop')); });
+  list.addEventListener('dragover', (e) => { if (from < 0) return; e.preventDefault(); list.querySelector('.landing')?.classList.remove('landing', 'below'); const to = at(e); if (to >= 0 && to !== from) list.children[to].classList.add('landing', ...(to > from ? ['below'] : [])); });
+  list.addEventListener('drop', (e) => { if (from < 0) return; e.preventDefault(); e.stopPropagation(); const to = at(e); if (to >= 0) move(from, to); });
+  list.addEventListener('dragend', () => { from = -1; list.querySelectorAll('.dragging, .landing').forEach((n) => n.classList.remove('dragging', 'landing', 'below')); });
 }
 function focusRow(i, step = 0) {
   const rows = [...page.list.children];
@@ -410,9 +460,14 @@ function rowMenu(i, anchor) {
   ], { align: 'end', label: track.title });
 }
 async function keepIt() {
-  const saved = await keep(current());
-  page.open(saved.id);
-  toast('Kept in your playlists.');
+  const here = page;
+  if (here.keeping) return; // a double click keeps one playlist
+  here.keeping = true;
+  try {
+    const saved = await keep(current());
+    here.open(saved.id);
+    toast('Kept in your playlists.');
+  } catch { toast('This playlist could not be kept. Try again.'); } finally { here.keeping = false; }
 }
 export const onOpen = (open) => { if (page) page.open = open; };
 
