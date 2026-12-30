@@ -184,7 +184,8 @@ export function createSongs({ begin, polite, json, patiently, cached, known, tog
    */
   const editionOf = (group, name) => cached('group-album', group + '\n' + name, async () => {
     const question = MUSICBRAINZ + 'release?' + new URLSearchParams({ 'release-group': group, inc: 'url-rels', limit: '100', fmt: 'json' });
-    const urls = ((await patiently(question, { lane: 'covers' }))?.releases || []).flatMap((r) => (r.relations || []).map((l) => l.url?.resource || ''));
+    // Asked once: when MusicBrainz is busy, the archive is there before it, and the list of an artist's albums needs it more.
+    const urls = ((await json(question, { lane: 'covers' }))?.releases || []).flatMap((r) => (r.relations || []).map((l) => l.url?.resource || ''));
     const ids = urls.map((url) => /^https:\/\/open\.spotify\.com\/album\/([A-Za-z0-9]{22})$/.exec(url)?.[1]).filter(Boolean);
     return onSpotify(squash(name), [...new Set(ids)], true);
   });
