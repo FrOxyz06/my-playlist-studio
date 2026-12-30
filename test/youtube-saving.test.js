@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { A, B, C, harness, no, ok, plan } from './youtube-stand-in.js';
+import { after, merge } from '../src/core/saving.js';
 const { nextStep, tidy } = createRequire(import.meta.url)('../desktop/youtube-saving.cjs');
 
 const D = 'ddddddddddd', MARK = 'playlist-one', DAY = 86400000, marked = { ...plan, mark: MARK };
@@ -9,13 +10,12 @@ const known = (what) => (e) => e.known === what;
 
 test('any list is brought to the plan with the fewest changes, and strangers’ songs stay', () => {
   const work = (start, ids, placed = []) => {
-    const now = start.map((video, i) => ({ item: 'i' + i, video })); let count = 0;
-    for (let s; (s = nextStep(now, { ids, placed })); count++) {
-      assert.ok(count < 100, 'it ends');
-      if (s.add) now.splice(s.at, 0, { item: 'new' + count, video: s.add });
-      else if (s.move) { now.splice(s.from, 1); now.splice(s.at, 0, s.move); } else now.splice(s.from, 1);
+    let now = start.map((id, i) => ({ item: 'i' + i, id })), count = 0;
+    const target = merge(now, { ids, placed });
+    for (let s; (s = nextStep(now, target)); count++) {
+      assert.ok(count < 100, 'it ends'); now = after(now, s.step, s.value); s.value.item ??= 'new' + count;
     }
-    return { list: now.map((x) => x.video), count };
+    return { list: now.map((x) => x.id), count };
   };
   assert.deepEqual(work([], ['a', 'b', 'c']), { list: ['a', 'b', 'c'], count: 3 });
   assert.deepEqual(work(['a', 'b', 'c', 'd'], ['d', 'a', 'b', 'c']), { list: ['d', 'a', 'b', 'c'], count: 1 });
@@ -31,7 +31,7 @@ test('saving the same playlist again does nothing; a changed one is updated only
   const changed = { ...marked, ids: [C, D, A] };
   await assert.rejects(s.save(changed), known('saved')); assert.equal(h.creates, 1);
   h.put('theirownone'); // added on YouTube by hand
-  const updated = await s.save({ ...changed, mode: 'update' });
+  const updated = await s.save({ ...changed, mode: 'update', theirs: 'keep' });
   assert.equal(h.creates, 1); assert.equal(updated.url, first.url); assert.equal(updated.updated, true);
   assert.deepEqual(h.stored, [C, D, A, 'theirownone']);
   h.start(); assert.deepEqual((await h.service.status({ mark: MARK })).saved.ids, [C, D, A], 'remembered after a restart');
@@ -51,7 +51,7 @@ test('an interrupted update continues where it stopped', async () => {
 test('a playlist deleted on YouTube is reported, not silently made again', async () => {
   const h = harness(), s = await h.connect(); await s.save(marked); h.gone = true;
   await assert.rejects(s.save({ ...marked, ids: [A], mode: 'update' }), known('gone')); assert.equal(h.creates, 1);
-  const { saved, unfinished } = await s.status({ mark: MARK }); assert.equal(saved, null); assert.equal(unfinished, null);
+  const { saved, unfinished } = await s.status({ mark: MARK }); assert.equal(saved.name, plan.name, 'and it is still known'); assert.equal(unfinished, null);
 });
 test('one refused video never blocks the rest, whatever reason YouTube gives', async () => {
   for (const [status, reason] of [[404, 'videoNotFound'], [403, 'forbidden'], [403, 'playlistItemsNotAccessible'], [400, 'failedPrecondition'], [400, 'somethingNew']]) {
@@ -85,8 +85,8 @@ test('a playlist whose creation was never confirmed is found again and filled', 
 });
 test('if it was never made, continuing makes it, once', async () => {
   let cut = true; const h = harness({ create: () => { if (cut) throw new Error('cut off'); return null; } }), s = await h.connect(); await assert.rejects(s.save(marked), known('uncertain'));
-  const state = JSON.parse(h.saved); state.jobs.channel.started -= 130000; h.saved = JSON.stringify(state); h.start(); cut = false;
-  await assert.rejects(h.service.resume(), known('absent')); await h.service.resume(); assert.deepEqual(h.stored, plan.ids); assert.equal(h.creates, 2);
+  const state = JSON.parse(h.saved); state.saved['channel/' + MARK].doubt.at -= 130000; h.saved = JSON.stringify(state); h.start(); cut = false;
+  await h.service.resume(); assert.deepEqual(h.stored, plan.ids); assert.equal(h.creates, 2);
 });
 test('being offline is noticed before anything is created', async () => {
   const h = harness(), s = await h.connect(); h.offline = true;
@@ -113,7 +113,7 @@ test('a week after disconnecting nothing about that channel is left; before that
 });
 test('an unfinished save from an earlier version is carried over', async () => {
   const h = harness(), s = await h.connect(); h.put(A); const state = JSON.parse(h.saved);
-  delete state.jobs; state.job = { print: 'x', name: 'Old', privacy: 'private', ids: [A, B], channel: 'channel', id: 'PLold', done: 1, complete: false, uncertain: false, check: false, skipped: [] };
+  state.saved = {}; state.job = { print: 'x', name: 'Old', privacy: 'private', ids: [A, B], channel: 'channel', id: 'PLold', done: 1, complete: false, uncertain: false, check: false, skipped: [] };
   h.saved = JSON.stringify(state); h.start(); assert.equal((await h.service.status()).unfinished.name, 'Old'); await h.service.resume(); assert.deepEqual(h.stored, [A, B]); assert.equal(h.creates, 0);
 });
 test('YouTube not being switched on for the project is explained as the missing step', async () => {

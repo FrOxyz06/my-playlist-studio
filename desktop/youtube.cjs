@@ -1,6 +1,6 @@
 'use strict';
 const crypto = require('node:crypto'), http = require('node:http');
-const { createSaving, tidy } = require('./youtube-saving.cjs');
+const { address, tidy, youtubeService } = require('./youtube-saving.cjs');
 
 const SCOPE = 'https://www.googleapis.com/auth/youtube';
 const VIDEO = /^[\w-]{11}$/;
@@ -17,21 +17,37 @@ const quotaDay = (now = Date.now()) => new Date(now).toLocaleDateString('en-CA',
 
 /**
  * YouTube sign-in, search and playlist saving. Runs in Electron's main process, so tokens never reach the page.
- * `store` keeps { config, session, jobs, saved, left, usage } encrypted on disk, which lets an interrupted save resume after a restart.
+ * `store` keeps { config, session, saved, left, usage } encrypted on disk, so an interrupted save resumes after a restart. `saved` has one
+ * record per channel and playlist, as described in src/core/saving.js.
  */
 function createYouTube({ fetch: request = globalThis.fetch, openExternal, store = memoryStore(), makeServer = http.createServer, authTimeout = 180000, wait = (ms) => new Promise((r) => setTimeout(r, ms)), onProgress = () => {} } = {}) {
   let state = null, access = null, auth = null, busy = false, cancelAuth = null;
 
   const persist = () => store.save(state);
+  let core = null, saving = null;
   async function ready() {
-    if (state) return state;
-    const stored = await store.load();
-    if (state) return state; // somebody else was asking too
-    state = tidy({ config: null, session: null, usage: null, ...stored });
-    if (stored && JSON.stringify(stored) !== JSON.stringify(state)) await persist().catch(() => {}); // what is too old leaves the disk as well
+    core ??= await import('../src/core/saving.js');
+    saving ??= core.createSaving({ service: youtubeService({ api, taken: () => Object.values(state.saved).map((r) => r.id) }),
+      load: (key) => state.saved[key] || null, store: keep, wait, onProgress });
+    const stored = state ? null : await store.load();
+    state ??= { config: null, session: null, usage: null, ...stored }; // somebody else may have been asking too
+    const before = JSON.stringify(state), now = tidy(state);
+    if (before !== JSON.stringify(now)) { Object.assign(state, now); delete state.job; await persist().catch(() => {}); } // what is too old leaves the disk as well
     return state;
   }
-  const saving = createSaving({ api, channel: () => state.session?.channel.id, getState: () => state, persist, wait, onProgress });
+  /** Records are found by channel and by `mark`, a name the page gives each playlist. One without a mark is forgotten when it is done. */
+  const keyOf = (mark) => state.session?.channel.id + '/' + (typeof mark === 'string' ? mark : '');
+  async function keep(key, record) {
+    if (record && (record.want || record.doubt || !key.endsWith('/'))) state.saved[key] = structuredClone(record); else delete state.saved[key];
+    for (const old of Object.keys(state.saved).sort((a, b) => state.saved[b].at - state.saved[a].at).slice(500)) delete state.saved[old];
+    await persist();
+  }
+  /** The key of the save that is under way on this channel, if any. There is one at a time. */
+  const openKey = () => Object.keys(state.saved).find((key) => state.session && key.startsWith(keyOf()) && state.saved[key].want);
+  function saves(mark) {
+    const open = openKey(), { unfinished } = core.summary(state.saved[open], address), { saved } = core.summary(state.saved[keyOf(mark)], address);
+    return { unfinished: unfinished && { ...unfinished, mark: open.split('/')[1] || null }, saved };
+  }
   const usage = () => (state.usage?.day === quotaDay() ? state.usage.searches : 0);
 
   async function status({ mark } = {}) {
@@ -39,14 +55,15 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
     return {
       configured: !!state.config, connected: !!state.session, channel: state.session?.channel.title || null,
       project: state.config?.client_id.match(/^\d+/)?.[0] || null, searchesLeft: Math.max(0, SEARCHES_PER_DAY - usage()),
-      ...saving.status(typeof mark === 'string' ? mark : null),
+      ...saves(mark),
     };
   }
   async function configure(value) {
     await ready();
     if (busy || auth) throw new Error('Finish the current YouTube step first.');
-    state = { ...state, config: parseConfig(value), session: null };
-    access = null;
+    const config = parseConfig(value);
+    await leave(); // the old key's sign-in ends with it
+    state.config = config;
     await persist();
     return status();
   }
@@ -156,13 +173,16 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
     await ready();
     if (busy) throw new Error('Finish the current YouTube step first.');
     cancelAuth?.();
+    await leave();
+    return status();
+  }
+  async function leave() {
     const { refresh, channel } = state.session || {};
     if (channel?.id) state.left[channel.id] = Date.now(); // what was saved there is forgotten a week from now
     state.session = null; access = null;
     await persist();
     // Ask Google to end the sign-in as well. It is already forgotten here, so being offline changes nothing.
     if (refresh) await request('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: refresh }), signal: AbortSignal.timeout(5000) }).catch(() => {});
-    return status();
   }
 
   /** When YouTube says the searches are used up, believe it over the count kept here: the project may be used elsewhere too. */
@@ -197,33 +217,45 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
     return video;
   }
 
-  const MARK = /^[\w-]{8,64}$/;
+  const MARK = /^[\w-]{8,64}$/, THEIRS = [null, 'keep', 'replace'];
   /**
    * Save a playlist. `mark` names it, so saving it again finds the playlist made before. That one is only changed with `mode`
-   * 'update' and only copied with 'new'; without a mode the error says it is already there.
+   * 'update' and only copied with 'new'; without a mode the error says it is already there. When somebody changed it on YouTube the error
+   * says what, and `theirs` is the answer: 'keep' or 'replace'.
    */
-  async function save({ name, privacy = 'private', ids, mark = null, mode = null } = {}) {
+  async function save({ name, privacy = 'private', ids, mark = null, mode = null, theirs = null } = {}) {
     await ready();
     if (busy || auth) throw new Error('A YouTube step is already in progress.');
     const valid = typeof name === 'string' && name.trim() && name.length <= 150 && ['private', 'unlisted', 'public'].includes(privacy)
       && Array.isArray(ids) && ids.length > 0 && ids.length <= 5000 && ids.every((id) => typeof id === 'string' && VIDEO.test(id))
-      && (mark === null || MARK.test(mark)) && [null, 'new', 'update'].includes(mode);
+      && (mark === null || MARK.test(mark)) && [null, 'new', 'update'].includes(mode) && THEIRS.includes(theirs);
     if (!valid) throw new Error('Choose a playlist name and at least one matched video.');
+    const plan = { name: name.trim(), privacy, ids: [...new Set(ids)] };
     return alone(async () => {
       await channelInfo(); // Being offline or signed out shows here, where nothing can be left in doubt.
-      return saving.begin({ name: name.trim(), privacy, ids: [...new Set(ids)], mark, mode }) || saving.run();
+      const key = keyOf(mark), open = openKey(), other = open && (open !== key || (!mark && JSON.stringify(state.saved[open].want) !== JSON.stringify(plan)));
+      if (other) throw Object.assign(new Error('An earlier YouTube save is unfinished. Continue it or stop it first.'), { unfinished: true });
+      return { ...(await saving.save(key, plan, { mode, theirs })), mark };
     });
   }
-  async function resume() {
+  async function resume({ theirs = null } = {}) {
     await ready();
-    if (!saving.pending()) throw new Error('There is no unfinished YouTube save.');
+    const key = openKey();
+    if (!key) throw new Error('There is no unfinished YouTube save.');
     if (busy || auth) throw new Error('A YouTube step is already in progress.');
-    return alone(async () => { await token(); return saving.run(); });
+    if (!THEIRS.includes(theirs)) throw new Error('Unknown YouTube step.');
+    return alone(async () => { await token(); return { ...(await saving.save(key, null, { theirs })), mark: key.split('/')[1] || null }; });
   }
   async function alone(task) { busy = true; try { return await task(); } finally { busy = false; } }
-  async function abandon() { await ready(); if (busy) throw new Error('Finish the current YouTube step first.'); await saving.setAside(); return status(); }
+  async function abandon() {
+    await ready();
+    if (busy) throw new Error('Finish the current YouTube step first.');
+    const key = openKey();
+    if (key) await saving.setAside(key);
+    return status();
+  }
   /** Forget every playlist saved from here, for "Delete everything". The playlists themselves stay on YouTube. */
-  async function forget() { await ready(); Object.assign(state, { jobs: {}, saved: {} }); await persist(); }
+  async function forget() { await ready(); state.saved = {}; await persist(); }
 
   return { status, configure, connect, cancel: () => { cancelAuth?.(); return status(); }, disconnect, search, videos, lookup, save, resume, abandon, forget };
 }

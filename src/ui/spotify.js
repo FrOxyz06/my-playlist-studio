@@ -1,3 +1,4 @@
+import { createSaving, known, summary } from '../core/saving.js';
 import { createSpotifySession, DEFAULT_CLIENT } from '../core/spotify.js';
 import { isTrackUri } from '../core/text.js';
 
@@ -55,55 +56,75 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
     }
     return { uris, missing };
   }
-  const address = (id) => 'https://open.spotify.com/playlist/' + encodeURIComponent(id);
-  /** What an earlier save of this playlist left in the account in use: 'saved', 'half' done, 'uncertain' or nothing. */
-  function earlier(job) {
-    if (!job?.print || (status.profile && JSON.parse(job.print)[0] !== status.profile.id)) return null;
-    const [, name, isPublic, uris] = JSON.parse(job.print);
-    return { state: job.uncertain ? 'uncertain' : job.complete ? 'saved' : 'half', name, isPublic, uris, url: job.id && address(job.id) };
-  }
-  const ask = (known, message) => Object.assign(new Error(message), { known });
-  const UNCERTAIN = 'Spotify did not confirm whether it created the playlist. Look in your Spotify library before you save again.';
-  async function create({ name, isPublic, print, job, onJob }) {
-    await call('loadProfile'); // Being offline shows here, where nothing can be left in doubt.
-    await onJob({ print, id: null, complete: false, uncertain: true }); // kept before asking, so closing the app cannot lead to a second one
-    try { return await call('create', { name, isPublic }); } catch (error) {
-      if (error.ambiguous) throw ask('uncertain', UNCERTAIN);
-      await onJob(job);
-      throw error;
-    }
-  }
-  /** Give the playlist that is already there its new name. Null when it is gone. */
-  const reuse = (id, name, isPublic) => call('rename', { id, name, isPublic }).then(() => id,
-    (error) => { if ([403, 404].includes(error.status)) return null; throw error; });
+
   /**
-   * Create, finish or change a playlist. `job` records what was created, so a retry continues the same one. A playlist that was
-   * saved before is only changed with `mode` 'update' and only copied with 'new'; without a mode the error says what is `known`.
+   * What is known about a playlist on Spotify lives with the playlist, in `sent`: { mark, spotify: { [account]: record } }. An account is
+   * only written down as a code made with the mark, so nothing tells whose it was after disconnecting.
    */
-  async function save({ name, uris, isPublic = false, job = null, mode = null, onJob = () => {}, onProgress = () => {} }) {
+  async function codeOf(mark, account) {
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(mark + '/' + account)));
+    return [...bytes.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  /** Bring `sent` into this shape. Returns it unchanged when there is nothing to do. */
+  async function tidySent(sent) {
+    const old = sent?.spotify;
+    if (sent?.mark && !(old && 'print' in old)) return sent;
+    const next = { ...sent, mark: sent?.mark || crypto.randomUUID(), spotify: {} };
+    if (!old?.print) return next;
+    const [account, name, isPublic, ids] = JSON.parse(old.print), privacy = isPublic ? 'public' : 'private';
+    const plan = { name, privacy, ids }, done = old.complete && !old.uncertain;
+    next.spotify[await codeOf(next.mark, account)] = { id: old.id, seen: old.id && { name, privacy, ids: done ? ids : [] },
+      step: old.id && !done ? { write: ids, at: 0 } : null, doubt: old.uncertain ? { name, privacy, at: 0 } : null, want: done ? null : plan,
+      asked: done ? plan : null, placed: done ? ids : [], refused: [], out: [], loose: false, exact: false, before: null, at: 0 };
+    return next;
+  }
+  const address = (id) => 'https://open.spotify.com/playlist/' + encodeURIComponent(id);
+  const mayLook = () => { if (!status.canRead) throw known('permission',
+    'Before it changes a playlist, the app looks at how it is on Spotify now. That needs one more permission.'); };
+  /** Spotify as src/core/saving.js needs it. It takes whole lists, 100 songs at a time. */
+  const service = {
+    name: 'Spotify', address, fixed: (uri) => !uri || uri.startsWith('spotify:local:'), // these cannot be written back
+    trouble: (error) => (error.status === 404 ? 'missing' : null),
+    create: ({ name, privacy }) => call('create', { name, isPublic: privacy === 'public' }),
+    async find({ name }) { mayLook(); return (await call('lookFor', { name }))[0] || null; },
+    async read(id) {
+      mayLook();
+      const now = await call('look', { id });
+      return now && { name: now.name, privacy: now.privacy, list: now.uris.map((uri) => ({ id: uri, item: null })) };
+    },
+    describe: (id, { name, privacy }) => call('rename', { id, name, isPublic: privacy === 'public' }),
+    next(list, target) {
+      const begun = list.length > 0 && list.length <= target.length && list.every((e, i) => e.id === target[i].id);
+      if (begun && list.length === target.length) return null;
+      const at = begun ? list.length : 0, value = target.slice(at, at + 100);
+      return { step: { write: value.map((e) => e.id), at }, value };
+    },
+    apply: (id, { write, at }) => call('fill', { id, uris: write, first: at === 0 }),
+  };
+  /** What an earlier save of this playlist left in the account in use, as { unfinished, saved }. */
+  async function earlier(sent) {
+    const account = (status.profile || (await call('loadProfile')))?.id, { mark, spotify = {} } = await tidySent(sent);
+    return summary(account && spotify[await codeOf(mark, account)], address);
+  }
+  /**
+   * Create, finish or change a playlist. `sent` is what is known about it and `onSent` keeps it; `mode` and `theirs` are the answers to
+   * the questions in src/core/saving.js.
+   */
+  async function save({ name, uris, isPublic = false, sent, onSent = () => {}, mode = null, theirs = null, onProgress }) {
     if (!uris.length) throw new Error('None of these songs were found on Spotify.');
-    const account = (status.profile || (await call('loadProfile'))).id, print = JSON.stringify([account, name, isPublic, uris]);
-    const before = mode === 'new' ? null : earlier(job)?.state;
-    if (before === 'uncertain') throw ask('uncertain', UNCERTAIN);
-    if (before === 'saved' && job.print === print) return { url: address(job.id), count: uris.length, already: true };
-    if (before === 'saved' && mode !== 'update') throw ask('saved', 'This playlist is already on Spotify.');
-    if (!before || job.print !== print) {
-      // A save that stopped halfway left a playlist behind. Finish that one with today's songs instead of adding another.
-      const id = before && (await reuse(job.id, name, isPublic));
-      if (before === 'saved' && !id) throw ask('gone', 'That playlist is no longer on Spotify, or may not be changed from here.');
-      job = { print, id: id || (await create({ name, isPublic, print, job, onJob })), complete: false };
-      await onJob(job);
-    }
-    for (let at = 0; at < uris.length; at += 100) {
-      onProgress({ done: at, total: uris.length });
-      await call('fill', { id: job.id, uris: uris.slice(at, at + 100), first: at === 0 });
-    }
-    job = { ...job, complete: true };
-    await onJob(job);
-    return { url: address(job.id), count: uris.length, already: false, updated: before === 'saved' };
+    const { id } = await call('loadProfile'); // Being offline shows here, where nothing can be left in doubt.
+    sent = await tidySent(sent);
+    const store = async (code, record) => {
+      const { [code]: _old, ...others } = sent.spotify || {};
+      sent = { ...sent, spotify: record ? { ...others, [code]: structuredClone(record) } : others };
+      await onSent(sent);
+    };
+    const saving = createSaving({ service, load: (code) => sent.spotify?.[code] || null, store, onProgress,
+      wait: wait || ((ms) => new Promise((r) => setTimeout(r, ms))) });
+    return saving.save(await codeOf(sent.mark, id), { name, privacy: isPublic ? 'public' : 'private', ids: uris }, { mode, theirs });
   }
   return {
-    start, onReturn, match, save, earlier, near: ({ title, artist }) => call('near', { title, artist }),
+    start, onReturn, match, save, earlier, tidySent, near: ({ title, artist }) => call('near', { title, artist }),
       search: (query) => call('search', { query }),
       cover: ({ title, artist, uri, unchecked }) => call('cover', { title, artist, uri, unchecked }), defaultClient: DEFAULT_CLIENT,
     connect: (options = {}) => call('begin', { clientId: localStorage.getItem(KEY + '-client') || undefined, ...options }),
@@ -112,6 +133,6 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
     client: () => localStorage.getItem(KEY + '-client') || DEFAULT_CLIENT,
     /** The playlist someone was sending when they left to sign in. */
     returnTo: () => target,
-    connected: () => status.connected, profile: () => status.profile, canSave: () => status.canSave, canPublish: () => status.canPublish,
+    connected: () => status.connected, profile: () => status.profile, canSave: () => status.canSave, canRead: () => status.canRead, canPublish: () => status.canPublish,
   };
 }

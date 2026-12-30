@@ -7,11 +7,13 @@ import { isTrackUri, splitTitle } from './text.js';
 const REDIRECT = 'http://127.0.0.1:8791/callback', TEN_MINUTES = 600000;
 // Spotify ends every sign-in six months after it was approved, and says so when asked for a new token. See docs/DECISIONS.md.
 const LONGEST = 184 * 86400000;
-const SCOPES = 'playlist-modify-private playlist-modify-public';
+// Reading is needed to see what a person changed in a playlist before it is updated.
+const SCOPES = 'playlist-modify-private playlist-modify-public playlist-read-private';
 const IMAGE_HOSTS = ['i.scdn.co', 'profile-images.scdn.co'];
 const CLIENT = /^[a-f0-9]{32}$/i, ID = /^[A-Za-z0-9]{1,64}$/;
 export const DEFAULT_CLIENT = '174eb68079f34f59b1b4ab135823aa20';
-export const SPOTIFY_ACTIONS = ['status', 'resume', 'begin', 'disconnect', 'loadProfile', 'accounts', 'switchTo', 'removeAccount', 'search', 'cover', 'find', 'near', 'create', 'rename', 'fill'];
+export const SPOTIFY_ACTIONS = ['status', 'resume', 'begin', 'disconnect', 'loadProfile', 'accounts', 'switchTo', 'removeAccount', 'search', 'cover', 'find', 'near', 'create', 'rename', 'fill',
+  'look', 'lookFor'];
 
 const base64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const nonce = () => base64(crypto.getRandomValues(new Uint8Array(32)));
@@ -27,7 +29,7 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
   let tokens = null, refreshing = null, profile = null, queue = Promise.resolve(), fallback = DEFAULT_CLIENT;
   let turn = 0; // goes up when another account takes over or the sign-in ends, never when a token is only renewed
   const client = () => tokens?.clientId || fallback;
-  const status = () => { const scopes = (tokens?.scope || '').split(' '); return { connected: !!tokens, profile, clientId: client(), canSave: scopes.includes('playlist-modify-private'), canPublish: scopes.includes('playlist-modify-public') }; };
+  const status = () => { const scopes = (tokens?.scope || '').split(' '); return { connected: !!tokens, profile, clientId: client(), canSave: scopes.includes('playlist-modify-private'), canRead: scopes.includes('playlist-read-private'), canPublish: scopes.includes('playlist-modify-public') }; };
 
   // Several accounts can be kept. Each keeps its own session and client.
   const locked = (task) => { const result = queue.then(task); queue = result.catch(() => {}); return result; };
@@ -137,7 +139,16 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
   /** Spotify refused this saved sign-in, so the account is listed as needing a new one. */
   const spent = (id) => locked(async () => { const list = await readAccounts(), entry = list.find((a) => a.profile.id === id); if (entry) { entry.session = null; await store.saveAccounts(list); } });
   /** Forget the sign-in and the account. Spotify's terms ask for that when someone disconnects. */
-  async function disconnect() { const id = tokens?.accountId; store.savePending(null); await end(); if (id) await removeAccount(id); }
+  async function disconnect() {
+    const id = tokens?.accountId || profile?.id, refresh = tokens?.refresh_token;
+    store.savePending(null);
+    await end();
+    // An older session does not say whose it is; its token does.
+    await locked(async () => {
+      const list = await readAccounts();
+      await store.saveAccounts(list.filter((a) => (id ? a.profile.id !== id : !refresh || a.session?.refresh_token !== refresh)));
+    });
+  }
 
   const tidy = (p) => ({ id: p.id, display_name: p.display_name || p.id, images: (p.images || []).filter((i) => trustedImage(i.url)).slice(0, 3) });
   async function loadProfile() {
@@ -222,16 +233,56 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
     if (!text(name, 200)) throw new Error('Give the playlist a name.');
     const made = await api('/me/playlists', { method: 'POST', body: JSON.stringify({ name, public: isPublic === true, description: 'Made with Playlist Studio' }) });
     if (!ID.test(made?.id || '')) throw Object.assign(new Error('Spotify did not confirm the playlist.'), { ambiguous: true });
-    return made.id;
+    return { id: made.id, ...details(made) };
   }
+  const details = (p) => ({ name: p?.name ?? null, privacy: typeof p?.public === 'boolean' ? (p.public ? 'public' : 'private') : null });
+  /** Change the name and who can find it. Returns what Spotify says afterwards. */
   async function rename({ id, name, isPublic = false } = {}) {
     if (!ID.test(id || '') || !text(name, 200)) throw new Error('Invalid playlist.');
     await api('/playlists/' + id, { method: 'PUT', body: JSON.stringify({ name, public: isPublic === true }) });
+    let now = {};
+    for (let i = 0; i < 2; i++) {
+      if (i) await wait(1500); // it can take a moment to show
+      now = details(await api('/playlists/' + id + '?fields=name,public').catch(() => null));
+      if (now.name === name && now.privacy === (isPublic ? 'public' : 'private')) break;
+    }
+    return now;
   }
+  const missing = (error) => { if (error.status === 404) return null; throw error; };
+  /** A playlist as it is on Spotify now, or null when it is gone. Deleting one there only takes it out of the library. */
+  async function look({ id } = {}) {
+    if (!ID.test(id || '')) throw new Error('Invalid playlist.');
+    const about = await api('/playlists/' + id + '?fields=name,public').catch(missing);
+    if (!about) return null;
+    const kept = await api('/me/library/contains?uris=spotify:playlist:' + id).catch(() => null);
+    if (kept?.[0] === false) return null;
+    const uris = [];
+    for (let total = 1; uris.length < total;) {
+      const page = await api('/playlists/' + id + '/items?limit=100&offset=' + uris.length).catch(missing);
+      if (!page) return null;
+      const songs = (page.items || []).map((entry) => entry?.item || entry?.track); // `track` is the older name
+      uris.push(...songs.map((song) => song?.linked_from?.uri || song?.uri || null));
+      total = songs.length ? page.total : 0;
+    }
+    return { ...details(about), uris };
+  }
+  /** Empty playlists of this account with this name: one of them may be the one whose creation was never confirmed. */
+  async function lookFor({ name } = {}) {
+    if (!text(name, 200)) throw new Error('Invalid playlist.');
+    const found = [], me = profile || (await loadProfile());
+    for (let offset = 0, total = 1; offset < Math.min(total, 1000); offset += 50) {
+      const page = await api('/me/playlists?limit=50&offset=' + offset);
+      total = page?.total || 0;
+      found.push(...(page?.items || []).filter((p) => p?.name === name && p.owner?.id === me.id && (p.items || p.tracks)?.total === 0));
+    }
+    return found.map((p) => p.id);
+  }
+  const EPISODE = /^spotify:episode:[A-Za-z0-9]{22}$/; // someone may have added one by hand
   /** Add up to 100 songs. The first batch replaces the contents, which makes repeating it harmless. */
   async function fill({ id, uris, first } = {}) {
-    if (!ID.test(id || '') || !Array.isArray(uris) || !uris.length || uris.length > 100 || !uris.every(isTrackUri)) throw new Error('Invalid playlist.');
+    if (!ID.test(id || '') || !Array.isArray(uris) || !uris.length || uris.length > 100 || !uris.every((uri) => isTrackUri(uri) || EPISODE.test(uri))) throw new Error('Invalid playlist.');
     await api('/playlists/' + id + '/items', { method: first ? 'PUT' : 'POST', body: JSON.stringify({ uris }) });
   }
-  return { status, resume, begin, expects, finish, disconnect, loadProfile, accounts, switchTo, removeAccount, search, cover, find, near, create, rename, fill };
+  return { status, resume, begin, expects, finish, disconnect, loadProfile, accounts, switchTo, removeAccount, search, cover, find, near, create, rename, fill,
+    look, lookFor };
 }

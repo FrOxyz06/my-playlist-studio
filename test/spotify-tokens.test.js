@@ -73,3 +73,7 @@ test('only a lost reply leaves doubt about whether a playlist was created', asyn
     await assert.rejects(service.create({ name: 'N' }), (e) => !!e.ambiguous === doubt, what);
   }
 });
+test('disconnecting forgets the account even when the session does not say whose it is', async () => {
+  const { store, service } = await start({ accounts: [entry('one'), entry('two', { refresh_token: 'other' })], route: () => answer({}, 503) });
+  await service.disconnect(); assert.deepEqual(store.accounts.map((a) => a.profile.id), ['two']);
+});

@@ -70,8 +70,9 @@ test('unconfirmed creation blocks a second playlist until it is set aside', asyn
 });
 test('videos that vanished are skipped and listed; an interrupted save goes on in a playlist someone changed', async () => {
   const h = harness({ insert: (_n, id) => (id === B ? no(404, 'videoNotFound') : null) }), r = await (await h.connect()).save(plan); assert.deepEqual(h.stored, [A, C]); assert.deepEqual([r.count, r.refused], [2, [B]]);
-  const x = harness({ insert: (n) => (n === 2 ? { after: true } : null) }), s = await x.connect(); await assert.rejects(s.save(plan)); x.items.reverse(); x.put('theirownone', 0); await s.resume();
-  assert.deepEqual(x.stored.filter((id) => plan.ids.includes(id)), plan.ids, 'complete, in order, no repeats'); assert.ok(x.stored.includes('theirownone'), 'and what they added is still there');
+  const x = harness({ insert: (n) => (n === 2 ? { after: true } : null) }), s = await x.connect(); await assert.rejects(s.save(plan)); x.items.reverse(); x.put('theirownone', 0);
+  await assert.rejects(s.resume(), (e) => e.known === 'changed'); assert.ok((await s.status()).unfinished, 'nothing is lost by asking'); await s.resume({ theirs: 'keep' });
+  assert.deepEqual(x.stored, ['theirownone', B, C, A], 'complete, in their order, no repeats, and what they added is still there');
 });
 test('quota on insert stops at once and keeps progress; bad input never reaches YouTube', async () => {
   const h = harness({ insert: (n) => (n === 2 ? no(403, 'quotaExceeded') : null) }), s = await h.connect(); await assert.rejects(s.save(plan), (e) => e.quota); assert.equal(h.inserts, 2); assert.equal((await s.status()).unfinished.done, 1);
