@@ -2,13 +2,16 @@ import { MBID } from './net.js';
 
 /* Questions to Wikidata, the free encyclopedia's table of facts. It answers for dozens of artists at once. */
 
+const LONGEST = 6000; // letters
 export const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/;
 const ENGLISH = (name) => `FILTER(lang(${name}) IN ("en", "mul"))`;
 const values = (ids) => ids.filter((id) => MBID.test(id)).map((id) => `"${id}"`).join(' ');
 
 /** Rows of plain texts. `json` decides how patiently they are fetched. */
 export async function askWikidata(json, query, options) {
-  const data = await json('https://query.wikidata.org/sparql?' + new URLSearchParams({ format: 'json', query }), options);
+  // A long question is refused as an address, so it goes in the body.
+  const question = new URLSearchParams({ format: 'json', query }), long = String(question).length > LONGEST, at = 'https://query.wikidata.org/sparql';
+  const data = await (long ? json(at, { ...options, method: 'POST', body: question }) : json(at + '?' + question, options));
   if (!Array.isArray(data?.results?.bindings)) throw new Error('No answer from Wikidata.');
   return data.results.bindings.map((row) => Object.fromEntries(Object.entries(row).map(([name, { value }]) => [name, value])));
 }
@@ -33,6 +36,28 @@ const FAME = `?item wikibase:sitelinks ?fame; rdfs:label ?title. ${ENGLISH('?tit
 const searched = (words, slips) => words.map((w) => w.replace(/[^\p{L}\p{N}\p{M}]/gu, '')).filter(Boolean)
   .map((w) => (slips && w.length >= 5 ? w + '~' : w)).join(' ');
 const IS_SONG = 'haswbstatement:' + SONGS.map((s) => 'P31=' + s).join('|');
+/** The ways a title may be written there: small words with small letters, and the curly apostrophe. */
+const SMALL = /(?<=\S )(A|An|And|At|By|For|From|In|Of|On|Or|The|To|With)(?= \S)/g;
+const written = (title) => {
+  const small = title.replace(SMALL, (word) => word.toLowerCase());
+  return [...new Set([title, small, small.replace(/'/g, '’')])];
+};
+const songForms = (songs) => songs.flatMap(([a, t], n) => written(t).flatMap((x) => (
+  ['en', 'mul'].map((l) => `(${n} ${quoted(a)}@${l} ${quoted(x)}@${l})`)))).join(' ');
+/**
+ * The records of songs, for pairs of [artist, title]: those that hold the song, and what is named after it, its own single included.
+ * `n` is the number of the song in the list and `born` its date. The order is fixed, because Wikidata's own choice of it can take half
+ * a minute where this takes a second or two.
+ */
+export const RECORDS = (songs) => `SELECT DISTINCT ?n ?mb ?r ?name ?date ?born ?type ?form ?id ?group WHERE { hint:Query hint:optimizer "None".
+  VALUES (?n ?artist ?title) { ${songForms(songs)} }
+  ?s rdfs:label ?title. ?s wdt:P175 ?p. ?p rdfs:label|skos:altLabel ?artist. ?p wdt:P434 ?mb. OPTIONAL { ?s wdt:P577 ?born }
+  { ?s wdt:P361 ?r } UNION { ?r wdt:P658 ?s } UNION { ?s wdt:P31 ?any. BIND(?s AS ?r) }
+  ?r wdt:P175 ?p. ?r wdt:P577 ?date. ?r rdfs:label ?name. ${ENGLISH('?name')}
+  OPTIONAL { ?r wdt:P2205 ?id } OPTIONAL { ?r wdt:P436 ?group } OPTIONAL { ?r wdt:P31 ?type } OPTIONAL { ?r wdt:P7937 ?form } }`;
+/** What a record is, by the kinds Wikidata gives it. A compilation or a live record is "other", whatever else it is. */
+const OTHER = ['Q222910', 'Q209939', 'Q945988'];
+export const kindOf = (kinds) => (kinds.some((k) => OTHER.includes(k)) ? 'other' : kinds.some((k) => SONGS.includes(k)) ? 'single' : 'album');
 /** Songs whose entry holds these words, with their performers. `fame` is the number of encyclopedias that write about the song. */
 export const SONGS_CALLED = (words, slips = false) => `SELECT DISTINCT ?item ?title ?artist ?fame ?weight WHERE {
   SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint "www.wikidata.org"; wikibase:api "Search"; mwapi:srlimit "40";

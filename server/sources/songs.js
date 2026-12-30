@@ -4,19 +4,18 @@ import { artistKey, isTrackUri, songKey, splitTitle, squash } from '../../src/co
 import { readBytes } from '../read.js';
 import { LABS, MBID, MUSICBRAINZ, named, post, within } from './net.js';
 import { credits, guestsIn, leads, plainTitle } from './names.js';
+import { COLLECTION, createRecords } from './records.js';
 import { ALBUMS, askWikidata, SPOTIFY_ID } from './wikidata.js';
 
 const SPOTIFY_IMAGES = /^https:\/\/([a-z0-9-]+\.)+(spotifycdn\.com|scdn\.co)\//;
 const SPOTIFY = 'https://open.spotify.com/', TOGETHER = 25, IN_MEMORY = 300;
 const ARCHIVE = 'coverartarchive.org';
 // A list on screen does not wait longer to learn which record was the original, or for its cover.
-const ALBUM_PATIENCE = 3000, ARCHIVE_PATIENCE = 4000;
-const COLLECTION = new RegExp('\\b(hits|best of|greatest|essentials?|ultimate|anthology|collection|tribute|karaoke|undercover|various|'
-  + 'soundtrack|now that|vol)\\b', 'i');
+const ALBUM_PATIENCE = 3000, ARCHIVE_PATIENCE = 4000, RECORD_PATIENCE = 3000, HEAD_START = 1500;
 
 /** Which song is meant, which one it is on Spotify, and its cover. */
 export function createSongs({ begin, polite, json, patiently, cached, together, file }) {
-  const images = new Map();
+  const images = new Map(), firstRecordOf = createRecords({ json, cached, together });
 
   /** What the databases know about up to 50 songs. Covers on screen have a line of their own, ahead of background work. */
   const lookUp = (lane) => together(async (songs) => {
@@ -106,7 +105,11 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     if (!song?.artist || !song.album) return null;
     const name = squash(song.album), late = new Error('late'), albums = await within(ALBUM_PATIENCE, albumsOf(song.artist), late);
     if (albums === late) throw late;
-    for (const { id } of (albums || []).filter((a) => squash(a.name) === name).slice(0, 3)) {
+    return onSpotify(name, (albums || []).filter((a) => squash(a.name) === name).map((a) => a.id));
+  }
+  /** The first of these records whose card bears the name. */
+  async function onSpotify(name, ids) {
+    for (const id of ids.slice(0, 3)) {
       const found = await card('album:' + id).catch(() => null);
       if (found && squash(found.title).startsWith(name)) { picture('album:' + id, found.image).catch(() => {}); return 'album:' + id; }
     }
@@ -116,11 +119,12 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
    * Which cover stands for a song: the record it first came out on, not the first of many collections it is on. Songs with guests are
    * often filed under all artists, and then only the search by name finds the original. Without a record, Spotify's card of the song.
    */
-  function coverOf(artist, title) {
+  function byListens(artist, title, needed) {
     let sure = true;
     const original = (song) => originalOf(song).catch(() => { sure = false; return null; });
-    return cached('cover-of', artist + '\n' + title, async () => {
+    const find = async () => {
       const song = await identify(artist, title, 'covers'); // when this fails nobody knows which cover is right, so the page asks again
+      if (!needed()) return null;
       const found = await original(song);
       if (found) return found;
       const plain = !song && !guestsIn(title).length && await firstId([[artist, title]]);
@@ -147,7 +151,41 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
         }
       }
       return (await spotifyUri(artist, title))?.replace('spotify:', '') || null;
-    }, () => sure);
+    };
+    return find().then((what) => ({ what, sure }));
+  }
+  /** The cover of the record Wikidata names, if there is a picture of it. */
+  async function byRecord(artist, title) {
+    const record = await firstRecordOf(artist, title);
+    if (!record) return null;
+    const found = await onSpotify(squash(record.name), record.albums);
+    if (found) return found;
+    for (const id of record.groups.slice(0, 2)) if (await albumCover(id, 'covers')) return 'group:' + id;
+    return null;
+  }
+  /**
+   * Two services know the first record of a song. Wikidata answers for a whole page in a second or two, so ListenBrainz is asked about
+   * what it does not know, or when it is late. The first to name a record is enough.
+   */
+  function coverOf(artist, title) {
+    let done = false, keep = true;
+    return cached('cover-of', artist + '\n' + title, async () => {
+      const record = byRecord(artist, title), quick = record.catch(() => null);
+      const listens = within(HEAD_START, quick).then((known) => (known || done ? { what: null } : byListens(artist, title, () => !done)));
+      const nothing = () => Promise.reject(new Error('nothing'));
+      const one = quick.then((what) => what || nothing()), other = listens.then(async ({ what, sure }) => {
+        // Spotify's card of a song may belong to any collection, so it waits a moment for a real record.
+        const real = what?.startsWith('track:') && await within(RECORD_PATIENCE, quick);
+        if (real || !what) return real || nothing();
+        keep = sure;
+        return what;
+      });
+      try { return await Promise.any([one, other]); } catch {
+        await listens; // nobody could tell: then this throws, and the page asks again
+        await record.catch(() => { keep = false; });
+        return null;
+      } finally { done = true; }
+    }, () => keep);
   }
 
   /** The cover of a release from the free archive. It may be kept on disk. */
@@ -169,13 +207,13 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     });
     return found ? fs.readFile(target).catch(() => null) : null;
   }
-  /** The cover of an album, by the id MusicBrainz gives to all its editions together. In the background: songs on screen go first. */
-  async function albumCover(id) {
+  /** The cover of an album, by the id MusicBrainz gives to all its editions together. In the background, unless a song on screen needs it. */
+  async function albumCover(id, lane = '') {
     if (!MBID.test(id)) throw new Error('Not an id');
     const target = file('covers', 'album ' + id, '.jpg');
     try { return await fs.readFile(target); } catch { /* not cached yet */ }
     const bytes = await cached('album-cover', id, async () => {
-      const found = await archivePicture('release-group/' + id, '');
+      const found = await archivePicture('release-group/' + id, lane);
       if (!found) return null;
       await fs.mkdir(path.dirname(target), { recursive: true });
       await fs.writeFile(target, found);
@@ -194,17 +232,19 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     identify, alsoFiledAs, card, picture,
     /** Which song this is, for a search: what someone typed leaves no trace, so nothing is written down. */
     recognise: (artist, title) => lines.search([artist, plainTitle(title)]),
-    albumCover: begin(albumCover),
+    albumCover: begin((id) => albumCover(id)),
     spotifyUri: begin(spotifyUri),
     /** Finds out about a whole list at once, because its covers are then asked for only a few at a time. Asks nothing of Spotify. */
     prepare: begin((songs) => Promise.allSettled(songs.map(async ([artist, title]) => {
+      if (await within(HEAD_START, firstRecordOf(artist, title).catch(() => null))) return;
       const song = await identify(artist, title, 'covers');
       if (song?.artist) await albumsOf(song.artist);
     }))),
     /** A cover as bytes, or null. Spotify's is quick and nearly always there. */
     artwork: begin(async (artist, title, uri) => {
       const what = isTrackUri(uri) ? uri.replace('spotify:', '') : await coverOf(artist, title);
-      return what?.startsWith('archive:') ? archived(what.slice(8)) : what ? picture(what) : null;
+      const [from, id] = what?.split(':') || [];
+      return from === 'archive' ? archived(id) : from === 'group' ? albumCover(id, 'covers') : what ? picture(what) : null;
     }),
     /** The same from the free archive, which has fewer and can take many seconds. Asked separately, so it holds nothing up. */
     archiveArtwork: begin(async (artist, title) => {

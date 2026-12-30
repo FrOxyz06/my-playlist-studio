@@ -19,7 +19,7 @@ const security = (connect) => ({
 });
 const same = (a, b) => { const [x, y] = [a, b].map((v) => crypto.createHash('sha256').update(String(v ?? '')).digest()); return crypto.timingSafeEqual(x, y); };
 
-const PICTURE_PATIENCE = 9000; // pictures are asked for a few at a time, so a slow service must not keep the next ones waiting
+const PICTURE_PATIENCE = 4000; // pictures are asked for a few at a time, so a slow service must not keep the next ones waiting
 /** The answer in time, or an error, so it is asked for again later and never taken for "there is none". */
 async function soon(task) {
   const late = new Error('late'), answer = await within(PICTURE_PATIENCE, task, late);
