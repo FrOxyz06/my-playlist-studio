@@ -370,6 +370,16 @@ test('covers: when nobody can say yet which song it is, the page hears "later", 
   up = true;
   assert.ok(await s.artwork('Blondie', 'Heart of Glass'));
 });
+test('areas: the answer about genres says where an artist is from, so that is not asked again', async () => {
+  const { s, count } = sources(({ path: p, body }) => {
+    if (p.includes('acr-lookup')) return lookup(body, { 'A|S': { artist: mbid(1) }, 'B|S': { artist: mbid(2) } });
+    return p.includes('metadata/artist') ? [{ artist_mbid: mbid(1), area: 'Mali', tag: { artist: [{ tag: 'blues', count: 2, genre_mbid: 'x' }] } }, { artist_mbid: mbid(2) }] : p === '/sparql' ? rows([]) : [];
+  });
+  await s.genres([{ name: 'A', songs: ['S'] }, { name: 'B', songs: ['S'] }]);
+  const before = count('metadata/artist');
+  assert.deepEqual(await s.areas([['A', 'S'], ['B', 'S']]), ['Mali', null]);
+  assert.equal(count('metadata/artist'), before);
+});
 test('areas: asked for many artists at once, remembered, and a failure is neither "unknown" nor kept', async () => {
   let down = true;
   const { s, count } = sources(({ path: p, body }) => {

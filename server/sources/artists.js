@@ -108,8 +108,11 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
   const askTags = together(async (ids) => {
     const question = new URLSearchParams({ artist_mbids: [...new Set(ids)].join(), inc: 'tag' });
     const rows = (await json(LISTENS + 'metadata/artist/?' + question)) || [];
+    const found = (id) => rows.find((r) => (r.artist_mbid || r.mbid) === id);
+    // The same answer says where they are from, which new music asks about later. Only for artists it knows: silence is not "unknown".
+    await Promise.all(ids.filter(found).map((id) => cached('artist-area', id, () => found(id).area || null).catch(() => {})));
     return ids.map((id) => {
-      const tags = rows.find((r) => (r.artist_mbid || r.mbid) === id)?.tag?.artist || [];
+      const tags = found(id)?.tag?.artist || [];
       const list = byVotes(tags.filter((t) => t.genre_mbid && t.count > 0)).map((t) => t.tag);
       return list.length ? list : null;
     });
