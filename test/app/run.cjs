@@ -50,9 +50,24 @@ function google(u, { method = 'GET', body } = {}) {
   youtube.lists[data.snippet.playlistId].splice(data.snippet.position, 0, entry);
   return Response.json({ id: entry.id });
 }
+const escaped = []; // what would have reached the real network. Nothing may
+const refuse = (what) => { escaped.push(what); console.error('WOULD REACH THE NETWORK: ' + what); };
+const LOCAL = /^(127\.0\.0\.1|localhost|\[?::1\]?)$/;
 globalThis.fetch = async (url, options) => {
   const u = new URL(url);
   if (u.hostname.endsWith('googleapis.com')) return google(u, options);
+  refuse('fetch ' + u.origin); throw new TypeError('fetch failed');
+};
+// Below every other way out of Node's side.
+const { Socket } = require('node:net'), connect = Socket.prototype.connect;
+Socket.prototype.connect = function (...args) {
+  const { path: pipe, host = 'localhost' } = [args[0]].flat()[0]?.constructor === Object ? [args[0]].flat()[0] : { host: args[1] };
+  if (!pipe && typeof host === 'string' && !LOCAL.test(host)) { refuse('socket ' + host); return this.destroy(new Error('refused by the test')); }
+  return connect.apply(this, args);
+};
+/** The services lookups ask, as the lookups' own session finds them. */
+async function services(url, options) {
+  const u = new URL(url);
   // Long questions to Wikidata travel in the body, so they are read from both places.
   const query = u.pathname === '/sparql' ? new URLSearchParams(options?.body ?? u.search).get('query') : '';
   lookups.push(u.href + (options?.body ? ' ' + query : '')); await sleep(120);
@@ -95,7 +110,21 @@ globalThis.fetch = async (url, options) => {
   }
   if (u.pathname.includes('similar-recordings')) return Response.json(Array.from({ length: 30 }, (_, i) => ({ recording_name: 'Fresh ' + i, artist_credit_name: 'Newcomer ' + i, score: 100 - i, recording_mbid: id('r' + i) })));
   return Response.json([]);
-};
+}
+/** In every session, plain addresses may only lead to this computer. Of all but the window's, https is answered here or refused. */
+function fence(session) {
+  session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'ws://*/*', 'wss://*/*'] }, ({ url }, answer) => {
+    const cancel = !LOCAL.test(new URL(url).hostname);
+    if (cancel) refuse(url);
+    answer({ cancel });
+  });
+  const { defaultSession, fromPartition } = require('electron').session;
+  if (session !== defaultSession) session.protocol.handle('https', async (request) => {
+    if (session !== fromPartition('lookups')) { refuse('another session ' + new URL(request.url).origin); return Response.error(); }
+    return services(request.url, { method: request.method, body: await request.text() }).catch(() => Response.error());
+  });
+}
+app.whenReady().then(() => { fence(require('electron').session.defaultSession); app.on('session-created', fence); });
 app.whenReady().then(() => require('electron').session.defaultSession.protocol.handle('https', async (request) => {
   const u = new URL(request.url), headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' }, reply = (value) => Response.json(value, { headers });
   if (request.method === 'OPTIONS') return new Response('', { headers });
@@ -148,7 +177,7 @@ const keys = () => run(() => [...document.querySelectorAll('.track')].map((r) =>
 const click = (text) => run((t) => { const b = [...document.querySelectorAll('button')].filter((x) => (x.offsetParent !== null || x.closest('[popover]')) && !x.closest('dialog:not([open])')).find((x) => x.textContent.trim() === t || x.getAttribute('aria-label') === t); if (!b) throw new Error('No button: ' + t); b.click(); return true; }, text);
 /** 40 songs by 10 artists over 100 days, in Spotify's basic format. */
 const rows = (() => { const out = []; for (let d = 0; d < 100; d++) for (let i = 0; i < 12; i++) { const n = (d * 7 + i * 3) % 40; out.push({ endTime: new Date(Date.now() - d * 86400000 - i * 240000).toISOString().slice(0, 16).replace('T', ' '), artistName: 'Artist ' + (n % 10), trackName: 'Song ' + n, msPlayed: 200000 }); } return out; })();
-const noErrors = async () => assert.deepEqual(problems, []);
+const noErrors = async () => { assert.deepEqual(problems, []); assert.deepEqual(escaped, [], 'nothing may reach the network'); };
 /** Opens every page, and the `more` places given, as [view, id]. None may fail, stay blank or log an error. */
 async function everyPage(when, ...more) {
   const before = problems.length;
@@ -767,6 +796,40 @@ app.whenReady().then(async () => {
     page.send('updates:prompt', { id: 'x', title: 'Update ready', message: 'Restart?', buttons: ['Restart and install', 'Later'] }); await until(() => /Update ready/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'prompt');
     await run(async () => { (await import('/src/ui/state.js')).state.busy = 1; }); await click('Restart and install'); assert.ok(await run(() => !!document.querySelector('dialog.sheet')), 'restart is held back while saving'); await run(async () => { (await import('/src/ui/state.js')).state.busy = 0; });
     await key('Escape'); await until(() => !document.querySelector('dialog.sheet'), 'dismissed');
+  });
+  await check('lookups leave through a session of their own, which sends no cookie and keeps nothing', async () => {
+    const fs = require('node:fs'), path = require('node:path'), { session } = require('electron'), key = 'c0ffee'.repeat(5) + 'c0', asked = [], closed = [];
+    const server = require('node:http').createServer(async (q, answer) => {
+      let body = ''; for await (const part of q) body += part;
+      asked.push({ path: q.url.split('?')[0], headers: q.headers, body });
+      if (q.url === '/moved') answer.writeHead(302, { Location: '/elsewhere' }).end();
+      else if (q.url.startsWith('/slow')) { q.socket.on('close', () => closed.push(q.url)); if (q.url === '/slow-body') answer.write('part'); }
+      else if (q.url === '/dropped' && count('/dropped') === 1) q.socket.destroy();
+      else if (q.url === '/cut' && count('/cut') === 1) { answer.writeHead(200, { 'Content-Length': 100 }).write('['); setTimeout(() => q.socket.destroy(), 50); }
+      else answer.writeHead(200, { 'Set-Cookie': 'who=me; Max-Age=9999', 'Cache-Control': 'max-age=9999' }).end('["fine"]');
+    });
+    const count = (at) => asked.filter((a) => a.path === at).length, ends = async (task, name) => assert.equal((await task.then(() => ({}), (error) => error)).name, name);
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const at = `http://127.0.0.1:${server.address().port}`, lookups = require('../../desktop/lookups.cjs').createLookups(session), { createNet } = await import('../../server/sources/net.js');
+      const net = createNet({ cacheDir: path.join(app.getPath('userData'), 'unused'), fetch: lookups.fetch, pace: {} }), ask = net.begin((where, options) => net.json(at + where, options));
+      const own = session.fromPartition('lookups'); assert.ok(own !== page.session && !own.isPersistent() && !own.storagePath, 'in memory, apart from the window');
+      await assert.rejects(ask('/moved', { redirect: 'error' }), /redirect/); assert.deepEqual([count('/moved'), count('/elsewhere')], [1, 0], 'a redirect is not followed, and not tried again');
+      await ends(ask('/slow', { limit: 200 }), 'TimeoutError'); await ends(ask('/slow-body', { limit: 200 }), 'TimeoutError');
+      const waiting = ends(ask('/slow-stopped'), 'AbortError'); while (!count('/slow-stopped')) await sleep(10); net.stop(); await waiting;
+      await sleep(100); assert.deepEqual(closed.sort(), ['/slow', '/slow-body', '/slow-stopped'], 'each asked once, and its connection closed');
+      for (let i = 0; i < 2; i++) assert.deepEqual(await ask('/cookie?api_key=' + key), ['fine']);
+      const [, again] = asked.filter((a) => a.path === '/cookie'); assert.ok(again, 'asked again, not answered from a cache');
+      assert.deepEqual([again.headers.cookie, again.headers['user-agent'], again.headers['accept-language'], again.headers['x-studio-secret']], [undefined, 'desktop-playlist-app/2.0', '*', undefined]);
+      assert.equal((await own.cookies.get({})).length, 0);
+      await ask('/sparql', { method: 'POST', body: new URLSearchParams({ query: 'SELECT é' }) }); assert.equal(new URLSearchParams(asked.at(-1).body).get('query'), 'SELECT é');
+      for (const where of ['/dropped', '/cut']) { assert.deepEqual(await ask(where), ['fine'], where); assert.equal(count(where), 2, where + ' is tried once more'); }
+      await lookups.forget(); const { checkKey } = await import('../../server/lastfm.js'); await assert.rejects(checkKey(key, lookups.fetch), /did not accept/);
+      await own.flushStorageData(); await sleep(300);
+      const port = String(server.address().port), found = fs.readdirSync(app.getPath('userData'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name))
+        .filter((file) => { let text = ''; try { text = fs.readFileSync(file, 'latin1'); } catch { /* in use by the window */ } return [key, 'audioscrobbler', '127.0.0.1:' + port].some((t) => text.includes(t)); });
+      assert.deepEqual(found, [], 'nothing about it is in the profile, its logs included');
+    } finally { server.closeAllConnections(); server.close(); }
   });
   await check('deleting everything removes both the new and the old copy', async () => {
     await click('Settings'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Delete everything'), 'settings'); await click('Delete everything'); await run(() => document.querySelector('dialog .button.danger').click()); await until(() => document.querySelector('.welcome'), 'empty');
