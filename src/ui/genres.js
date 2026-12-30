@@ -1,54 +1,108 @@
-import { button, download, fill, h, pickFile, plural, toast } from './kit.js';
-import { ask, online, setSummary, state } from './state.js';
-import { startWith } from './make.js';
-import { askOnline, enrich } from './app.js';
+import { genreTitle } from '../core/portrait.js';
+import { mosaic } from './covers.js';
+import { artistLink, artistName } from './face.js';
+import { button, download, fill, h, iconButton, menu, number, pickFile, plural, toast } from './kit.js';
+import { askOnline, enrich, genreProgress } from './lookups.js';
+import { listen, startWith } from './make.js';
+import { go, refresh } from './route.js';
+import { ask, bus, colorOf, online, setSummary, state } from './state.js';
 
-const PAGE = 60;
+const PAGE = 48;
+const percent = (share) => (share < 0.01 ? 'Under 1%' : Math.round(share * 100) + '%');
+const make = (name) => startWith({ seeds: [{ type: 'genre', name }] });
+let view = null; // what was searched for and how much was unfolded, so Back finds the page as it was left
 
-/** Every artist with the genres in use. What is typed here always wins over what was looked up. */
-export async function renderGenres(main, go) {
-  const top = h('div', { class: 'genre-tags' }), list = h('ul', { class: 'genres' }), foot = h('div', {}), count = h('span', { class: 'hint figures', role: 'status' });
-  const filter = h('input', { type: 'search', placeholder: 'Find an artist or genre', 'aria-label': 'Find an artist or genre', autocomplete: 'off', onInput: () => { shown = PAGE; draw(); } });
-  const bare = h('input', { type: 'checkbox', onChange: () => { shown = PAGE; draw(); } });
-  fill(main, h('div', { class: 'page' },
-    h('div', { class: 'page-head' }, h('h1', {}, 'Your genres'), h('div', { class: 'row' }, button('Import', load, { glyph: 'upload' }), button('Export', save, { glyph: 'file' }))),
-    h('p', { class: 'hint lead' }, 'Choose a genre to make a playlist from it. Type your own beside an artist, separated by commas; yours always win over the ones looked up.'),
-    top, h('div', { class: 'list-tools' }, filter, h('label', { class: 'check-label' }, bare, 'Only artists without a genre'), count), list, foot));
-  let artists = await ask('artists'), shown = PAGE, looking = false;
-  tags(); draw();
+/** Artists and genres: the genres that describe this listener as rows of the people in them, then every artist. `name` opens one genre. */
+export async function renderGenres(main, name, returning) {
+  if (name) return renderGenre(main, name);
+  if (!returning) view = { query: '', gaps: false, shown: PAGE };
+  const [{ leading, others }, artists] = await Promise.all([ask('genreMap'), ask('artists')]);
+  if (main.dataset.view !== 'genres ') return;
 
-  /** Fill in what is missing now, instead of at the next start. */
-  async function find() {
-    looking = true; tags();
-    await enrich();
-    looking = false;
-    if (!list.isConnected) return;
-    artists = await ask('artists'); tags(); draw();
-    if (!state.summary.genres.length) toast('No genres were found. You can type your own.');
-  }
-  function tags() { fill(top, looking ? h('p', { class: 'hint', role: 'status' }, 'Looking up genres. This can take a minute.') : !state.summary.genres.length && artists.length && !state.summary.sample && h('div', { class: 'row' }, button('Look up genres', () => (online.on() ? find() : askOnline(find)), { kind: 'primary', glyph: 'search' }), h('span', { class: 'hint' }, 'Or type your own below.')), state.summary.genres.map((name) => h('button', { type: 'button', class: 'button', onClick: () => startWith({ seeds: [{ type: 'genre', name }] }, go) }, name))); }
+  const gaps = artists.filter((a) => !a.genres.length).length, canLook = !state.summary.sample;
+  const status = h('p', { class: 'hint', role: 'status' }), list = h('div', { class: 'people many' }), foot = h('div', {}), count = h('span', { class: 'hint figures', role: 'status' });
+  const filter = h('input', { type: 'search', value: view.query, placeholder: 'Find an artist or genre', 'aria-label': 'Find an artist or genre', autocomplete: 'off', onInput: () => { view.query = filter.value; view.shown = PAGE; draw(); } });
+  const only = gaps > 0 && button(plural(gaps, 'artist') + ' without a genre', () => { view.gaps = !view.gaps; view.shown = PAGE; draw(); });
+  const page = h('div', { class: 'page wide genre-page' },
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Artists and genres'), status), iconButton('Genre files and lookups', 'more', (e) => files(e.currentTarget), { 'aria-haspopup': 'menu' })),
+    leading.length ? rows(leading)
+      : genreProgress() ? h('div', { class: 'empty' }, h('h2', {}, 'Finding out what your artists play'), h('p', {}, 'Your genres appear here in a moment.'))
+        : h('div', { class: 'empty' }, h('h2', {}, 'No genres yet'), h('p', {}, 'Look them up for the artists you play, or add your own on an artist’s page.'), canLook && button('Look up genres', look, { kind: 'primary' })),
+    others.length > 0 && h('section', {}, h('h2', {}, 'More genres'), h('div', { class: 'genre-tags' }, others.map((g) => h('button', { type: 'button', class: 'button', onClick: () => go('genres', g) }, genreTitle(g))))),
+    h('section', {}, h('div', { class: 'list-tools' }, h('h2', {}, 'Every artist'), filter, only, count), list, foot));
+  fill(main, page);
+  draw(); progress();
+  bus.addEventListener('genres', progress);
+
   function draw() {
-    const query = filter.value.trim().toLowerCase(), found = artists.filter((a) => (!bare.checked || !a.genres.length) && (!query || a.name.toLowerCase().includes(query) || a.genres.some((g) => g.toLowerCase().includes(query))));
+    const words = view.query.trim().toLowerCase(), has = (text) => text.toLowerCase().includes(words);
+    const found = artists.filter((a) => (!view.gaps || !a.genres.length) && (!words || has(a.name) || a.genres.some(has)));
+    only && only.setAttribute('aria-pressed', String(view.gaps));
     count.textContent = plural(found.length, 'artist');
-    fill(list, found.slice(0, shown).map(row));
-    fill(foot, found.length > shown && button('Show more', () => { shown += PAGE; draw(); }, { kind: 'quiet' }), !found.length && h('p', { class: 'hint' }, artists.length ? 'No artist matches this.' : 'Your artists appear here after you import your history.'));
+    fill(list, found.slice(0, view.shown).map((a) => artistLink(a, { detail: a.genres[0] ? genreTitle(a.genres[0]) : 'No genre yet' })));
+    fill(foot, found.length > view.shown && button('Show more', () => { view.shown += PAGE; draw(); }),
+      !found.length && h('p', { class: 'hint' }, words ? `No artist or genre matches “${view.query.trim()}”.` : 'Every artist has a genre.'));
   }
-  function row(artist) {
-    const input = h('input', { type: 'text', value: artist.genres.join(', '), placeholder: 'Add genres', maxLength: 200, autocomplete: 'off', spellcheck: false, 'aria-label': 'Genres for ' + artist.name, onKeydown: (e) => { if (e.key === 'Enter') input.blur(); },
-      onChange: async () => {
-        const typed = [...new Set(input.value.split(',').map((g) => g.trim().toLowerCase()).filter(Boolean))].slice(0, 8);
-        setSummary(await ask('setGenres', { artist: artist.name, list: typed }));
-        artists = await ask('artists');
-        const now = artists.find((a) => a.key === artist.key)?.genres || [];
-        artist.genres = now; input.value = now.join(', ');
-        tags();
-      } });
-    return h('li', {}, h('div', {}, h('b', {}, artist.name), h('small', { class: 'figures' }, plural(artist.plays, 'play'))), input);
+  /** Follows a search for genres that is running, and shows what it brought once it ends. */
+  function progress() {
+    if (!page.isConnected) return bus.removeEventListener('genres', progress);
+    const now = genreProgress();
+    if (now) status.textContent = `Looking up genres: ${number(now.done)} of ${number(now.total)}`;
+    else if (status.textContent) refresh();
   }
-  async function save() { try { download('My genres', '.json', await ask('exportGenres'), 'application/json'); } catch (error) { toast(error.message); } }
-  async function load() {
-    const [file] = await pickFile('.json');
-    if (!file) return;
-    try { const result = await ask('importGenres', { text: await file.text() }); setSummary(result); artists = await ask('artists'); tags(); draw(); toast('Added genres for ' + plural(result.read, 'artist') + '.'); } catch (error) { toast(error.message); }
+  async function look() {
+    if (!online.on()) return askOnline(look);
+    const before = artists.filter((a) => a.genres.length).length;
+    status.textContent = 'Looking up genres';
+    await enrich();
+    const added = (await ask('artists')).filter((a) => a.genres.length).length - before;
+    toast(added > 0 ? 'Found genres for ' + plural(added, 'more artist', 'more artists') + '.' : 'No more genres were found. You can add your own on an artist’s page.');
   }
+  function files(anchor) {
+    menu(anchor, [
+      canLook && { label: 'Look up missing genres', glyph: 'search', run: look },
+      { label: 'Import genres', glyph: 'upload', run: load },
+      { label: 'Export genres', glyph: 'file', run: save },
+    ], { align: 'end', label: 'Genres' });
+  }
+}
+
+/** Genres with enough to show get a row of their own. The smaller ones share one, so no row stays half empty. */
+function rows(leading) {
+  const all = leading.map((g) => ({ ...g, size: Math.min(9, g.artists.length + g.songs.length) })), most = leading[0].share;
+  const list = (kind, some) => some.length > 0 && h('ul', { class: kind }, some.map((g) => row(g, most)));
+  return [list('genre-rows', all.filter((g) => g.size > 5)), list('genre-cards', all.filter((g) => g.size <= 5))];
+}
+/** One genre: its name and share, then the people in it at a size that counts. Songs by them complete a row with few people. */
+const row = (g, most) => h('li', { class: 'genre-row', vars: { '--tone': colorOf(g.artists[0].key), '--share': (100 * g.share) / most + '%', '--places': Math.max(7, g.size) } },
+  h('div', { class: 'genre-about' }, h('h2', {}, h('button', { type: 'button', onClick: () => go('genres', g.name) }, genreTitle(g.name))),
+    h('span', { class: 'bar' }), h('p', { class: 'hint' }, `${percent(g.share)} of your plays, ${plural(g.count, 'artist')}`),
+    button('Make a playlist', () => make(g.name), { 'aria-label': 'Make a playlist of ' + genreTitle(g.name) })),
+  h('div', { class: 'genre-people' }, [...g.artists.map((a) => artistLink(a, { detail: plural(a.plays, 'play') })), ...g.songs.map(songTile)].slice(0, 9)));
+const songTile = (t) => h('div', { class: 'person' }, listen(t), h('b', {}, t.title), h('small', {}, artistName(t)));
+
+async function renderGenre(main, name) {
+  const g = await ask('genre', { name });
+  if (main.dataset.view !== 'genres ' + name) return;
+  if (!g) return go('genres');
+  fill(main, h('div', { class: 'genre-page', vars: { '--tone': colorOf(g.artists[0].key) } },
+    h('header', { class: 'genre-head' }, h('div', { class: 'genre-in' }, mosaic(g.songs),
+      h('div', {}, h('h1', {}, genreTitle(name)), h('p', {}, `${percent(g.share)} of what you play, by ${plural(g.artists.length, 'artist')}`),
+        h('div', { class: 'actions' }, button('Make a playlist', () => make(name), { kind: 'primary' }), button('All genres', () => go('genres')))))),
+    h('div', { class: 'page wide artist-body' },
+      h('section', {}, h('h2', {}, 'Artists'), h('div', { class: 'people many' }, g.artists.map((a) => artistLink(a, { detail: plural(a.plays, 'play') })))),
+      h('section', {}, h('h2', {}, 'Most played songs'), h('ol', { class: 'rank' }, g.songs.map((t, i) => h('li', {},
+        h('span', { class: 'figures' }, i + 1), listen(t), h('div', {}, h('b', {}, t.title), h('small', {}, artistName(t))), h('span', { class: 'figures' }, number(t.plays)))))))));
+}
+
+async function save() { try { download('My genres', '.json', await ask('exportGenres'), 'application/json'); } catch (error) { toast(error.message); } }
+async function load() {
+  const [file] = await pickFile('.json');
+  if (!file) return;
+  try {
+    const result = await ask('importGenres', { text: await file.text() });
+    setSummary(result);
+    toast('Added genres for ' + plural(result.read, 'artist') + '.');
+    refresh();
+  } catch (error) { toast(error.message); }
 }

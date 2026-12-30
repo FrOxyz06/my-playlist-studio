@@ -1,5 +1,6 @@
 import { button, day, fill, h, keepFocus, number, plural, toast } from './kit.js';
-import { askOnline } from './app.js';
+import { artistName, face, visit } from './face.js';
+import { askOnline } from './lookups.js';
 import { ask, colorOf, online, periodSelect, setSummary, state } from './state.js';
 import { listen, startWith } from './make.js';
 import { strata } from './strata.js';
@@ -7,12 +8,12 @@ import { strata } from './strata.js';
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 let period = null;
 
-export function renderListening(main, go) {
+export function renderListening(main) {
   const songs = h('div', {}), hours = h('div', {}), extra = h('div', {}), when = h('div', { class: 'when' }),
-    offer = online.on() || state.summary.sample ? null : button('Show covers', () => askOnline(() => { offer.remove(); draw(); }), { glyph: 'image' }), make = button('Make a playlist from this', () => startWith({ period }, go), { kind: 'primary' });
+    offer = online.on() || state.summary.sample ? null : button('Show covers', () => askOnline(() => { offer.remove(); draw(); }), { glyph: 'image' }), make = button('Make a playlist from this', () => startWith({ period }), { kind: 'primary' });
   const chart = strata(state.summary.timeline, { height: 200, period, colorOf, onPeriod: (value) => { period = value; choose(); draw(); } });
   fill(main, h('div', { class: 'page' }, h('div', { class: 'page-head listening-head' }, h('h1', {}, 'Your listening'), offer, when, make), songs,
-    h('section', { class: 'section block' }, h('h2', {}, 'Who you played over time'), h('p', { class: 'hint' }, 'Each color is one of your most played artists. The thicker it is, the more you played them then. Drag across it to look at one part only.'), chart, legend(go, chart.shown)), hours, extra));
+    h('section', { class: 'section block' }, h('h2', {}, 'Who you played over time'), h('p', { class: 'hint' }, 'Each color is one of your most played artists. The thicker it is, the more you played them then. Drag across it to look at one part only.'), chart, legend(chart.shown)), hours, extra));
   const choose = () => keepFocus(() => when, () => {
     const menu = periodSelect(period, (value) => { period = value; chart.setPeriod(value); choose(); draw(); });
     menu.setAttribute('aria-label', 'Time'); when.replaceChildren(menu);
@@ -28,8 +29,8 @@ export function renderListening(main, go) {
     fill(songs,
       h('p', { class: 'sentence' }, 'You listened for ', h('b', {}, plural(o.hours, 'hour')), ' on ', h('b', {}, plural(o.days, 'day')), ', to ', h('b', {}, plural(o.songs, 'song')), ' by ', h('b', {}, plural(o.artists, 'artist')), period && o.newSongs ? `. ${number(o.newSongs)} of the songs were new to you` : '', skipped ? `. You skipped ${skipped}% of what came on.` : '.'),
       h('div', { class: 'columns' },
-        ranked('Top songs', o.topSongs.map((t) => ({ name: t.title, detail: t.artist, plays: t.plays, picture: t }))),
-        ranked('Top artists', o.topArtists.map((a) => ({ name: a.name, plays: a.plays, picture: a.best })))));
+        ranked('Top songs', o.topSongs.map((t) => ({ name: t.title, detail: artistName(t), plays: t.plays, picture: listen(t) }))),
+        ranked('Top artists', o.topArtists.map((a) => ({ name: artistName(a), plays: a.plays, picture: h('button', { type: 'button', class: 'face-link', tabIndex: -1, 'aria-hidden': 'true', onClick: () => visit(a) }, face(a)) })))));
     fill(hours, h('section', { class: 'section block' }, h('h2', {}, 'When you listen'), heat(o.clock)));
   }
   draw();
@@ -37,14 +38,14 @@ export function renderListening(main, go) {
   extra.append(honesty());
 }
 
-/** Which band is whose. Each name is also a way in: it starts a playlist around that artist. */
-const legend = (go, layers) => h('div', { class: 'legend' }, layers.slice().sort((a, b) => b.hours - a.hours).map((l) => h('button', { type: 'button', class: 'strata-key', title: 'Make a playlist around ' + l.artist, vars: { '--c': colorOf(l.key) }, onClick: () => startWith({ seeds: [{ type: 'artist', key: l.key, name: l.artist }] }, go) }, l.artist)));
+/** Which band is whose. Each name leads to that artist's page. */
+const legend = (layers) => h('div', { class: 'legend' }, layers.slice().sort((a, b) => b.hours - a.hours).map((l) => h('button', { type: 'button', class: 'strata-key', vars: { '--c': colorOf(l.key) }, onClick: () => visit({ key: l.key, name: l.artist }) }, l.artist)));
 
-/** Plays that count: finished or nearly so. Skips are left out everywhere in the app. An artist is shown by the cover of their most played song. */
+/** Plays that count: finished or nearly so. Skips are left out everywhere in the app. */
 function ranked(title, items) {
   const list = h('ol', { class: 'rank' });
   let all = false;
-  const draw = () => list.replaceChildren(...items.slice(0, all ? 25 : 5).map((t, i) => h('li', {}, h('span', { class: 'figures' }, i + 1), listen(t.picture), h('div', {}, h('b', {}, t.name), t.detail && h('small', {}, t.detail)), h('span', { class: 'figures' }, plural(t.plays, 'play')))));
+  const draw = () => list.replaceChildren(...items.slice(0, all ? 25 : 5).map((t, i) => h('li', {}, h('span', { class: 'figures' }, i + 1), t.picture, h('div', {}, h('b', {}, t.name), t.detail && h('small', {}, t.detail)), h('span', { class: 'figures' }, plural(t.plays, 'play')))));
   draw();
   const toggle = button('Show more', () => { all = !all; toggle.lastChild.textContent = all ? 'Show fewer' : 'Show more'; draw(); }, { kind: 'quiet' });
   return h('section', { class: 'block' }, h('h2', {}, title), list, items.length > 5 && toggle);
@@ -61,7 +62,7 @@ async function suspects(slot) {
   const list = (await ask('suspects')).filter((s) => !state.summary.muted.songs.some((m) => m.key === s.key));
   if (!list.length) return;
   const section = h('section', { class: 'section block' }, h('h2', {}, 'Does this sound like you?'), h('p', { class: 'hint' }, 'These songs were played over and over in a short burst. If it was a party, a child or a sleep timer, stop them from shaping your playlists.'),
-    h('ul', { class: 'list' }, list.map((t) => { const item = h('li', {}, h('span', {}, `${t.title} by ${t.artist}`), h('span', { class: 'hint figures' }, `${t.burst} times in one day`), button('Leave it out', async () => { setSummary(await ask('taste', { group: 'muted', type: 'songs', key: t.key, name: t.title + ' by ' + t.artist, on: true })); item.remove(); if (!section.querySelector('li')) section.remove(); toast('Left out of your taste. You can bring it back in Settings.'); })); return item; })));
+    h('ul', { class: 'list' }, list.map((t) => { const item = h('li', {}, h('span', {}, t.title + ' by ', artistName(t)), h('span', { class: 'hint figures' }, `${t.burst} times in one day`), button('Leave it out', async () => { setSummary(await ask('taste', { group: 'muted', type: 'songs', key: t.key, name: t.title + ' by ' + t.artist, on: true })); item.remove(); if (!section.querySelector('li')) section.remove(); toast('Left out of your taste. You can bring it back in Settings.'); })); return item; })));
   slot.prepend(section);
 }
 

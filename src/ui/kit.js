@@ -18,6 +18,7 @@ export function h(tag, props, ...children) {
 export const fill = (node, ...children) => node.replaceChildren(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
 
 const PATHS = {
+  home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', back: 'M15 5l-7 7 7 7', edit: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
   make: 'M4 6h10M18 6h2M4 12h3M11 12h9M4 18h8M16 18h4M16 4v4M9 10v4M14 16v4',
   listening: 'M3 17c3 0 3-9 6-9s3 6 6 6 3-8 6-8',
   settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM19.4 14.5l1.3 1-1.8 3.1-1.6-.6a7.6 7.6 0 0 1-2 1.2l-.3 1.7h-3.6l-.3-1.7a7.6 7.6 0 0 1-2-1.2l-1.6.6-1.8-3.1 1.3-1a7.4 7.4 0 0 1 0-2.4l-1.3-1 1.8-3.1 1.6.6a7.6 7.6 0 0 1 2-1.2l.3-1.7h3.6l.3 1.7a7.6 7.6 0 0 1 2 1.2l1.6-.6 1.8 3.1-1.3 1a7.4 7.4 0 0 1 0 2.4Z',

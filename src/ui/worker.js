@@ -7,6 +7,7 @@ import { createEngine } from '../core/engine.js';
 import { backtest } from '../core/evaluate.js';
 import { addPlays, emptyLibrary, fromLegacy, parseRows, refresh } from '../core/history.js';
 import { ideas, overview, searchLibrary, suspects, timeline } from '../core/insights.js';
+import { artistStory, everyArtist, genreMap, genreStory, home, songOfTheDay } from '../core/portrait.js';
 import { sampleLibrary } from '../core/sample.js';
 import { decodeGenres, decodeTaste, encodeGenres, encodeTaste } from '../core/share.js';
 import { artistKey, fold, songKey, table } from '../core/text.js';
@@ -227,6 +228,11 @@ const actions = {
   },
 
   search: ({ query }) => (engine ? { ...searchLibrary(engine, query), genres: genreList().filter((g) => g.includes(fold(query))).slice(0, 3) } : { songs: [], artists: [], genres: [] }),
+  home: ({ skip }) => (engine ? home(engine, { skip, now: Date.now(), never: sets(taste.never), genres: genreList() }) : null),
+  songOfTheDay: ({ skip }) => songOfTheDay(engine, { skip, now: Date.now(), never: sets(taste.never) }),
+  artist: ({ key }) => (engine ? artistStory(engine, key) : null),
+  genreMap: () => (engine ? genreMap(engine) : { leading: [], others: [] }),
+  genre: ({ name }) => (engine ? genreStory(engine, name) : null),
   overview: ({ period }) => (engine ? overview(engine, period) : null),
   suspects: () => (engine ? suspects(engine) : []),
   backtest: () => ({ favorites: backtest(library, { genres: engine.genres }), forgotten: backtest(library, { flavor: 'forgotten', genres: engine.genres }) }),
@@ -255,12 +261,7 @@ const actions = {
   },
   async setGenres({ artist, list }) { const key = artistKey(artist); if (list.length) genres[key] = list; else delete genres[key]; if (!sample) await store.put('kv', 'genres', genres); engine.genres = allGenres(); return summary(); },
   /** Every artist that counts, most played first, with the genres in use. */
-  artists() {
-    if (!engine) return [];
-    const { profile } = engine, plays = new Float64Array(profile.artists.length);
-    for (let s = 0; s < profile.count; s++) if (profile.loved[s]) plays[profile.artistOf[s]] += profile.counted[s];
-    return profile.artists.map((a, i) => ({ key: a.key, name: a.name, plays: plays[i], genres: engine.genres[a.key] || [] })).filter((a) => a.plays).sort((a, b) => b.plays - a.plays);
-  },
+  artists: () => (engine ? everyArtist(engine) : []),
   /** The same file format as version 1, so older label files open too. Holds only what the owner typed. */
   exportGenres() { if (!Object.keys(genres).length) throw new Error('You have not typed any genres yet.'); return encodeGenres(genres); },
   async importGenres({ text }) {

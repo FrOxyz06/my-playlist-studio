@@ -20,7 +20,7 @@ export const ask = (action, value, onProgress) => new Promise((resolve, reject) 
 
 export const desktop = globalThis.desktop;
 export const spotify = createSpotify({ desktop });
-export const state = { summary: { ready: false }, view: 'make', playlists: [], draft: null, openId: null, busy: 0 };
+export const state = { summary: { ready: false }, view: 'home', playlists: [], draft: null, openId: null, busy: 0 };
 export const bus = new EventTarget();
 export const changed = (name) => bus.dispatchEvent(new Event(name));
 
