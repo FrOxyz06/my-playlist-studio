@@ -42,6 +42,11 @@ const keepBusy = () => run(async () => {
   for (let i = 0; i < 1000 / each; i++) one();
   return true;
 });
+/** The app opens on Home. The playlist being made is one click away. */
+const openMake = async () => {
+  await until(() => document.querySelector('.home') && document.querySelector('.nav[title="Make a playlist"]'), 'home');
+  await click('Make a playlist');
+};
 const goOnline = (on) => run(async (value) => (await import('/src/ui/state.js')).online.set(value), on);
 const note = (value) => fs.writeFileSync(LEFT, JSON.stringify(value)), noted = () => JSON.parse(fs.readFileSync(LEFT, 'utf8'));
 // How a run ends: as a person closes the window, or as if the power went, with no closing and no saving.
@@ -67,7 +72,7 @@ const steps = [
       dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
     }, JSON.stringify(history));
     await until(() => document.querySelector('dialog.sheet') && /Stay offline/.test(document.querySelector('dialog.sheet').innerText), 'import');
-    await click('Stay offline'); await settled(25);
+    await click('Stay offline'); await openMake(); await settled(25);
     await run(() => { const i = document.querySelector('.start input'); i.focus(); i.value = 'yellow'; i.dispatchEvent(new Event('input')); });
     await until(() => document.querySelectorAll('.results .result').length > 1, 'answers');
     assert.equal(await run(() => document.querySelector('.results [aria-selected=true] small').textContent), 'Coldplay');
@@ -78,35 +83,35 @@ const steps = [
     note(before.slice(1)); return close;
   }],
   ['closing at once keeps a removed song out and a name that is still being typed', async () => {
-    await settled(24); assert.equal(await name(), 'Half a na'); assert.deepEqual(await titles(), noted());
+    await openMake(); await settled(24); assert.equal(await name(), 'Half a na'); assert.deepEqual(await titles(), noted());
     await sleep(400);
     await run(() => { const i = document.querySelector('.length input[type=number]'); i.focus(); i.select(); });
     await page.debugger.sendCommand('Input.insertText', { text: '12' }); return close; // without leaving the field
   }],
   ['a length typed just before closing is kept, and the playlist is built from it', async () => {
-    await until(() => document.querySelector('.track'), 'playlist'); assert.equal((await recipe()).length, 12); await settled(12);
+    await openMake(); await until(() => document.querySelector('.track'), 'playlist'); assert.equal((await recipe()).length, 12); await settled(12);
     await goOnline(true);
     await run(() => { const r = document.querySelector('input[type=range]'); r.value = 2; r.dispatchEvent(new Event('change')); });
     await until(() => document.querySelector('.loading'), 'searching'); await sleep(1500);
     assert.ok(await run(() => !!document.querySelector('.loading')), 'still searching'); return close;
   }],
   ['a choice is kept when the window closes during a slow search, and the search goes on', async () => {
-    await until(() => document.querySelector('.track'), 'playlist'); assert.equal((await recipe()).newness, 0.5);
+    await openMake(); await until(() => document.querySelector('.track'), 'playlist'); assert.equal((await recipe()).newness, 0.5);
     assert.equal(await run(() => document.querySelector('input[type=range]').value), '2'); await until(() => document.querySelector('.loading'), 'the search goes on');
     const { salt } = await recipe(); await click('Different songs'); await sleep(500); note(salt + 1); return close;
   }],
   ['“Different songs” is kept when the window closes before they arrive', async () => {
-    await until(() => document.querySelector('.track'), 'playlist'); const { salt, avoid } = await recipe();
+    await openMake(); await until(() => document.querySelector('.track'), 'playlist'); const { salt, avoid } = await recipe();
     assert.equal(salt, noted()); assert.ok(avoid.length > 0);
     await typeName('Typed, not finished'); await sleep(700); return pullThePlug;
   }],
   ['a name is saved while it is typed, even when the program is cut off', async () => {
-    await until(() => document.querySelector('.track'), 'playlist'); assert.equal(await name(), 'Typed, not finished');
+    await openMake(); await until(() => document.querySelector('.track'), 'playlist'); assert.equal(await name(), 'Typed, not finished');
     await sleep(700); await typeName('Before Windows stops');
     window.emit('query-session-end', { preventDefault() {}, reasons: ['shutdown'] }); await sleep(150); return pullThePlug;
   }],
   ['the last change is stored when Windows shuts down', async () => {
-    await until(() => document.querySelector('.track'), 'playlist'); assert.equal(await name(), 'Before Windows stops');
+    await openMake(); await until(() => document.querySelector('.track'), 'playlist'); assert.equal(await name(), 'Before Windows stops');
     return () => app.exit(0);
   }],
 ];

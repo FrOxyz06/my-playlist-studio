@@ -1,4 +1,5 @@
 import { DEFAULT_RECIPE, MOMENTS } from '../core/compose.js';
+import { ownName } from '../core/shelf.js';
 import { artistKey, songKey } from '../core/text.js';
 import { createSpotify } from './spotify.js';
 import { day, select } from './kit.js';
@@ -31,7 +32,7 @@ export function ask(action, value, onProgress) {
 
 export const desktop = globalThis.desktop;
 export const spotify = createSpotify({ desktop, onChange: () => changed('accounts') });
-export const state = { summary: { ready: false }, view: 'make', playlists: [], draft: null, openId: null, busy: 0 };
+export const state = { summary: { ready: false }, view: 'home', playlists: [], draft: null, openId: null, busy: 0 };
 export const bus = new EventTarget();
 export const changed = (name) => bus.dispatchEvent(new Event(name));
 
@@ -41,9 +42,14 @@ export async function working(task) { state.busy++; try { return await task(); }
 // Online lookups are off until chosen. They send song and artist names, never plays or dates.
 export const online = { asked: () => localStorage.getItem('studio-online') !== null, on: () => localStorage.getItem('studio-online') === 'on' && !state.summary.sample, async set(value) {
   localStorage.setItem('studio-online', value ? 'on' : 'off');
+  // Every question about lookups also names where artist photos come from. A choice made about the photos alone stays.
+  if (value && !online.photosAsked()) localStorage.setItem('studio-photos', 'on');
   await online.apply();
   changed('online');
-}, /** The worker and the local server both refuse lookups until they are told the choice. */
+}, /** Artist photos came later, so people who had said yes to lookups by then are asked about them once. */
+photos: () => online.on() && localStorage.getItem('studio-photos') === 'on',
+photosAsked: () => localStorage.getItem('studio-photos') !== null,
+setPhotos(value) { localStorage.setItem('studio-photos', value ? 'on' : 'off'); changed('online'); }, /** The worker and the local server both refuse lookups until they are told the choice. */
 async apply() {
   const on = localStorage.getItem('studio-online') === 'on';
   ask('lookups', { on });
@@ -100,8 +106,11 @@ export const recentStarts = {
 let lead = new Map();
 export function setSummary(summary) {
   state.summary = summary;
-  lead = new Map((summary.timeline?.layers || []).slice().sort((a, b) => b.hours - a.hours).map((l, i) => [l.key, `var(--c${i + 1})`]));
+  setColors(summary.timeline);
   changed('summary');
+}
+export function setColors(timeline) {
+  lead = new Map((timeline?.layers || []).slice().sort((a, b) => b.hours - a.hours).map((l, i) => [l.key, `var(--c${i + 1})`]));
 }
 export function colorOf(value) {
   const key = typeof value === 'string' ? value : artistKey(value.artist);
@@ -202,8 +211,10 @@ export async function forgetSent() {
     await ask('savePlaylist', { playlist: { ...playlist, tracks: playlist.tracks.map(strip) } });
   }
 }
+/** A name the app gave gets a number when a kept playlist has it already. One that was typed stays as it is. */
 export async function keep(playlist) {
-  const saved = { ...playlist, id: crypto.randomUUID(), created: Date.now(), stale: false, sample: !!state.summary.sample };
+  const name = playlist.named ? playlist.name : ownName(playlist.name, state.playlists.map((p) => p.name));
+  const saved = { ...playlist, name, id: crypto.randomUUID(), created: Date.now(), stale: false, sample: !!state.summary.sample };
   await addPlaylist(saved);
   forgetSaves(['draft']); state.draft = null;
   await ask('deletePlaylist', { id: 'draft' });

@@ -2,7 +2,7 @@ import { a as an, confidence, MONTH, pickVideo, scoreVideo, usable, versionNoted
 import { button, field, h, icon, iconButton, link, plural, popover, segmented, sheet } from './kit.js';
 import { againButtons, bar, changedThere, finished, goneThere, missingSongs, outcome, outside, overlap, problem } from './send-parts.js';
 import { ask, changed, desktop, persist, state, working } from './state.js';
-import { setupSteps, youtube } from './youtube-setup.js';
+import { setupSteps, youtube, youtubeSignIn } from './youtube-setup.js';
 
 const watch = (id) => 'https://www.youtube.com/watch?v=' + id;
 const searchPage = (track) => 'https://www.youtube.com/results?' + new URLSearchParams({ search_query: track.artist + ' ' + track.title });
@@ -47,10 +47,11 @@ function matching(playlist) {
 }
 
 export function sendToYouTube(playlist, save) {
-  let active = false, stopped = false, status = null, privacy = null, meter = null, cancelling = false;
+  let active = false, stopped = false, status = null, privacy = null, meter = null;
+  const signIn = youtubeSignIn();
   const body = h('div', { class: 'stack' });
   const s = sheet('Send to YouTube', body, { wide: true, busy: () => active,
-    onClose: () => { stopped = true; off?.(); if (cancelling) youtube('cancel').catch(() => {}); } });
+    onClose: () => { stopped = true; off?.(); signIn.cancel(); } });
   const show = (...nodes) => body.replaceChildren(...nodes.flat(2).filter(Boolean));
   const off = desktop?.onYouTubeProgress(({ done, total }) => meter?.at(done, total, `Adding songs, ${done} of ${total}`));
   const { songs, keep, load, ready, ids } = matching(playlist);
@@ -67,11 +68,7 @@ export function sendToYouTube(playlist, save) {
 
   function setup(error) {
     const { configured = false, project = null } = status || {};
-    const go = button('Connect YouTube', async () => {
-      go.disabled = true; go.lastChild.textContent = 'Finish in your browser'; cancelling = true;
-      try { await youtube('connect'); cancelling = false; changed('accounts'); begin(); } catch (e) { cancelling = false;
-        if (s.dialog.isConnected) setup(e); }
-    }, { kind: error?.off ? 'plain' : 'primary', disabled: !configured });
+    const go = signIn.button({ off: !!error?.off, disabled: !configured, onDone: () => begin(), onProblem: setup });
     show(error && problem(error),
       h('p', {}, configured ? 'Almost there. This is only needed once.'
         : 'Free, once, and without payment details. YouTube only lets an app save playlists with a key, and this one is yours alone.'),
@@ -172,7 +169,7 @@ export function sendToYouTube(playlist, save) {
       h('form', { class: 'options', onSubmit: pasted },
         h('p', { class: 'hint' }, link('Find it on YouTube', searchPage(song.track)), ', then copy its link.'),
         field('Paste a YouTube link', paste), out,
-        h('button', { class: 'button', type: 'submit' }, 'Use this link'))), { align: 'end', label: 'Choose a video' });
+        h('button', { class: 'button primary', type: 'submit' }, 'Use this link'))), { align: 'end', label: 'Choose a video' });
   }
 
   async function findAll(list) {

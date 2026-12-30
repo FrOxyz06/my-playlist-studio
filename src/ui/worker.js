@@ -8,6 +8,7 @@ import { createEngine } from '../core/engine.js';
 import { fillGenres } from '../core/fill.js';
 import { addPlays, emptyLibrary, fromLegacy, refresh } from '../core/history.js';
 import { ideas, overview, suspects, timeline } from '../core/insights.js';
+import { artistStory, everyArtist, genreMap, genreStory, home, pictured, songOfTheDay } from '../core/portrait.js';
 import { sampleLibrary } from '../core/sample.js';
 import { decodeText, readHistory } from '../core/reading.js';
 import { searchLibrary } from '../core/search.js';
@@ -17,6 +18,7 @@ import { artistKey, fold, songKey, table } from '../core/text.js';
 import { readHistoryZip } from '../core/zip.js';
 import * as store from './store.js';
 
+let shelves = {}; // what Home showed last
 let library = emptyLibrary(), engine = null, sample = false, genres = table(), autoGenres = table();
 const blankTaste = () => ({ songs: table(), artists: table(), shown: table(), names: table(), never: { songs: [], artists: [] }, muted: { songs: [], artists: [] } });
 let taste = blankTaste(), before = null; // the library as it was before the last import, for undo
@@ -58,7 +60,7 @@ function summary() {
   for (const ms of library.ms) hours += ms / 3600000;
   return {
     ready: true, sample, plays: library.song.length, songs, artists, hours, first: library.date[0], last: library.date.at(-1),
-    timeline: timeline(engine), ideas: ideas(engine), genres: genreList(), never: describeTaste('never'), muted: describeTaste('muted'),
+    timeline: timeline(engine), ideas: ideas(engine, Date.now()), genres: genreList(), never: describeTaste('never'), muted: describeTaste('muted'),
   };
 }
 function genreList() {
@@ -261,6 +263,11 @@ const actions = {
   async undoImport() { if (!before || sample) return summary(); library = before; before = null; epoch++; pools.clear(); learn();
     await saveLibrary(); return remembered(); },
   sample() { before = null; ({ library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 })); sample = true; epoch++; taste = blankTaste(); autoGenres = table(); pools.clear(); learn(); return summary(); },
+  /** A look at the made-up listener's Home for the first screen, without opening their library. */
+  preview() {
+    const { library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 }), made = createEngine(library, { genres }), now = Date.now();
+    return { ...home(made, { now, never: sets(blankTaste().never), genres: [] }), today: songOfTheDay(made, { skip: 0, now, never: sets(blankTaste().never) }), timeline: timeline(made) };
+  },
   async clear() {
     epoch++; before = null;
     library = emptyLibrary(); genres = table(); autoGenres = table(); sample = false; pools.clear(); taste = blankTaste();
@@ -319,7 +326,23 @@ const actions = {
     return remembered();
   },
 
-  search: ({ query }) => (engine ? { ...searchLibrary(engine, query), genres: genreList().filter((g) => g.includes(fold(query))).slice(0, 3) } : { songs: [], artists: [], genres: [] }),
+  search({ query }) {
+    if (!engine) return { songs: [], artists: [], genres: [] };
+    const { songs, artists } = searchLibrary(engine, query);
+    return { songs, artists: pictured(engine, artists), genres: genreList().filter((g) => g.includes(fold(query))).slice(0, 3) };
+  },
+  /** Made once an hour, or again after anything was learned, because its playlists take the longest of all pages. */
+  home: () => {
+    const hour = new Date().setMinutes(0, 0, 0);
+    if (engine && (shelves.genres !== engine.genres || shelves.hour !== hour)) {
+      shelves = { genres: engine.genres, hour, made: home(engine, { now: Date.now(), never: sets(taste.never), genres: genreList() }) };
+    }
+    return engine && shelves.made;
+  },
+  songOfTheDay: ({ skip }) => (engine ? songOfTheDay(engine, { skip, now: Date.now(), never: sets(taste.never) }) : null),
+  artist: ({ key }) => (engine ? artistStory(engine, key) : null),
+  genreMap: () => (engine ? genreMap(engine) : { leading: [], others: [] }),
+  genre: ({ name }) => (engine ? genreStory(engine, name) : null),
   overview: ({ period }) => (engine ? overview(engine, period) : null),
   suspects: () => (engine ? suspects(engine) : []),
   backtest: () => testMonths(library),
@@ -360,12 +383,7 @@ const actions = {
   },
   async setGenres({ artist, list }) { const key = artistKey(artist); if (list.length) genres[key] = list; else delete genres[key]; if (!sample) await store.put('kv', 'genres', genres); engine.genres = allGenres(); return summary(); },
   /** Every artist that counts, most played first, with the genres in use. */
-  artists() {
-    if (!engine) return [];
-    const { profile } = engine, plays = new Float64Array(profile.artists.length);
-    for (let s = 0; s < profile.count; s++) if (profile.loved[s]) plays[profile.artistOf[s]] += profile.counted[s];
-    return profile.artists.map((a, i) => ({ key: a.key, name: a.name, plays: plays[i], genres: engine.genres[a.key] || [] })).filter((a) => a.plays).sort((a, b) => b.plays - a.plays);
-  },
+  artists: () => (engine ? everyArtist(engine) : []),
   /** The same file format as version 1, so older label files open too. Holds only what the owner typed. */
   exportGenres() { if (!Object.keys(genres).length) throw new Error('You have not typed any genres yet.'); return encodeGenres(genres); },
   async importGenres({ text }) {

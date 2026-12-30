@@ -43,7 +43,7 @@ export function sendToSpotify(playlist, save) {
       if (name !== offered) { playlist.name = name; playlist.named = true; }
       run(mode);
     };
-    show(error && problem(error), error?.url && h('p', {}, link('Open that playlist', error.url)), !error?.url && h('p', {}, ...situation(unfinished, saved)),
+    show(error && problem(error), error?.url && h('p', {}, link('Open that playlist', error.url)), error?.known !== 'uncertain' && (unfinished || saved) && h('p', {}, ...situation(unfinished, saved)),
       field('Name', input),
       spotify.canPublish() && h('div', { class: 'field' }, h('span', { class: 'toggle-label' }, 'Who can find it'),
         segmented('visibility', 'Who can find it', [[false, 'Only you'], [true, 'Public on your profile']], isPublic,
@@ -57,7 +57,7 @@ export function sendToSpotify(playlist, save) {
     if (unfinished?.uncertain) return ['Spotify never confirmed that it created “' + unfinished.name + '”. The app looks for it first, and only makes one if there is none.'];
     if (unfinished) return ['The last save stopped halfway. Finishing it goes on with the same playlist.'
       + (unfinished.owed ? ' ' + plural(unfinished.owed, 'song') + ' that were in it before are put back then.' : '')];
-    return saved ? ['This playlist is already on Spotify as ', link('“' + saved.name + '”', saved.url), '.'] : [];
+    return ['This playlist is already on Spotify as ', link('“' + saved.name + '”', saved.url), '.'];
   }
   function buttons(unfinished, saved, start, found) {
     if (unfinished) return [(saved || unfinished.uncertain) && button('Save as a new playlist', start('new'), { kind: found ? 'primary' : undefined }),

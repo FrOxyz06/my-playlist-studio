@@ -18,6 +18,7 @@ export function h(tag, props, ...children) {
 export const fill = (node, ...children) => node.replaceChildren(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
 
 const PATHS = {
+  home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', back: 'M15 5l-7 7 7 7', edit: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
   make: 'M4 6h10M18 6h2M4 12h3M11 12h9M4 18h8M16 18h4M16 4v4M9 10v4M14 16v4',
   listening: 'M3 17c3 0 3-9 6-9s3 6 6 6 3-8 6-8',
   settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM19.4 14.5l1.3 1-1.8 3.1-1.6-.6a7.6 7.6 0 0 1-2 1.2l-.3 1.7h-3.6l-.3-1.7a7.6 7.6 0 0 1-2-1.2l-1.6.6-1.8-3.1 1.3-1a7.4 7.4 0 0 1 0-2.4l-1.3-1 1.8-3.1 1.6.6a7.6 7.6 0 0 1 2-1.2l.3-1.7h3.6l.3 1.7a7.6 7.6 0 0 1 2 1.2l1.6-.6 1.8 3.1-1.3 1a7.4 7.4 0 0 1 0 2.4Z',
@@ -57,8 +58,10 @@ let toastTimer;
 export function toast(message, action) {
   const box = document.getElementById('toasts');
   clearTimeout(toastTimer);
-  box.replaceChildren(h('div', { class: 'toast' }, h('span', {}, message), action && button(action.label, () => { box.replaceChildren(); action.run(); }, { kind: 'quiet' })));
+  const line = h('div', { class: 'toast' }, h('span', {}, message), action && button(action.label, () => { box.replaceChildren(); action.run(); }, { kind: 'quiet' }));
+  box.replaceChildren(line);
   toastTimer = setTimeout(() => box.replaceChildren(), action ? 9000 : 4500);
+  return () => line.remove(); // for a message that no longer holds
 }
 
 /** Floating panel anchored to a control. Light dismiss and Escape come from the platform. */
@@ -94,6 +97,12 @@ export function menu(anchor, items, options) {
   return panel;
 }
 
+/** What a page says when it has nothing to show: what is missing in one sentence, and one way on. */
+export const empty = (title, text, action) => h('div', { class: 'empty' }, title && h('h2', {}, title), h('p', {}, text), action);
+/** A part of a page with its name, and one quiet way to more of it. */
+export const shelf = (title, body, action, run) => h('section', {},
+  h('div', { class: 'shelf-head' }, h('h2', {}, title), action && button(action, run, { kind: 'quiet' })), body);
+
 /** Modal sheet. Closes on Escape and backdrop click unless `busy()` says work is in progress. */
 export function sheet(title, body, { wide = false, busy = () => false, onClose, glyph } = {}) {
   const dialog = h('dialog', { class: 'sheet' + (wide ? ' wide' : ''), 'aria-labelledby': 'sheet-title' },
@@ -104,6 +113,18 @@ export function sheet(title, body, { wide = false, busy = () => false, onClose, 
   dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); });
   document.body.append(dialog);
   dialog.showModal();
+  // The keyboard starts on the first choice, not on the cross. Some sheets are filled only after they open.
+  const inside = dialog.lastChild;
+  const begin = () => {
+    const first = inside.querySelector('button:not(:disabled), input, select, summary, a[href]');
+    if (first && !inside.contains(document.activeElement)) first.focus();
+    return !!first;
+  };
+  queueMicrotask(() => {
+    if (begin()) return;
+    const filled = new MutationObserver(() => { if (begin()) filled.disconnect(); });
+    filled.observe(inside, { childList: true, subtree: true });
+  });
   return { dialog, close };
 }
 export function confirmSheet(title, text, action, run) {

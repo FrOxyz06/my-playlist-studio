@@ -33,8 +33,9 @@ You can import again whenever you like. Plays you already have are ignored, and 
 - **Start from anything.** A song, an artist, a genre, or several at once. The song can be one you have never played, and no history is needed for that.
 - **A slider from all yours to all new.** New songs come with the reason they were picked. This needs online lookups, which are off until you allow them.
 - **A playlist from one time.** Pick the last four weeks, a year, or drag across the chart in *Your listening* to choose one summer.
-- **Editing that keeps up.** Lock songs, swap one for another, move, remove and undo. Locked songs stay when you shuffle.
-- **Your genres.** Make a playlist from a genre, correct any artist, and export or import your labels.
+- **Editing that keeps up.** Lock songs, swap one for another, move, remove and undo, one song or several at once. Locked songs stay when you shuffle.
+- **Home.** Every day another song you loved and left, and playlists that are ready to open.
+- **Artists and genres.** Every artist has a page with your songs, your plays over time and who you play them beside. Make a playlist from any of them or from a genre, correct the genres of any artist, and export or import your labels.
 - **Your listening.** Your top songs and artists, artists over time, hours of the day, music that looks like it was not you (sleep sounds, someone else's playlist), and a test of how well the app predicts what you go back to.
 - **Taste cards.** Trade a small file with a friend and blend your tastes. It lists favorite songs with a strength from 1 to 10, and no dates or play counts.
 
@@ -43,11 +44,13 @@ You can import again whenever you like. Plays you already have are ignored, and 
 | Keys | Action |
 | --- | --- |
 | `Ctrl K` | Search songs, artists and commands |
-| `Ctrl 1`, `Ctrl 2`, `Ctrl 3`, `Ctrl ,` | Make a playlist, Your listening, Your genres, Settings |
+| `Ctrl 1` to `Ctrl 4`, `Ctrl ,` | Home, Make a playlist, Artists and genres, Your listening, Settings |
+| `Alt Left` | Back |
 | `Ctrl F` | Find in this playlist |
 | `Ctrl Z` | Undo |
 | Up, Down | Move between songs |
-| `L`, `Delete`, `Alt Up`, `Alt Down` | Lock, remove or move the selected song |
+| `Ctrl` or `Shift` click, `Shift Up`, `Shift Down`, `Ctrl A` | Choose several songs |
+| `L`, `Delete`, `Alt Up`, `Alt Down` | Lock, remove or move the selected songs |
 
 ## Send to Spotify
 
@@ -66,7 +69,7 @@ Sending the same playlist again asks whether to update it or make a new one. If 
 ## Privacy
 
 - Your history never leaves your computer. There is no server, account or analytics.
-- Online lookups are off until you say yes. When on, the app sends the titles and artists it needs, and what you type to find a song, to [ListenBrainz](https://listenbrainz.org) and the [Cover Art Archive](https://coverartarchive.org), and to Last.fm if you add a key. It asks Spotify for the covers of the songs you see, without an account. It never sends dates, play counts or who you are.
+- Online lookups are off until you say yes. When on, the app sends the titles and artists it needs, and what you type to find a song, to [ListenBrainz](https://listenbrainz.org), [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org), and to Last.fm if you add a key. It asks Spotify for the covers of the songs you see, without an account. It never sends dates, play counts or who you are. Artist names, and what you type in a search, also go to [Wikidata](https://www.wikidata.org) to find the right artist. Pictures of artists come from Spotify, and photos from [Wikimedia Commons](https://commons.wikimedia.org). If you had said yes to lookups before that existed, you are asked separately.
 - YouTube sees only the songs you send it. Spotify also gets what you type when you search for a song while connected, and, while connected, song names for covers that are still missing if lookups are on.
 - Sign-ins are encrypted with Windows, kept away from the page that draws the app, and last at most six months, as Spotify requires. *Disconnect* removes them. **Settings, Delete everything** removes the history, playlists and saved lookups.
 

@@ -16,9 +16,11 @@ function inProfile(task) {
   return passed;
 }
 
-const features = process.argv.includes('--closing-only') || inProfile((profile) => start('run.cjs', profile).status === 0);
+/** `--only=<part of a name>`, as often as needed, runs the checks named so, and nothing else. */
+const only = process.argv.filter((a) => a.startsWith('--only='));
+const features = process.argv.includes('--closing-only') || inProfile((profile) => start('run.cjs', profile, only).status === 0);
 /** Several runs on one profile. A run may end by being cut off, so its last line says whether it passed, not its exit code. */
-const closing = inProfile((profile) => {
+const closing = only.length > 0 || inProfile((profile) => {
   let passed = true;
   for (let step = 1; ; step++) {
     const { stdout } = start('close.cjs', profile, ['--step=' + step], { stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', timeout: 40000 });

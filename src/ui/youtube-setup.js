@@ -1,5 +1,5 @@
 import { button, h, link, pickFile } from './kit.js';
-import { desktop } from './state.js';
+import { changed, desktop } from './state.js';
 
 /** One request to the YouTube part of the app, which runs outside the page and keeps the sign-in. */
 export async function youtube(action, value) {
@@ -14,6 +14,25 @@ export async function chooseClient() {
   let value;
   try { value = JSON.parse(await file.text()); } catch { throw new Error('That is not the file from Google. Its name starts with “client_secret”.'); }
   return youtube('configure', value);
+}
+
+/** The button that signs in, and `cancel` for when its window is closed while the browser is still open. */
+export function youtubeSignIn() {
+  let waiting = false;
+  return {
+    cancel: () => { if (waiting) youtube('cancel').catch(() => {}); },
+    button({ off, disabled, onDone, onProblem }) {
+      const go = button('Connect YouTube', async () => {
+        go.disabled = waiting = true;
+        go.lastChild.textContent = 'Finish in your browser';
+        try { await youtube('connect'); } catch (error) { waiting = false; if (go.isConnected) onProblem(error); return; }
+        waiting = false;
+        changed('accounts');
+        onDone();
+      }, { kind: off ? 'plain' : 'primary', disabled });
+      return go;
+    },
+  };
 }
 
 const CONSOLE = 'https://console.cloud.google.com/';

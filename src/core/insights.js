@@ -28,6 +28,7 @@ export function timeline(engine, { layers = 7 } = {}) {
   };
 }
 
+const LISTED = 12; // songs the listening page shows at first
 export function overview(engine, period = null) {
   const { library, heard: signals, profile } = engine, songs = new Float64Array(profile.count), debut = new Float64Array(profile.count), hours = Array.from({ length: 7 }, () => new Float64Array(24));
   let ms = 0, plays = 0, skips = 0, first = Infinity, last = 0;
@@ -44,7 +45,7 @@ export function overview(engine, period = null) {
     hours[d.getDay()][d.getHours()] += library.ms[i] / 3600000;
     days.add(Math.floor((started - d.getTimezoneOffset() * 60000) / DAY));
   }
-  const artists = new Map(), best = new Map();
+  const artists = new Map(), own = new Map();
   let songCount = 0, newSongs = 0;
   songs.forEach((n, s) => {
     if (!n) return;
@@ -52,13 +53,19 @@ export function overview(engine, period = null) {
     if (!period || debut[s] >= period.from) newSongs++;
     const a = profile.artistOf[s];
     artists.set(a, (artists.get(a) || 0) + n);
-    if (!(songs[best.get(a)] >= n)) best.set(a, s);
+    own.has(a) ? own.get(a).push(s) : own.set(a, [s]);
   });
   const top = [...songs.keys()].filter((s) => songs[s]).sort((a, b) => songs[b] - songs[a]).slice(0, 25);
+  // An artist is pictured by a song that is not in the list of songs beside them, where there is one.
+  const cover = (s) => library.tracks[s].album || s, listed = new Set(top.slice(0, LISTED).map(cover)), isListed = (s) => listed.has(cover(s));
+  const pictures = (a) => {
+    const [best, ...more] = own.get(a).sort((x, y) => isListed(x) - isListed(y) || songs[y] - songs[x]).slice(0, 4).map((s) => library.tracks[s]);
+    return { best, more };
+  };
   return {
     plays, hours: ms / 3600000, skipRate: plays ? skips / plays : 0, days: days.size, songs: songCount, artists: artists.size, newSongs, first, last,
     topSongs: top.map((s) => ({ ...library.tracks[s], plays: songs[s] })),
-    topArtists: [...artists].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([a, n]) => ({ key: profile.artists[a].key, name: profile.artists[a].name, plays: n, best: library.tracks[best.get(a)] })),
+    topArtists: [...artists].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([a, n]) => ({ key: profile.artists[a].key, name: profile.artists[a].name, plays: n, ...pictures(a) })),
     clock: hours.map((row) => [...row]),
   };
 }
@@ -79,18 +86,28 @@ export function suspects(engine) {
     .map(([s, n]) => ({ ...library.tracks[s], plays: profile.counted[s], burst: n, days: profile.days[s] }));
 }
 
+/** The six weeks around this day last year, or null when too little was played then. An export may have stopped long before today. */
+export function yearAgo({ profile, library, signals }, now) {
+  const ago = new Date(now);
+  ago.setFullYear(ago.getFullYear() - 1);
+  ago.setHours(0, 0, 0, 0); // the same all day
+  const from = ago.getTime() - 21 * DAY, to = ago.getTime() + 21 * DAY, then = new Set();
+  for (let i = 0; i < profile.end; i++) {
+    if (signals.value[i] && library.date[i] >= from && library.date[i] < to) then.add(library.song[i]);
+  }
+  return then.size >= 10 ? { from, to, middle: ago } : null;
+}
 /** Ready-made starting points drawn from this listener's own history. Only offered when the data supports them. */
-export function ideas(engine) {
-  const { profile, library, signals } = engine, out = [], now = profile.now;
+export function ideas(engine, now = engine.profile.now) {
+  const { profile, library, signals } = engine, out = [];
   if (!profile.end) return out;
   let dormant = 0;
   for (let s = 0; s < profile.count; s++) if (profile.days[s] >= 3 && daysSince(profile, s) > 60) dormant++;
   if (dormant >= 15) out.push({ id: 'forgotten', title: 'Songs you drifted from', detail: dormant + ' favorites you have not played in two months', recipe: { flavor: 'forgotten' } });
-  const ago = new Date(now); ago.setFullYear(ago.getFullYear() - 1);
-  const from = ago.getTime() - 21 * DAY, to = ago.getTime() + 21 * DAY, then = new Set();
-  for (let i = 0; i < profile.end; i++) if (signals.value[i] && library.date[i] >= from && library.date[i] < to) then.add(library.song[i]);
-  if (then.size >= 10) {
-    out.push({ id: 'year-ago', title: 'This time last year', detail: ago.toLocaleDateString('en', { month: 'long', year: 'numeric' }), recipe: { period: { from, to } } });
+  const then = yearAgo(engine, now);
+  if (then) {
+    const { from, to, middle } = then, detail = middle.toLocaleDateString('en', { month: 'long', year: 'numeric' });
+    out.push({ id: 'year-ago', title: 'This time last year', detail, recipe: { period: { from, to } } });
   }
   const share = Object.fromEntries(Object.keys(MOMENTS).map((k) => [k, 0]));
   let total = 0;

@@ -71,7 +71,7 @@ The full review before release followed [Electron's checklist](https://www.elect
 | --- | --- |
 | The turntable as the main thing on the page, status eyebrows | The playlist itself. The idea of a record on show came back as the playlist's cover, see *Brought back* |
 | Separate Familiar, Discover and Blend modes | One slider from all yours to all new |
-| Typing genres by hand for every artist | Looked up when online lookups are on. Every artist can still be edited under *Your genres*, and version 1 labels and label files are kept |
+| Typing genres by hand for every artist | Looked up when online lookups are on. Every artist can still be edited on the artist's page, and version 1 labels and label files are kept |
 | Needing a Last.fm key | Optional |
 | Confirmation prompts for things that can be undone | Undo |
 
@@ -88,7 +88,7 @@ The owner found that 2.0 missed things 1.0.21 had. Comparing every control of bo
 | A cover on show | The cover of the first song that has one is the picture of the playlist. The owner wanted the cover to lead and the turntable as inspiration only. Without covers, the playlist's stripes stand in |
 | Typing an exact length | The number can be typed, 1 to 200 |
 | Finding a song inside a playlist | *Find in this playlist*, `Ctrl F` |
-| The genre screen, with export and import | *Your genres*. Opens version 1 files |
+| The genre screen, with export and import | *Artists and genres*. Opens version 1 files |
 | A file with a link per song | *Export song links* |
 | Covers from Spotify | The first place asked, with no sign-in needed. See *Where covers come from* |
 | Theme switch, import, remove and song links in plain sight | Title bar, sidebar and song rows |
@@ -104,7 +104,7 @@ A second walk through both apps side by side, with the owner's own history, show
 - Lengths of 10, 25 and 50 are one click. Any other number is typed. They replace the plus and minus buttons, which took five clicks from 25 to 50.
 - *Different songs* replaces *Shuffle again*, which sounded as if it only changed the order.
 - *Add a song* comes after the last song. *Share or export* is a button instead of hidden behind the three dots.
-- *Your genres* offers *Look up genres* on the page. It used to point to Settings.
+- *Artists and genres* offers *Look up genres* on the page. It used to point to Settings.
 - Genre lookups wait while a search for new music runs, because both use the same slow, free services.
 - Where artists are from only changes the order of new songs. It is worked out for each search, never saved about the person, never shown, and a late answer never holds up a list.
 
@@ -131,7 +131,7 @@ The owner tried 2.0 and asked where the covers were. They were off until online 
 - A history from Spotify names only the first artist, while songs are filed under all of them, so most songs with guests had no cover: 1 of 24 famous ones was found. The app now also asks with the guests in the title, then with the names the song is filed under. The same title, version and artist are required, so another song's cover is never shown. In a mixed list of 29 songs with guests or little-known artists, 28 now get a cover; the other was a song the test had under the wrong artist.
 - *Show covers* is a button on the picture itself and on *Your listening*. Nothing is sent before a yes.
 - Spotify's [design rules](https://developer.spotify.com/documentation/design) ask for whole covers with nothing on top, and a link back. So the disc behind the cover is gone, the play sign takes the place of the song's number, and every cover opens the song in Spotify. Their pictures are kept in memory only.
-- Still open before a release: the rules also ask for Spotify's logo near its content. The app names Spotify in words.
+- Still open before a release: the rules also ask for Spotify's logo near its content. The app names Spotify in words until the official file is there. Its place is `src/ui/brand.js`: put the [full logo](https://developer.spotify.com/images/guidelines/design/2024-spotify-full-logo.zip) at `assets/spotify-logo.svg` and set `HAS_LOGO`. It must be at least 70 pixels wide, unchanged, in one color (black on light, white on dark), with free space of half its icon around it, never on a cover and never inside a sentence.
 
 ## Considered and rejected
 
@@ -140,6 +140,25 @@ A player or DJ mixer (Spotify's rules and scope), anything based on audio featur
 ## The timeline moved off the main page
 
 The timeline was meant to be the one idea of 2.0 and sat at the top of the main page. The owner opened it and asked what it was, which is the answer to whether it worked there. Now *Your listening* starts with top songs and artists, the chart comes below them with a title and one line on how to read it, and it shows five artists instead of seven and a grey rest. Choosing a time no longer needs the chart: a menu does it there and under *Options*, and a chosen time shows as a chip in the starting field.
+
+## The first screen, search, settings and Your listening
+
+- The first screen shows Home as it will look, made from the sample, behind one clear choice. Its covers are drawn by the app, since the sample's artists do not exist, and nothing is asked of any service for them.
+- *Your listening* shows artists as people, larger than songs. The covers in the song list are not used for them again when another song has one.
+- The search window finds what the app can do by other words too: *theme*, *sign in*, *backup*. Artists open their page.
+- Settings has one place per subject. Setup steps open in a window of their own instead of standing on the page.
+- The genre page fills in while answers arrive, at most once a second, and keeps the place and the focus. When the services cannot be reached it says so once, with *Try again*.
+- A "no" to artist photos stays when lookups are turned off and on again.
+- With few artists a cover may show in two playlists on Home. A plain block looked like a fault.
+
+## Make: songs first
+
+- The first song used to start below the middle of the window. The coloured band is lower, the choices take one line, and *Options* moved beside *Different songs*. A window of 1280 by 860 shows 9 songs instead of 6, one of 760 by 560 shows 4 instead of 2.
+- While the songs scroll, the band shrinks to a small cover, the name and the buttons. The cover gets smaller but stays whole, and no word ever stands on it.
+- The ready-made ideas moved from their own row into the list of the start field.
+- With *New music* at *All*, none of *Favorites*, *Lately* and the others is chosen, since none is used. Choosing one brings half of your own songs back.
+- Several songs are chosen the way files are: with Ctrl, Shift, or the keyboard. What happens to them is one step for *Undo*.
+- Songs glide to their new place. With less motion asked for in Windows, they are simply there.
 
 ## Saving a playlist
 
