@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blend } from '../src/core/blend.js';
 import { alternatives, compose, remembering } from '../src/core/compose.js';
-import { anchors, mergeCandidates, songsBy } from '../src/core/discover.js';
+import { anchors, collect, mergeCandidates, songsBy } from '../src/core/discover.js';
 import { createEngine } from '../src/core/engine.js';
 import { backtest, cutoffs, future, mean } from '../src/core/evaluate.js';
 import { addPlays, emptyLibrary } from '../src/core/history.js';
@@ -287,6 +287,10 @@ test('new songs come from known artists as often as promised', () => {
   const few = compose(e, { newness: 1, adventure: 0.15, length: 20 }, pool.filter((t) => !t.knownArtist || t.artist === 'Known 1'));
   assert.equal(few.tracks.filter((t) => t.isNew).length, 20);
   assert.ok(few.notes.some((n) => n.kind === 'few-known'), 'and it says so when there are too few');
+  const none = compose(e, { newness: 1, adventure: 0.15, length: 20 }, pool.filter((t) => !t.knownArtist));
+  assert.deepEqual(none.notes, [{ kind: 'few-known', wanted: 15, got: 0 }], 'or none at all');
+  const far = compose(e, { newness: 1, adventure: 0.9, length: 20 }, pool.filter((t) => !t.knownArtist));
+  assert.deepEqual(far.notes, [], 'which nobody misses when they asked for new artists');
 });
 test('a new artist brings one song before anyone brings two; unseen new songs come first', () => {
   const pool = Array.from({ length: 90 },
@@ -317,4 +321,31 @@ test('an artist played once is started from songs they are known for', async () 
     { artist: 'Isaiah Rashad feat. SZA', title: 'Ronnie Drake' }] });
   assert.deepEqual(stranger.map((t) => t.title), ['Good Days']);
   assert.deepEqual(await songsBy('Nobody', [], ask), [], 'a failed search is not an error');
+});
+test('one starting song does not crowd out the others, unless it was chosen', () => {
+  const e = build(Array.from({ length: 6 }, (_, i) => ['Known ' + i, 'Played', i + 1]));
+  const lists = Array.from({ length: 6 }, (_, i) => ({ anchor: { artist: 'Known ' + i, title: 'Played', key: songKey('Known ' + i, 'Played'),
+    weight: i ? 0.4 : 1 }, tracks: Array.from({ length: 40 }, (_, n) => ({ artist: `From ${i} ${n}`, title: 'New' })) }));
+  const from0 = (recipe, some) => compose(e, { newness: 1, length: 24, adventure: 0.9, ...recipe }, mergeCandidates(e, some)).tracks
+    .filter((t) => t.artist.startsWith('From 0')).length;
+  assert.ok(from0({}, lists) <= 6, 'a quarter');
+  assert.equal(from0({}, lists.slice(0, 1)), 24, 'but the playlist is still filled');
+  assert.ok(from0({ seeds: [{ type: 'song', artist: 'Known 0', title: 'Played' }] }, lists) > 6);
+});
+test('new music tries further favorites until enough of them are known', async () => {
+  const starts = Array.from({ length: 16 }, (_, i) => ({ artist: 'A' + i, title: 'T', key: `a${i}|t` })), asked = [];
+  const similar = (known) => async (t) => { asked.push(t.key); return known(Number(t.artist.slice(1))) ? [[{ artist: 'B', title: t.key }]] : []; };
+  const half = await collect(starts, similar((i) => i % 2), { enough: 4 });
+  assert.deepEqual(half.lists.map((l) => l.anchor.artist), ['A1', 'A3', 'A5', 'A7']); assert.ok(asked.length < 12);
+  assert.equal(half.answered, 4); assert.ok(half.empty >= 4);
+  const poor = await collect(starts, similar((i) => i === 3), { enough: 4 });
+  assert.deepEqual([poor.answered, poor.empty], [1, 15]);
+  const offline = await collect(starts, async () => { throw new Error('offline'); }, { enough: 4 });
+  assert.deepEqual([offline.answered, offline.empty], [0, 0], 'a failure is not an answer');
+});
+test('a new song is never explained by one the listener has not played or chosen', () => {
+  const e = build([['Beyoncé', 'Halo', 1]]);
+  const [t] = mergeCandidates(e, [{ anchor: { artist: 'Beyoncé', title: 'Déjà Vu', key: 'x', weight: 1, unheard: true },
+    tracks: [{ artist: 'Ciara', title: 'Goodies' }] }]);
+  assert.deepEqual(t.because, ['Beyoncé']);
 });

@@ -7,7 +7,8 @@ import { actsIn, alreadyPlayed, isJoint, leadOf } from './credits.js';
  * Which songs should discovery start from? Chosen songs first. Otherwise, a spread of current favorites with
  * at most one song per artist, so discovery reflects the whole taste and not the single most-played act.
  */
-export function anchors(engine, recipe, amount = 8) {
+export const ENOUGH = 8;
+export function anchors(engine, recipe, amount = ENOUGH) {
   const { profile, library, neighbors } = engine, out = [];
   const describe = (s, weight) => ({ title: library.tracks[s].title, artist: library.tracks[s].artist, key: library.tracks[s].key, weight });
   for (const seed of recipe.seeds || []) {
@@ -28,7 +29,7 @@ export function anchors(engine, recipe, amount = 8) {
         if (out.length < amount && !out.some((o) => o.key === library.tracks[n].key)) out.push(describe(n, 0.4));
       });
     }
-    return out.slice(0, amount);
+    return out;
   }
   const ranked = [], artists = new Set();
   for (let s = 0; s < profile.count; s++) if (profile.loved[s]) ranked.push(s);
@@ -42,6 +43,27 @@ export function anchors(engine, recipe, amount = 8) {
     if (out.length >= amount) break;
   }
   return out;
+}
+
+/**
+ * Ask for the lists beside each starting song, three at a time, until `enough` of them have one. Smaller scenes have fewer lists, so
+ * there are more starting songs than needed. `similar(song)` gives its lists; `empty` counts the songs for which nothing is known.
+ */
+export async function collect(starts, similar, { enough = Infinity, report = () => {} } = {}) {
+  const found = [], total = Math.min(enough, starts.length);
+  let next = 0, answered = 0, empty = 0, done = 0;
+  await Promise.all([1, 2, 3].map(async () => {
+    while (next < starts.length && answered < enough) {
+      const at = next++;
+      try {
+        const lists = await similar(starts[at]);
+        if (lists.length) answered++; else empty++;
+        found[at] = lists.map((tracks) => ({ anchor: starts[at], tracks }));
+      } catch { /* one missing list only makes the pool smaller */ }
+      report({ done: Math.min(++done, total), total });
+    }
+  }));
+  return { lists: found.filter((l) => l?.length).slice(0, enough).flat(), answered: Math.min(answered, enough), empty };
 }
 
 // Lists of similar songs start with worldwide hits: four in ten of the first songs, against one in thirty of the last. So the place in a
@@ -63,11 +85,14 @@ export function mergeCandidates(engine, lists) {
       const lead = acts.lead(t.artist), act = artistKey(lead), key = songKey(lead, t.title);
       if (!here.has(act)) { here.add(act); fit.set(act, (fit.get(act) || 0) + anchor.weight / (LATE + rank)); }
       if (seeds.has(key) || alreadyPlayed(engine, t.artist, t.title)) return; // even if only to skip it: not a discovery
-      const entry = pool.get(key) || { ...t, key, act, depth: 0, lists: 0, links: new Map(), via: anchor.key };
-      const name = anchor.title || anchor.artist;
+      const entry = pool.get(key) || { ...t, key, act, depth: 0, lists: 0, links: new Map() };
+      const name = anchor.unheard ? anchor.artist : anchor.title || anchor.artist, link = entry.links.get(name) || { worth: 0, via: anchor.key };
       entry.lists++;
       entry.depth += 1 + (DEPTH * rank) / tracks.length;
-      if (act !== artistKey(anchor.artist || '')) entry.links.set(name, (entry.links.get(name) || 0) + anchor.weight / (LATE + rank));
+      if (act !== artistKey(anchor.artist || '')) {
+        link.worth += anchor.weight / (LATE + rank);
+        entry.links.set(name, link);
+      }
       for (const field of ['uri', 'art', 'durationMs', 'album', 'mbid']) entry[field] ??= t[field];
       pool.set(key, entry);
     });
@@ -75,9 +100,9 @@ export function mergeCandidates(engine, lists) {
   let top = 0;
   for (const t of pool.values()) { t.score = Math.sqrt(t.depth / t.lists) * fit.get(t.act); top = Math.max(top, t.score); }
   return [...pool.values()].map(({ links, depth: _depth, lists: _lists, ...t }) => {
-    const because = [...links].sort((a, b) => b[1] - a[1]).map(([name]) => name); // strongest link first
+    const strongest = [...links].sort((a, b) => b[1].worth - a[1].worth), because = strongest.map(([name]) => name);
     const a = profile.artistIndex.get(t.act), knownArtist = a !== undefined && profile.artists[a].loved > 0;
-    return { ...t, because, knownArtist, score: t.score / top };
+    return { ...t, because, via: strongest[0]?.[1].via ?? null, knownArtist, score: t.score / top };
   }).sort((x, y) => y.score - x.score);
 }
 

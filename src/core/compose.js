@@ -50,26 +50,17 @@ const at = (profile, s, name) => profile.features[s * FEATURES.length + FEATURES
 export const daysSince = (profile, s) => (profile.now - profile.last[s]) / DAY;
 export const isDormant = (profile, s) => profile.loved[s] > 0 && daysSince(profile, s) > DORMANT_DAYS;
 
-/** A fixed guess at what this listener wants, by flavor. Lists use it for *surprise*, which should not follow the last months. */
-export function preference(profile, flavor) {
+/** For *surprise*, which should not follow the last months: any liked song, a little more often one from many days. */
+function anyLiked(profile) {
   const out = new Float64Array(profile.count);
-  for (let s = 0; s < profile.count; s++) {
-    if (!profile.loved[s]) continue;
-    const quality = at(profile, s, 'finish');
-    if (flavor === 'lately') out[s] = at(profile, s, 'month') * quality;
-    else if (flavor === 'forgotten')
-      // Memory strength, not age: a song played on many days fades slowly and is the one people return to.
-      out[s] = isDormant(profile, s) && profile.days[s] >= 2 ? Math.exp(0.9 * at(profile, s, 'activation')) * quality : 0;
-    else if (flavor === 'surprise') out[s] = quality * (0.4 + 0.15 * at(profile, s, 'days'));
-    else out[s] = (at(profile, s, 'season') + 0.6 * at(profile, s, 'month') + 0.3 * at(profile, s, 'days')) * quality;
-  }
+  for (let s = 0; s < profile.count; s++) if (profile.loved[s]) out[s] = at(profile, s, 'finish') * (0.4 + 0.15 * at(profile, s, 'days'));
   return out;
 }
 
 /** How much this listener wants each familiar song, by flavor, learned from their own past months: see habits.js. */
 export function wanted(engine, flavor) {
   const { profile, habits } = engine;
-  if (!habits[flavor]) return preference(profile, flavor);
+  if (!habits[flavor]) return anyLiked(profile);
   return habits[flavor].score.map((v, s) => 4 * v * at(profile, s, 'finish')); // songs that get skipped count for less
 }
 
@@ -253,14 +244,18 @@ export function compose(engine, options = {}, pool = []) {
     return chosen;
   };
   // "Mostly artists you know" is a promise about numbers. The rest introduces as many new artists as it can, one song each.
-  const ofKnown = fresh.filter((c) => c.track.knownArtist),
-    wantKnown = ofKnown.length ? Math.round(wantNew * knownShare(recipe.adventure)) : 0;
-  const picks = rotate(ofKnown, wantKnown, unheard, cap), byKnown = picks.length;
+  const ofKnown = fresh.filter((c) => c.track.knownArtist), promised = knownShare(recipe.adventure), wantKnown = Math.round(wantNew * promised);
+  // Unless they were chosen, no starting song brings more than a quarter while others still have something to offer.
+  const perStart = new Map(), startLimit = recipe.seeds.some((s) => s.type !== 'genre') ? Infinity : Math.ceil(wantNew / 4);
+  let limited = true;
+  const crowded = (track) => limited && track.via && (perStart.get(track.via) || 0) >= startLimit;
+  const picks = rotate(ofKnown, wantKnown, unheard, cap);
   const strangers = fresh.filter((c) => !c.track.knownArtist);
   for (const limit of [1, Math.min(cap, 2)]) picks.push(...rotate(strangers, wantNew - picks.length, unheard, limit));
-  picks.push(...rotate(fresh, wantNew - picks.length, unheard, Math.min(cap, 2)));
-  const gotNew = picks.length;
-  if (wantKnown > byKnown + 1) notes.push({ kind: 'few-known', wanted: wantKnown, got: byKnown });
+  limited = false;
+  picks.push(...rotate(fresh.filter((c) => !c.done), wantNew - picks.length, unheard, Math.min(cap, 2)));
+  const gotNew = picks.length, byKnown = picks.filter((c) => c.track.knownArtist).length;
+  if (gotNew && profile.count && promised >= 0.5 && wantKnown > byKnown + 1) notes.push({ kind: 'few-known', wanted: wantKnown, got: byKnown });
   // An artist someone picked should lead the playlist, not merely influence it: two songs in five are theirs.
   if (chosenArtists.size) picks.push(...rotate(familiar.filter((c) => c.own), only ? open : Math.ceil((open - gotNew) * 0.4), known, Infinity));
   if (ownShare && !recipe.beside) picks.push(...rotate(familiar.filter((c) => c.songArtist && !c.done), Math.min(open - picks.length, Math.round((open - gotNew) * ownShare)), known, cap, true));
@@ -279,13 +274,14 @@ export function compose(engine, options = {}, pool = []) {
         if (c.score <= bestScore) break; // sorted, and the artist discount only lowers a score
         if (c.done) continue;
         const key = actOf(trackOf(c)), count = perArtist.get(key) || 0;
-        if (count >= (songArtists.has(key) ? Math.max(limit, ownLimit) : limit) || used.has(trackOf(c).key)) continue;
+        if (count >= (songArtists.has(key) ? Math.max(limit, ownLimit) : limit) || used.has(trackOf(c).key) || crowded(trackOf(c))) continue;
         const score = c.score / (limit === Infinity ? 1 : 1 + discount * count);
         if (score > bestScore) { best = c; bestScore = score; }
       }
       if (!best) break;
       best.done = true;
       claim(trackOf(best));
+      if (best.track?.via) perStart.set(best.track.via, (perStart.get(best.track.via) || 0) + 1);
       chosen.push(best);
     }
     return chosen;

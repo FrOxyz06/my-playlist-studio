@@ -87,10 +87,26 @@ export function actsIn(profile, never, others = new Set()) {
   return { lead: (artist) => leadOf(artist, known), key: (artist) => artistKey(leadOf(artist, known)) };
 }
 
+const LONG_ENOUGH = 4, byTitle = new WeakMap(); // the artists of every title that was played, by engine index
+function artistsOf({ index, profile }) {
+  if (!byTitle.has(index)) {
+    const titles = new Map();
+    for (const [key, s] of index) {
+      if (!(profile.plays[s] > 0)) continue;
+      const at = key.indexOf('|'), title = key.slice(at), names = titles.get(title);
+      if (names) names.push(key.slice(0, at)); else titles.set(title, [key.slice(0, at)]);
+    }
+    byTitle.set(index, titles);
+  }
+  return byTitle.get(index);
+}
+/** One name inside the other, as in Gims and Maître Gims. Only used together with an equal title. */
+const sameAct = (a, b) => a === b || (Math.min(a.length, b.length) >= LONG_ENOUGH && (a.includes(b) || b.includes(a)));
+
 /** Is this song in the history under any of its credited names? */
-export function alreadyPlayed({ index, profile }, artist, title) {
-  const rest = songKey('', title);
-  return everyone(artist, title).some((name) => { const s = index.get(name + rest); return s !== undefined && profile.plays[s] > 0; });
+export function alreadyPlayed(engine, artist, title) {
+  const played = artistsOf(engine).get(songKey('', title));
+  return !!played && everyone(artist, title).some((name) => played.some((other) => sameAct(name, other)));
 }
 
 /** Nobody on the "never suggest" list may appear, whichever place they have in the credit. */

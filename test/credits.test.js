@@ -71,3 +71,8 @@ test('acts whose name reads like several people stay whole', () => {
   assert.equal(leadOf('Drake & Future', (key) => key === 'future'), 'Drake');
   assert.equal(leadOf('Lil Nas X'), 'Lil Nas X');
 });
+test('a song already played is not new under a longer name of its artist', () => {
+  const engine = listener([['Gims', 'Sapés comme jamais'], ['Sia', 'Chandelier']]);
+  const pool = offered(engine, [['Maître Gims feat. Niska', 'Sapés comme jamais'], ['Maître Gims', 'Bella'], ['Sianna', 'Chandelier']]);
+  assert.deepEqual(pool.map((t) => t.title).sort(), ['Bella', 'Chandelier'], 'names of three letters are too short to tell');
+});

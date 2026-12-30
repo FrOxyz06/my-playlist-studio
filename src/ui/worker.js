@@ -2,7 +2,7 @@
 // or ranking thousands of songs never blocks a click.
 import { blend } from '../core/blend.js';
 import { alternatives, compose, resolveSong, wanted } from '../core/compose.js';
-import { anchors, mergeCandidates, songsBy } from '../core/discover.js';
+import { anchors, collect, ENOUGH, mergeCandidates, songsBy } from '../core/discover.js';
 import { createEngine } from '../core/engine.js';
 import { addPlays, emptyLibrary, fromLegacy, refresh } from '../core/history.js';
 import { ideas, overview, suspects, timeline } from '../core/insights.js';
@@ -74,13 +74,17 @@ const api = (route, { artist, title }, mine) => lookup(route, { artist, title },
 let searching = 0; // background lookups step aside while someone waits for new music
 /** Unheard songs for a recipe. Lists are fetched once per starting song and kept for the session. */
 async function discover(engine, recipe, report) {
-  const starts = anchors(engine, recipe), id = starts.map((a) => a.key ?? a.artist).join();
+  const chosen = recipe.seeds.some((s) => s.type !== 'genre'), starts = anchors(engine, recipe, chosen ? ENOUGH : 2 * ENOUGH), id = starts.map((a) => a.key ?? a.artist).join();
   if (pools.has(id)) return pools.get(id);
   const mine = epoch, answers = new Map(), lists = [], queue = starts.filter((a) => a.title);
-  let done = 0, reached = false, total = queue.length;
+  let reached = false, found;
   const similar = (song) => {
     if (!answers.has(song.key)) answers.set(song.key,
-      api('similar', song, mine).then((answer) => { reached ||= answer.reached; return answer.lists; }));
+      api('similar', song, mine).then((answer) => {
+        if (!answer.reached) throw new Error('offline');
+        reached = true;
+        return answer.lists;
+      }));
     return answers.get(song.key);
   };
   const ask = {
@@ -96,18 +100,13 @@ async function discover(engine, recipe, report) {
       const songs = await songsBy(name, have, ask), more = songs.slice(0, 3 - have.length);
       // They are new themselves, so they may be offered too.
       if (songs.length) lists.push({ anchor: { artist: name, title: null, key: null, weight: 0.8 }, tracks: songs });
-      queue.push(...more); total += more.length;
+      queue.push(...more);
     }));
-    await Promise.all(Array.from({ length: 3 }, async () => {
-      for (let anchor; (anchor = queue.shift()); ) {
-        try { for (const tracks of await similar(anchor)) lists.push({ anchor, tracks }); }
-        catch { /* one missing list only makes the pool smaller */ }
-        report({ done: ++done, total });
-      }
-    }));
+    found = await collect(queue, similar, { enough: chosen ? Infinity : ENOUGH, report });
   } finally { searching--; }
   if (mine !== epoch) throw new Error('Your history changed. Try again.');
-  const result = { pool: mergeCandidates(engine, lists), reached };
+  const { answered, empty } = found, little = !chosen && empty > answered ? { asked: answered + empty, answered } : null;
+  const result = { pool: mergeCandidates(engine, [...lists, ...found.lists]), reached, little };
   if (reached) { if (pools.size > 20) pools.delete(pools.keys().next().value); pools.set(id, result); }
   return result;
 }
@@ -235,14 +234,15 @@ const actions = {
       const tracks = blend(known, recipe.friend, recipe, sets(taste.never)), shown = new Set(recipe.avoid), count = tracks.filter((t) => !t.locked && shown.has(t.key)).length;
       return { tracks, notes: count ? [{ kind: 'repeats', count, total: tracks.length }] : [] };
     }
-    let pool = [], reached = true;
-    if (recipe.newness > 0 && !sample && lookups) ({ pool, reached } = await discover(known, recipe, report));
+    let pool = [], reached = true, little = null;
+    if (recipe.newness > 0 && !sample && lookups) ({ pool, reached, little } = await discover(known, recipe, report));
     const strangers = engine ? recipe.seeds.filter((s) => s.type === 'song' && resolveSong(engine, s) === undefined && !engine.profile.artistIndex.has(artistKey(s.artist))) : [];
     const near = strangers.length ? await nearby(known, strangers) : null;
     const result = compose({ ...known, near, clock: Date.now() }, recipe, pool);
     // Say so when a chosen song has nothing to do with the rest, instead of letting it look like a match.
     const lost = strangers.find((s) => !library.tracks.some((t) => { const n = near.get(s.key); return n && (n.songs.has(t.key) || n.artists.has(artistKey(t.artist))); }));
     if (lost && !recipe.newness) result.notes.unshift({ kind: 'stranger', name: lost.title });
+    if (little && result.tracks.some((t) => t.isNew)) result.notes.unshift({ kind: 'little-known', ...little });
     if (recipe.newness > 0 && !reached) result.notes.unshift({ kind: 'offline' });
     if (recipe.newness > 0 && sample) result.notes.unshift({ kind: 'sample' });
     return result;
