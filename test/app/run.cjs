@@ -34,6 +34,7 @@ app.whenReady().then(() => require('electron').session.defaultSession.protocol.h
   if (u.pathname === '/v1/search' && !u.searchParams.get('q').startsWith('track:')) return reply({ tracks: { items: [{ name: 'Far Away', artists: [{ name: 'Nobody Here' }], uri: 'spotify:track:' + 'f'.repeat(22), duration_ms: 200000, album: { name: 'X', images: [{ url: 'https://i.scdn.co/image/cover', width: 300 }, { url: 'https://evil.example/x', width: 120 }] } }] } });
   if (u.pathname === '/v1/search') { const [, name, artist] = /^track:(.*) artist:(.*)$/.exec(u.searchParams.get('q')) || []; return reply({ tracks: { items: name ? [{ name, artists: [{ name: artist }], uri: 'spotify:track:' + id(name + artist).replaceAll('-', '').slice(0, 22), duration_ms: 200000 }] : [] } }); }
   if (u.pathname === '/v1/me/playlists') { spotify.playlists.push((await request.json()).name); return reply({ id: 'made' + spotify.playlists.length }); }
+  if (request.method === 'PUT' && /playlists\/\w+$/.test(u.pathname)) return reply({});
   if (/items$/.test(u.pathname)) { const key = u.pathname.split('/')[3], { uris } = await request.json(); spotify.items[key] = request.method === 'PUT' ? uris : [...(spotify.items[key] || []), ...uris]; return reply({}); }
   return new Response('', { status: 404, headers });
 }));
@@ -226,13 +227,25 @@ app.whenReady().then(async () => {
     const seen = await run(async () => { const { spotify } = await import('/src/ui/state.js'); return JSON.stringify([{ ...localStorage }, { ...sessionStorage }, spotify.profile(), await spotify.accounts(), await desktop.spotify('status'), await desktop.spotify('finish', '?code=x')]); });
     assert.doesNotMatch(seen, /test-access|test-refresh/, 'the page never sees a token'); assert.match(seen, /"ok":false/);
     assert.equal(await run(() => document.querySelector('.name').value), kept); assert.equal(await run(() => document.querySelector('dialog input').value), kept);
+    // An earlier try stopped halfway. The playlist it made is finished, and that is said, as it may have been deleted since.
+    await run(async () => { const { state } = await import('/src/ui/state.js'); state.playlists.find((p) => p.id === state.openId).sent = { spotify: { print: '["tester","Old name",false,[]]', id: 'half', complete: false } }; });
+    await click('Save to Spotify'); await until(() => /earlier try/.test(document.querySelector('dialog')?.innerText || ''), 'where it went'); assert.equal(spotify.playlists.length, 0); assert.ok(spotify.items.half.length);
+    await click('Done'); await run(async () => { const { state } = await import('/src/ui/state.js'); state.playlists.find((p) => p.id === state.openId).sent = {}; }); await click('Send to Spotify');
     const wanted = await titles(); await click('Save to Spotify'); await until(() => /is on Spotify with/.test(document.querySelector('dialog')?.innerText || ''), 'saved');
     assert.deepEqual(spotify.playlists, [kept]); assert.equal(spotify.items.made1.length, wanted.length); await click('Done');
     await click('Send to Spotify'); await click('Save to Spotify'); await until(() => /already saved/.test(document.querySelector('dialog')?.innerText || ''), 'already saved'); assert.equal(spotify.playlists.length, 1);
     await click('Save a new copy'); await until(() => /is on Spotify with/.test(document.querySelector('dialog')?.innerText || ''), 'new copy'); assert.equal(spotify.playlists.length, 2); await click('Done');
   });
   await check('a sign-in that ends says so, and offers the way back', async () => {
-    refused = true; await run(async () => { const { state } = await import('/src/ui/state.js'), p = state.playlists.find((x) => x.id === state.openId); p.tracks.forEach((t) => { delete t.uri; }); p.sent = {}; });
+    refused = true;
+    await run(async () => {
+      const { state, persist } = await import('/src/ui/state.js'), p = state.playlists.find((x) => x.id === state.openId);
+      // This one was sent before. Another was sent with an account that is no longer here.
+      await persist(p); const other = state.playlists.find((x) => x !== p); other.sent = { spotify: { print: '["someone","x",false,[]]', id: 'y', complete: true } }; await persist(other);
+      p.tracks.forEach((t) => { delete t.uri; });
+    });
+    const sentAs = () => run(async () => (await (await import('/src/ui/state.js')).ask('playlists')).map((p) => p.sent?.spotify?.print).filter(Boolean).join());
+    assert.match(await sentAs(), /tester/);
     await click('Send to Spotify'); await click('Save to Spotify'); await until(() => /expired/.test(document.querySelector('dialog .error')?.innerText || '') && [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Connect Spotify'), 'connect button beside the problem');
     assert.match(await run(() => document.querySelector('.account').innerText), /Not connected/); refused = false;
     const signIn = async (search) => { await click('Connect Spotify'); await sleep(300); await new Promise((resolve) => require('node:http').get({ host: '127.0.0.1', port: 8791, path: '/callback?' + search + '&state=' + new URL(external.at(-1)).searchParams.get('state') }, (r) => { r.resume(); resolve(); })); };
@@ -240,6 +253,7 @@ app.whenReady().then(async () => {
     await signIn('code=x'); await until(() => [...document.querySelectorAll('dialog button')].some((b) => b.textContent === 'Save to Spotify'), 'signed in'); await click('Close');
     await click('Settings'); await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Disconnect'), 'settings'); assert.match(await run(() => document.querySelector('.settings section').innerText), /every six months/); await click('Disconnect'); await until(() => /Not connected/.test(document.querySelector('.settings section').innerText), 'disconnected');
     assert.deepEqual(await run(async () => (await import('/src/ui/state.js')).spotify.accounts()), [], 'nothing is left to sign in with');
+    await sleep(200); assert.equal(await sentAs(), '', 'no account name stays in a kept playlist');
     await signIn('code=x'); await until(() => /Test Listener/.test(document.querySelector('.account').innerText), 'connected again'); await run(() => [...document.querySelectorAll('.shelf-item')].find((b) => /Artist 3/.test(b.textContent)).click()); await sleep(200);
   });
   await check('once connected, all of Spotify can be searched, and only its own covers are shown', async () => {

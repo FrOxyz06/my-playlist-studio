@@ -52,11 +52,13 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
   async function save({ name, uris, isPublic = false, job = null, onJob = () => {}, onProgress = () => {} }) {
     if (!uris.length) throw new Error('None of these songs were found on Spotify.');
     const account = (status.profile || (await call('loadProfile'))).id, print = JSON.stringify([account, name, isPublic, uris]);
+    let continued = !!job && !job.complete; // Spotify does not say whether the user has deleted it since, so the page does
     if (job?.print !== print) {
       // A save that stopped halfway left a playlist behind. Finish that one with today's songs instead of adding another.
       const half = job && !job.complete && JSON.parse(job.print)[0] === account ? job.id : null;
       // If it is gone or may not be changed, a new one is made.
       const again = half && (await call('rename', { id: half, name, isPublic }).then(() => half, (error) => { if (error.status >= 400 && error.status < 429) return null; throw error; }));
+      continued = !!again;
       job = { print, id: again || (await call('create', { name, isPublic })), complete: false };
       await onJob(job);
     }
@@ -66,7 +68,7 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
       job = { ...job, complete: true };
       await onJob(job);
     }
-    return { url: 'https://open.spotify.com/playlist/' + encodeURIComponent(job.id), count: uris.length, already };
+    return { url: 'https://open.spotify.com/playlist/' + encodeURIComponent(job.id), count: uris.length, already, continued };
   }
   return {
     start, onReturn, match, save, search: (query) => call('search', { query }), cover: ({ title, artist, uri, unchecked }) => call('cover', { title, artist, uri, unchecked }), defaultClient: DEFAULT_CLIENT,
