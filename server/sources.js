@@ -14,7 +14,7 @@ import { createSongs } from './sources/songs.js';
 export function createSources({ loadLastfmKey = async () => null, ...options }) {
   const net = createNet(options), songs = createSongs(net), artists = createArtists(net, songs), photos = createPhotos(net, songs, artists);
   const { similar } = createDiscovery(net, { ...songs, loadLastfmKey }), { search } = createSearch(net, songs);
-  const { artistPage } = createPage(net, artists, photos);
+  const { artistPage } = createPage(net, artists, photos, songs);
   return {
     artistPage, albumCover: songs.albumCover,
     search, similar, genres: artists.genres, areas: artists.areas, spotifyUri: songs.spotifyUri, prepare: songs.prepare,
@@ -24,6 +24,8 @@ export function createSources({ loadLastfmKey = async () => null, ...options }) 
     newKey: () => net.wake('ws.audioscrobbler.com'),
     /** Give up everything queued or under way, for when lookups are turned off. */
     stop() { net.stop(); },
+    /** Whether the newer text about what is sent was agreed to. Until this says so, nothing goes out that only that text names. */
+    agree: net.agree,
     async clearCache() { songs.forget(); photos.forgetPhotos(); await net.clear(); },
   };
 }

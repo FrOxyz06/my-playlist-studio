@@ -233,6 +233,7 @@ async function start() {
   try {
     const loading = ask('load');
     loading.catch(() => {}); // reported below, once it is waited for
+    await lookupsReady(); // the first pictures are asked for as soon as a page is drawn
     const early = await openEarly().catch(() => null), summary = await loading;
     setSummary(summary);
     if (!early) await loadPlaylists();

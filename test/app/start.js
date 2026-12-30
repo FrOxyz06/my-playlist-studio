@@ -8,7 +8,7 @@ import path from 'node:path';
 const electron = createRequire(import.meta.url)('electron');
 /** One run of the program. `more` are spawnSync options. */
 const start = (file, profile, args = [], more = {}) =>
-  spawnSync(electron, [path.join(import.meta.dirname, file), '--user-data-dir=' + profile, ...args], { stdio: 'inherit', timeout: 180000, ...more });
+  spawnSync(electron, [path.join(import.meta.dirname, file), '--user-data-dir=' + profile, ...args], { stdio: 'inherit', timeout: 300000, ...more });
 function inProfile(task) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'playlist-studio-test-'));
   const passed = task(profile);

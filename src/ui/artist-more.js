@@ -1,15 +1,15 @@
 import { insist, loadImage, place, whenSeen } from './covers.js';
 import { artistLink, visit } from './face.js';
-import { button, h, icon, link, plural } from './kit.js';
+import { button, fill, h, icon, link, plural } from './kit.js';
 import { createQueue } from './queue.js';
-import { ask, colorOf, lookupsReady, online } from './state.js';
+import { ask, colorOf, desktop, lookupsReady, online } from './state.js';
 
 /* What others know about an artist: albums, similar artists, a short text and links. It takes seconds to arrive, or never comes. */
 
 const ORDER = ['albums', 'similar', 'about'];
 const ROW = 6; // albums before "Show all"
 const PEOPLE = 8;
-const TRIES = 15, REST = 30; // questions while the page stays open, and seconds to wait after one that failed
+const PATIENCE = 3 * 60000, REST = 30; // how long to go on asking while the page stays open, and seconds to wait after a failure
 const covers = createQueue(2); // a line of their own: these are the slowest pictures, and must not hold up the songs
 const known = new Map(); // answers of this session, so coming Back finds the page as it was left
 
@@ -23,7 +23,8 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
   const shown = {}, here = () => node.isConnected && online.agreed();
   let data = known.get(key);
   if (data) draw();
-  for (let i = 0; i < TRIES && (!data || data.again); i++) {
+  const end = Date.now() + PATIENCE;
+  for (let i = 0; Date.now() < end && (!data || data.again); i++) {
     if (i) await new Promise((r) => setTimeout(r, (data?.again || REST) * 1000));
     await lookupsReady();
     if (!here()) return;
@@ -37,6 +38,7 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
   function draw() {
     const ready = { ...data, about: data.about || (!data.pending.includes('about') && elsewhere(data).length > 0) };
     for (const part of ORDER) if (ready[part] && !shown[part]) add(part, { albums, similar, about }[part](data, name, key));
+    if (shown.albums) shown.albums.update(data.albums, shown.albums.getBoundingClientRect().top > innerHeight);
     const address = data.links?.find((l) => l.kind === 'spotify')?.url;
     if (address) spotify.href = address;
     if (data.links && shown.about) shown.about.querySelector('.artist-links').replaceChildren(...elsewhere(data));
@@ -50,17 +52,33 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
   }
 }
 
+/** A quick list comes first, the complete one later. It takes over as long as that changes no size, or nobody sees it. */
 function albums({ albums: list }, name, key) {
-  const few = list.length < 4;
-  const grid = h('div', { class: few ? 'albums few' : 'albums', vars: { '--n': Math.min(list.length, ROW) } }, list.slice(0, ROW).map(album));
-  const all = list.length > ROW && button(`Show all ${list.length}`, () => {
-    all.remove();
-    grid.append(...list.slice(ROW).map(album));
+  const nodes = new Map(), grid = h('div', {}), title = h('h2'), all = button('', () => {
+    all.hidden = true;
+    fill(grid, list.map(nodeOf));
     grid.children[ROW].focus();
   }, { kind: 'quiet' });
-  const title = list[0].kind === 'EP' ? 'EPs' : 'Albums';
-  return h('section', {}, h('div', { class: 'shelf-head' }, h('h2', {}, title), all), grid);
+  const section = h('section', {}, h('div', { class: 'shelf-head' }, title, all), grid);
+  section.update = (now, unseen) => {
+    const size = grid.children.length;
+    if (!now || size > ROW || (!unseen && (size < ROW || now.length < ROW))) return; // once unfolded, it stays as it is
+    list = now;
+    draw();
+  };
+  draw();
+  return section;
 
+  function draw() {
+    grid.className = list.length < 4 ? 'albums few' : 'albums';
+    grid.style.setProperty('--n', Math.min(list.length, ROW));
+    title.textContent = list[0].kind === 'EP' ? 'EPs' : 'Albums';
+    all.hidden = list.length <= ROW;
+    all.lastChild.textContent = 'Show all ' + list.length;
+    const wanted = list.slice(0, ROW).map(nodeOf);
+    if (wanted.length !== grid.children.length || wanted.some((node, i) => node !== grid.children[i])) fill(grid, wanted);
+  }
+  function nodeOf(a) { if (!nodes.has(a.id)) nodes.set(a.id, album(a)); return nodes.get(a.id); }
   function album({ title: called, year, image }) {
     const cover = h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(key) } }), wanted = () => cover.isConnected;
     whenSeen(cover, async () => {
@@ -86,6 +104,8 @@ function about({ about: text }, name) {
       link(text.licence, text.licenceUrl))),
     h('div', { class: 'artist-links' })));
 }
-/** Their other pages. Spotify is a button of the page already. Websites are left out: the app opens only addresses it knows. */
-const elsewhere = ({ about: text, links }) => (links || []).filter((l) => !['spotify', 'website', text && 'wikipedia'].includes(l.kind))
-  .map((l) => h('a', { class: 'button', href: l.url, target: '_blank', rel: 'noopener noreferrer' }, icon('open', 16), h('span', {}, l.label)));
+/** Their other pages. Spotify is a button of the page already. A website may be anyone's, so its label says where it leads. */
+const elsewhere = ({ about: text, links }) => (links || []).filter((l) => !['spotify', text && 'wikipedia'].includes(l.kind))
+  .map((l) => h('a', { class: 'button', href: l.url, target: '_blank', rel: 'noopener noreferrer',
+    ...(desktop && l.kind === 'website' && { onClick: (e) => { e.preventDefault(); desktop.openWebsite(l.url); } }) },
+  icon('open', 16), h('span', {}, l.label)));

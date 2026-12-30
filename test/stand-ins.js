@@ -20,11 +20,13 @@ export const rows = (list) => Response.json({ results: { bindings: list.map((row
 export function sources(answer, options = {}) {
   const calls = [], cacheDir = options.cacheDir || folder();
   const s = createSources({ cacheDir, pace: options.pace || PACE, fetch: async (url, init) => {
-    const u = new URL(url), call = { url, host: u.hostname, path: u.pathname, query: u.searchParams, body: init.body && JSON.parse(init.body), signal: init.signal };
+    const u = new URL(url), call = { url, host: u.hostname, path: u.pathname, query: init.body instanceof URLSearchParams ? init.body : u.searchParams,
+      body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined, signal: init.signal };
     calls.push(call);
     const value = await answer(call);
     return value instanceof Response ? value : Response.json(value ?? []);
   } });
+  if (options.agreed !== false) s.agree?.(true); // most tests are about people who said yes to everything
   return { s, calls, cacheDir, count: (part) => calls.filter((c) => c.url.includes(part)).length };
 }
 /** Songs as the database files them: "credit|title" → { artist, release }. */

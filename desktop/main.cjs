@@ -5,7 +5,6 @@ const log = require('electron-log/main');
 
 const ORIGIN = 'http://127.0.0.1:8791';
 const CHROME = { dark: { color: '#1C1A21', symbolColor: '#EDEAF2' }, light: { color: '#E9E7EE', symbolColor: '#211E29' } };
-const EXTERNAL = new Set(['open.spotify.com', 'www.spotify.com', 'support.spotify.com', 'developer.spotify.com', 'www.last.fm', 'www.youtube.com', 'music.youtube.com', 'console.cloud.google.com', 'listenbrainz.org', 'github.com', 'en.wikipedia.org', 'commons.wikimedia.org', 'creativecommons.org', 'www.instagram.com']);
 let window, server;
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -77,6 +76,7 @@ async function start() {
   });
   handle('chrome:appearance', (name) => { if (CHROME[name]) { window.setTitleBarOverlay({ ...CHROME[name], height: 48 }); window.setBackgroundColor(CHROME[name].color); } });
   handle('open', (url) => external(url));
+  handle('open:website', (url) => external(url, true));
   handle('data:forget', async () => { await youtube.forget(); await window.webContents.session.clearCache(); });
 
   // Other programs on this computer can reach the local server too. Only this window knows the secret it asks for.
@@ -100,8 +100,8 @@ async function start() {
   handle('closing:saved', () => { for (const done of written.splice(0)) done(); });
   handle('window:close', () => window.close());
   require('./closing.cjs').saveBeforeClosing(window, () => new Promise((resolve) => { written.push(resolve); window.webContents.send('closing'); }));
-  window.webContents.setWindowOpenHandler(({ url }) => { external(url); return { action: 'deny' }; });
-  window.webContents.on('will-navigate', (event, url) => { if (new URL(url).origin !== ORIGIN) { event.preventDefault(); external(url); } });
+  window.webContents.setWindowOpenHandler(({ url }) => { external(url).catch(() => {}); return { action: 'deny' }; });
+  window.webContents.on('will-navigate', (event, url) => { if (new URL(url).origin !== ORIGIN) { event.preventDefault(); external(url).catch(() => {}); } });
   const browser = window.webContents.session, permitted = (permission) => permission === 'clipboard-sanitized-write';
   browser.setPermissionRequestHandler((_contents, permission, callback) => callback(permitted(permission)));
   browser.setPermissionCheckHandler((_contents, permission) => permitted(permission));
@@ -120,7 +120,12 @@ async function start() {
   setInterval(() => updates.check(false), 6 * 3600000).unref();
 }
 
-function external(url) { try { const u = new URL(url); if (u.protocol === 'https:' && (EXTERNAL.has(u.hostname) || u.hostname.endsWith('.bandcamp.com'))) shell.openExternal(u.href); } catch { /* not a link */ } }
+/** Opens an address in the system's browser: one of a service the app knows, or an artist's website when that is what was clicked. */
+async function external(address, isWebsite = false) {
+  const { knownLink, website } = await import('../src/core/links.js'), url = isWebsite ? website(address)?.url : knownLink(address);
+  if (url) await shell.openExternal(url);
+  return !!url;
+}
 
 /** The Last.fm key, encrypted. Earlier versions kept it in a plain file, which is moved here and removed. */
 async function lastfmKeys(at) {

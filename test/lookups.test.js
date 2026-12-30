@@ -106,7 +106,7 @@ const COMMONS = { title: 'File:Face.jpg', imageinfo: [{
   thumburl: 'https://upload.wikimedia.org/thumb/Face.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Face.jpg',
   extmetadata: {
     LicenseShortName: { value: 'CC BY-SA 4.0' }, LicenseUrl: { value: 'http://creativecommons.org/licenses/by-sa/4.0' },
-    Artist: { value: '<a href="x">Ann &amp; Bo</a>' },
+    Artist: { value: '<a href="x">Ann &amp; Bo</a><span style="display: none;">Ann &amp; Bo</span>' },
   },
 }] };
 /** Stand-ins for pictures. `facts` are rows from Wikidata, `cards` the names on Spotify's cards, `more` the links in MusicBrainz. */
@@ -127,7 +127,7 @@ test('artist pictures: Spotify first, only under the right name, in memory only,
   assert.equal(photo.page, 'https://open.spotify.com/artist/' + good);
   assert.match(photo.image, /^\/api\/artist-image\?/);
   assert.equal((await image(s, photo)).toString(), 'whole');
-  assert.equal(count('/sparql'), 1);
+  assert.deepEqual([count('P175'), count('P1902'), count('/sparql')], [1, 1, 2], 'who they are, and what is known about them');
   assert.ok(!(await fs.readdir(cacheDir)).includes('photos'));
 });
 test('artist pictures: a free photo with its credit while MusicBrainz is slow, and Spotify the next time', async () => {

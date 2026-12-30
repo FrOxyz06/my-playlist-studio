@@ -40,7 +40,7 @@ export const changed = (name) => bus.dispatchEvent(new Event(name));
 export async function working(task) { state.busy++; try { return await task(); } finally { state.busy--; } }
 
 // Online lookups are off until chosen. They send song and artist names, never plays or dates.
-/** Which text a yes belongs to. 2 added: song names to Wikidata, artist names to Wikipedia. Change it whenever more is sent, or to others. */
+/** Which text a yes belongs to, as in server/sources/consent.js. 2 added: song names to Wikidata, artist names to Wikipedia. Change it whenever more is sent, or to others. */
 const TERMS = '2';
 export const online = { asked: () => localStorage.getItem('studio-online') !== null, on: () => localStorage.getItem('studio-online') === 'on' && !state.summary.sample, async set(value) {
   localStorage.setItem('studio-online', value ? 'on' : 'off');
@@ -60,9 +60,10 @@ photos: () => online.on() && localStorage.getItem('studio-photos') === 'on',
 photosAsked: () => localStorage.getItem('studio-photos') !== null,
 setPhotos(value) { localStorage.setItem('studio-photos', value ? 'on' : 'off'); changed('online'); }, /** The worker and the local server both refuse lookups until they are told the choice. */
 async apply() {
-  const on = localStorage.getItem('studio-online') === 'on';
-  ask('lookups', { on });
-  await fetch('/api/lookups?on=' + (on ? 1 : 0) + '&terms=' + (online.agreed() ? TERMS : 1), { method: 'POST', headers: { 'Content-Type': 'application/json' } }).catch(() => {});
+  const on = () => localStorage.getItem('studio-online') === 'on', terms = localStorage.getItem('studio-terms') === TERMS ? TERMS : 1;
+  if (!on()) ask('lookups', { on: false });
+  await fetch('/api/lookups?on=' + (on() ? 1 : 0) + '&terms=' + terms, { method: 'POST', headers: { 'Content-Type': 'application/json' } }).catch(() => {});
+  if (on()) ask('lookups', { on: true }); // only now, so no question arrives before the service knows what was agreed to
 } };
 function agree() {
   localStorage.setItem('studio-terms', TERMS);

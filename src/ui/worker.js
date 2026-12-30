@@ -93,14 +93,17 @@ function songsOf(artists) {
   for (const [i, list] of songs) songs.set(i, list.sort((x, y) => profile.loved[y] - profile.loved[x]).slice(0, 3).map((s) => library.tracks[s].title));
   return songs;
 }
-/** Albums with those this listener plays songs from in front, the most played first. Only Spotify's extended export names the album. */
+/**
+ * Albums with those this listener plays songs from in front, the most played first. Spotify's extended export names the album. Without
+ * it, `heard` marks those that hold one of their top songs.
+ */
 function playedFirst(albums, artist) {
   const { profile } = engine, plays = new Map(), same = (title) => squash(splitTitle(title).base);
   for (let s = 0; s < profile.count; s++) if (profile.artistOf[s] === artist && library.tracks[s].album) {
     const name = same(library.tracks[s].album);
     plays.set(name, (plays.get(name) || 0) + profile.counted[s]);
   }
-  const of = (a) => plays.get(same(a.title)) || 0;
+  const of = (a) => plays.get(same(a.title)) || (a.heard ? 1 : 0);
   return albums.toReversed().sort((a, b) => of(b) - of(a)); // the others newest first
 }
 /** Played artists that have no genre yet, most played first, each with their most played songs to tell who is meant. */
@@ -412,10 +415,10 @@ const actions = {
    */
   async aboutArtist({ name, titles = [], id = null }) {
     const at = engine?.profile.artistIndex, mine = at?.get(artistKey(name));
-    const played = mine === undefined || id ? [] : songsOf([mine]).get(mine);
+    const played = mine === undefined ? [] : songsOf([mine]).get(mine);
     const songs = [...new Set([...played, ...titles])].slice(0, 3);
     if (!id && !songs.length) return null;
-    const page = await api('artist', [['artist', name], ...(id ? [['id', id]] : songs.map((t) => ['title', t]))], epoch);
+    const page = await api('artist', [['artist', name], ...songs.map((title) => ['title', title]), ...(id ? [['id', id]] : [])], epoch);
     if (page?.albums) page.albums = playedFirst(page.albums, mine);
     if (page?.similar) page.similar = page.similar.map((a) => {
       const key = artistKey(a.name), known = !!at?.has(key);

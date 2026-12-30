@@ -52,7 +52,9 @@ function google(u, { method = 'GET', body } = {}) {
 globalThis.fetch = async (url, options) => {
   const u = new URL(url);
   if (u.hostname.endsWith('googleapis.com')) return google(u, options);
-  lookups.push(u.href); await sleep(120);
+  // Long questions to Wikidata travel in the body, so they are read from both places.
+  const query = u.pathname === '/sparql' ? new URLSearchParams(options?.body ?? u.search).get('query') : '';
+  lookups.push(u.href + (options?.body ? ' ' + query : '')); await sleep(120);
   while (network === 'silent') await sleep(50);
   if (network === 'down') throw new TypeError('fetch failed');
   if (u.pathname.includes('acr-lookup')) return Response.json(JSON.parse(options.body).map((q, index) => {
@@ -74,13 +76,18 @@ globalThis.fetch = async (url, options) => {
     return Response.json({ 'release-group-count': 8, 'release-groups': groups });
   }
   if (facts && u.hostname === 'en.wikipedia.org') return Response.json({ query: { pages: [{ title: 'The Artist', extract: 'A singer <b>from</b> somewhere. ' + 'More was written. '.repeat(40) }] } });
-  if (facts && u.pathname === '/sparql' && !u.searchParams.get('query').includes('P463')) {
-    if (!u.searchParams.get('query').includes('P2397')) return Response.json({ results: { bindings: [] } });
+  if (facts && u.pathname === '/sparql' && !query.includes('P463')) {
+    if (query.includes('P658')) { // the record of a song: some of Artist 3 are on Album 5
+      const songs = new Set([...query.matchAll(/\((\d+) "Artist 3"@\w+ "Song [123]3"/g)].map((m) => m[1]));
+      const row = { mb: id('a'), r: 'R5', name: 'Album 5', date: '1995', born: '1995', type: 'http://www.wikidata.org/entity/Q208569', group: id('album5') };
+      return Response.json({ results: { bindings: [...songs].map((n) => Object.fromEntries(Object.entries({ n, ...row }).map(([k, value]) => [k, { value }]))) } });
+    }
+    if (!query.includes('P2397')) return Response.json({ results: { bindings: [] } });
     const link = ([what, value]) => ({ mb: { value: id('a') }, item: { value: 'Q1' }, what: { value: what }, value: { value } });
-    return Response.json({ results: { bindings: [['wikipedia', 'The Artist'], ['instagram', 'theartist'], ['website', 'https://artist.example/']].map(link) } });
+    return Response.json({ results: { bindings: [['name', 'The Artist'], ['wikipedia', 'The Artist'], ['instagram', 'theartist'], ['website', 'https://www.the-artist.com/']].map(link) } });
   }
   if (u.pathname.includes('similar-artists')) return Response.json([['Artist 1', 'k1', 9], ['Newcomer 0', 'k2', 8]].map(([name, key, score]) => ({ name, score, artist_mbid: id(key) })));
-  if (u.pathname === '/sparql' && u.searchParams.get('query').includes('P463')) {
+  if (u.pathname === '/sparql' && query.includes('P463')) {
     const genre = (key) => ({ mb: { value: id(key) }, what: { value: 'genre' }, value: { value: 'soul' } });
     return Response.json({ results: { bindings: ['a', 'k1', 'k2'].map(genre) } });
   }
@@ -666,12 +673,12 @@ app.whenReady().then(async () => {
       await click('Artists and genres'); await until(() => document.querySelector('.genre-row'), 'genres'); await click('Home');
       await until(() => /Wikidata[^]*Wikipedia/.test(document.querySelector('.offer')?.innerText), 'the question names both');
     };
-    const asked = (what) => run((w) => window.asked.filter((url) => url.startsWith(w)), what), wikipedia = () => lookups.filter((url) => url.includes('wikipedia.org')).length;
+    const asked = (what) => run((w) => window.asked.filter((url) => url.startsWith(w)), what), told = () => lookups.filter((url) => /^https:\/\/\w+\.wikipedia\.org/.test(url) || (url.includes('wikidata.org') && /Song\W+\d/.test(url.replace(/%20/g, ' ')))).length;
     facts = true;
     try {
-      await earlier(null); const before = wikipedia();
+      await earlier(null); const before = told();
       await run(async () => { await (await import('/src/ui/route.js')).go('artist', 'artist4'); await (await import('/src/ui/state.js')).online.apply(); }); await sleep(1500);
-      assert.deepEqual([wikipedia() - before, await run(() => document.querySelectorAll('.artist-more section').length), await asked('/api/artist-photo')], [0, 0, []], 'not before a yes');
+      assert.deepEqual([told() - before, await run(() => document.querySelectorAll('.artist-more section').length), await asked('/api/artist-photo')], [0, 0, []], 'not before a yes');
       assert.deepEqual(await asked('/api/lookups'), ['/api/lookups?on=1&terms=1'], 'the local service hears which text was agreed to');
       await click('Home'); await until(() => document.querySelector('.offer'), 'still there'); await click('No, keep it as it is'); await until(() => document.querySelector('.person') && !document.querySelector('.offer'), 'gone');
       assert.deepEqual(await stored(), ['not 2', 'off']); assert.equal(await run(() => localStorage.getItem('studio-online')), 'on', 'what they had stays'); assert.deepEqual(await asked('/api/artist-photo'), []);
@@ -697,10 +704,10 @@ app.whenReady().then(async () => {
       await within(200, () => document.querySelector('.artist-links a'), 'what is known already'); assert.deepEqual(await parts(), ['Similar artists', 'About Artist 3'], 'and nothing about the one before');
       const seen = await run(() => ({ text: document.querySelector('.artist-about p').textContent, tags: document.querySelectorAll('.artist-about b').length, source: document.querySelector('.artist-about .hint').textContent, links: [...document.querySelectorAll('.artist-more section a')].map((a) => a.href), people: [...document.querySelectorAll('.alike .person')].map((p) => p.innerText.split('\n').filter(Boolean)) }));
       assert.match(seen.text, /^A singer <b>from<\/b> somewhere/); assert.equal(seen.tags, 0, 'a text stays a text'); assert.equal(seen.source, 'From Wikipedia, shortened. CC BY-SA 4.0');
-      assert.deepEqual(seen.links, ['https://en.wikipedia.org/wiki/The_Artist', 'https://creativecommons.org/licenses/by-sa/4.0/', 'https://www.instagram.com/theartist/']); assert.deepEqual(seen.people, [['Artist 1', '120 plays'], ['Newcomer 0']]);
+      assert.deepEqual(seen.links, ['https://en.wikipedia.org/wiki/The_Artist', 'https://creativecommons.org/licenses/by-sa/4.0/', 'https://www.the-artist.com/', 'https://www.instagram.com/theartist/']); assert.match(await run(() => document.querySelector('.artist-links').innerText), /Website \(the-artist\.com\)/); assert.deepEqual(seen.people, [['Artist 1', '120 plays'], ['Newcomer 0']]);
       external.length = 0; await run(() => document.querySelectorAll('.artist-more section a').forEach((a) => a.click())); await sleep(200); assert.deepEqual(external, seen.links, 'every link opens in the browser');
       await run(() => { document.querySelector('.artist-more').scrollIntoView(); window.places = () => [...document.querySelectorAll('.artist-page h1, .artist-page section')].filter((n) => !n.querySelector('.album')).map((n) => Math.round(n.getBoundingClientRect().top)); window.were = window.places(); });
-      held = false; await within(400, () => document.querySelectorAll('.album').length === 6, 'the albums, later'); assert.deepEqual(await run(() => [window.places(), [...document.querySelectorAll('.album b')].slice(0, 3).map((b) => b.textContent)]), [await run(() => window.were), ['Album 2', 'Album 7', 'Album 6']], 'nothing moved; the album they play first, then the newest');
+      held = false; await within(400, () => document.querySelectorAll('.album').length === 6, 'the albums, later'); assert.deepEqual(await run(() => [window.places(), [...document.querySelectorAll('.album b')].slice(0, 3).map((b) => b.textContent)]), [await run(() => window.were), ['Album 2', 'Album 5', 'Album 7']], 'nothing moved; the album they play first, then one that holds a top song, then the newest');
       assert.equal(await run(() => document.querySelector('.artist-page').lastElementChild.lastElementChild.textContent.trim()), 'Album covers from the Cover Art Archive.', 'credits come last');
       await until(() => { document.querySelector('.albums').scrollIntoView(); return document.querySelectorAll('.album .filled').length === 6; }, 'their covers'); await click('Show all 8'); assert.equal(await run(() => document.querySelectorAll('.album').length), 8);
       await run(() => [...document.querySelectorAll('.alike .person')].at(-1).click()); await until(() => document.querySelector('.artist-page h1')?.textContent === 'Newcomer 0', 'a page for someone new'); await run(() => document.querySelector('.artist-head .primary').click()); await within(400, () => document.querySelector('.chip')?.textContent.includes('Newcomer 0') && !document.querySelector('.loading') && [...document.querySelectorAll('.track .by')].some((b) => b.textContent === 'Newcomer 0'), 'a playlist with songs of theirs');
@@ -729,6 +736,13 @@ app.whenReady().then(async () => {
     assert.deepEqual(similar.map((a) => [a.name, a.new]), [['Artist 1', false], ['Newcomer 0', true]]);
     assert.ok(pending.includes('albums'), 'a service that gave no proper answer is named, not taken for "nothing"');
     await run(async () => (await import('/src/ui/state.js')).online.set(false));
+  });
+  await check('known services and the website of an artist open in the browser, and no other address does', async () => {
+    external.length = 0;
+    const open = (how, url) => run((how, url) => desktop[how](url), how, url);
+    for (const url of ['https://en.wikipedia.org/wiki/Sade', 'https://www.sade.com/', 'https://spotify.com@evil.example/', 'file:///C:/x.exe']) await open('openExternal', url);
+    for (const url of ['https://www.sade.com/', 'http://www.sade.com/', 'https://127.0.0.1/', 'https://spotify.com@sade.com/']) await open('openWebsite', url);
+    assert.deepEqual(external, ['https://en.wikipedia.org/wiki/Sade', 'https://www.sade.com/']);
   });
   await check('a new version found at startup is shown in the title bar', async () => {
     require('electron-updater').autoUpdater.emit('update-available', { version: '9.9.9' }); await sleep(100); assert.ok(!(await run(() => document.querySelector('dialog.sheet'))), 'without interrupting');

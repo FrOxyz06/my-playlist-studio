@@ -9,8 +9,10 @@ const SESSION = 12 * 3600000;
 const TINY = 150; // pixels. Anything smaller is a blur on an artist's page
 const FREE = /^(public domain|pd\b|cc0|no restrictions)/i; // licences that ask for no name
 const SIGNS = { '&amp;': '&', '&quot;': '"', '&#39;': "'", '&#039;': "'", '&nbsp;': ' ' };
-const text = (html) => String(html || '').replace(/<[^>]*>/g, '').replace(/&(amp|quot|#0?39|nbsp);/g, (sign) => SIGNS[sign])
+const plain = (html) => String(html || '').replace(/<[^>]*>/g, '').replace(/&(amp|quot|#0?39|nbsp);/g, (sign) => SIGNS[sign])
   .replace(/\s+/g, ' ').trim().slice(0, 200);
+/** Commons often holds a name twice, for eyes and for machines, and without its tags that reads "AnnAnn". */
+const text = (html) => plain(html).replace(/^(.{6,})\1$/, '$1');
 const web = (address) => (/^https?:\/\//.test(address || '') ? address.replace(/^http:/, 'https:') : null);
 
 /** How wide a JPEG or PNG is, from its first bytes, or Infinity when they do not say. */
@@ -24,7 +26,7 @@ function widthOf(bytes) {
 }
 
 /** Pictures of artists, each with where it is from and who made it. */
-export function createPhotos({ begin, polite, json, cached, together, file }, { card, picture }, { whoIs, slowlyWho, factsOf, moreOf }) {
+export function createPhotos({ begin, polite, json, cached, together, file }, { card, picture }, { whoSoon, factsOf, moreOf }) {
   const cards = new Map(); // what Spotify said, for this session only
 
   /** Spotify's card of an artist, if the name on it is one of theirs. A wrong number must never show a wrong face. */
@@ -69,7 +71,7 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
    * is shown meanwhile, and the number is remembered for the next time.
    */
   async function find(artist, title, sure) {
-    const id = sure || (await whoIs(artist, [title], 'covers')) || (await soon(slowlyWho(artist, title)));
+    const id = sure || (await whoSoon(artist, [title], 'covers', soon));
     if (!id) return null;
     let failure = null;
     const facts = await factsOf(id).catch((error) => { failure = error; return null; }), names = [artist, ...(facts?.names || [])];

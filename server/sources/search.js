@@ -1,4 +1,5 @@
 import { splitTitle, squash, words } from '../../src/core/text.js';
+import { unasked } from './consent.js';
 import { SIMILAR_RECORDINGS } from './discovery.js';
 import { LABS, named, post, within } from './net.js';
 import { leads } from './names.js';
@@ -75,7 +76,7 @@ export function createSearch({ begin, json }, { recognise }) {
     })).filter(named);
   /** Songs that encyclopedias know. A song with several performers goes to the best known of them, unless one was typed. */
   async function byFame(query, text = query, slips = false) {
-    const rows = (await askWikidata(json, SONGS_CALLED(words(text), slips), { lane, limit })).filter(named);
+    const rows = (await askWikidata(json, SONGS_CALLED(words(text), slips), { lane, limit, typed: text === query })).filter(named);
     const songs = new Map(), typed = words(query);
     const weight = (r) => (words(r.artist).every((w) => typed.includes(w)) ? 1e6 : 0) + Number(r.weight || 0);
     for (const r of rows) if (!songs.has(r.item) || weight(r) > weight(songs.get(r.item))) songs.set(r.item, r);
@@ -101,7 +102,8 @@ export function createSearch({ begin, json }, { recognise }) {
   function nearly(query, plain) {
     const [best] = rank(query, plain), read = best ? words(best.title + ' ' + best.artist) : [];
     const corrected = best && words(query).some((word) => !read.includes(word)) ? core(best.title) : null;
-    return byFame(query, corrected || query, !corrected);
+    const asTyped = () => byFame(query, query, true);
+    return corrected ? byFame(query, corrected).catch((error) => unasked(error) ?? asTyped()) : asTyped();
   }
   return {
     /** Songs by name, from all music. What was typed is never written to disk. */
