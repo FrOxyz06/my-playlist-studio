@@ -19,18 +19,19 @@ const FORGET = 5 * 60000; // when a failed question may be asked again. "There i
  * 1. Their picture on Spotify, whole, or a free photo from Wikimedia Commons, cropped. Only after a yes to artist photos.
  * 2. Otherwise the cover of their most played song, whole.
  * 3. Otherwise bands in their colour. Never a letter.
+ * Someone from outside the history has no song, only the `id` a service knows them by, so for them it is 1 or 3.
  * `onPhoto` hears where the photo comes from. `isNew` may refuse a cover; then one of `artist.more` is tried (see `once`).
  */
 export function face(artist, { size, onPhoto, isNew = () => true } = {}) {
   const box = h('span', { class: 'face', 'aria-hidden': 'true', vars: { '--c': colorOf(artist.key), ...(size && { '--face': size }) } });
-  if (artist.best && (online.on() || isInvented(artist.best))) whenSeen(box, () => load(box, artist, onPhoto, isNew));
+  if (artist.best ? online.on() || isInvented(artist.best) : artist.id && online.photos()) whenSeen(box, () => load(box, artist, onPhoto, isNew));
   return box;
 }
 async function load(box, artist, onPhoto, isNew) {
   const wanted = () => box.isConnected, asked = online.photos() ? photoOf(artist, wanted) : null;
   const show = (image, kind) => { box.className = 'face ' + kind; place(box, image); };
   const quick = asked && await Promise.race([asked, new Promise((r) => setTimeout(r, PATIENCE))]);
-  if (!quick) coverFor(artist, isNew, wanted).then((cover) => { if (cover && !box.classList.contains('photo')) show(cover, 'cover'); });
+  if (!quick && artist.best) coverFor(artist, isNew, wanted).then((cover) => { if (cover && !box.classList.contains('photo')) show(cover, 'cover'); });
   const about = await asked, image = about && await pictures(() => loadImage(about.image), wanted);
   if (!image || !wanted()) return;
   // Spotify wants its pictures whole. In a tall photo the face is nearer the top.
@@ -43,13 +44,13 @@ const coverFor = ({ best, more = [] }, isNew, wanted) => insist(wanted, async ()
 
 const photos = new Map(), questions = createQueue(AT_ONCE);
 /** What the app's own service knows about a photo: { image, author, licence, licenceUrl, page, source }, or null. One question per artist. */
-function photoOf({ key, best }, wanted) {
+function photoOf({ key, name, best, id }, wanted) {
   let photo = photos.get(key);
   if (photo) photo.wanted.push(wanted);
   else {
     photo = { wanted: [wanted] };
     photos.set(key, photo);
-    photo.answer = find(best, () => online.photos() && photo.wanted.some((w) => w())).then((found) => {
+    photo.answer = find(best ? { artist: best.artist, title: best.title } : { artist: name, id }, () => online.photos() && photo.wanted.some((w) => w())).then((found) => {
       if (found === LEFT) photos.delete(key);
       if (found === FAILED) setTimeout(() => photos.delete(key), FORGET);
       return String(found?.image).startsWith('/api/') ? found : null;
@@ -59,8 +60,8 @@ function photoOf({ key, best }, wanted) {
 }
 const LEFT = 'left', FAILED = 'failed';
 /** A slow source answers "not yet", so the question is put again while someone still looks at the artist. */
-async function find({ artist, title }, wanted) {
-  const about = '/api/artist-photo?' + new URLSearchParams({ artist, title });
+async function find(who, wanted) {
+  const about = '/api/artist-photo?' + new URLSearchParams(who);
   const question = () => fetch(about, { signal: AbortSignal.timeout(GIVE_UP) })
     .then((r) => ([204, 404].includes(r.status) ? { none: true } : r.ok ? r.json() : FAILED)).catch(() => FAILED);
   for (const pause of [0, ...AGAIN]) {
@@ -71,13 +72,14 @@ async function find({ artist, title }, wanted) {
   return FAILED;
 }
 
-/** Artists met outside the listening history: their page only knows what the song that led there says. */
+/** Artists met outside the listening history: their page starts from the song or the artist that led there. */
 const strangers = new Map();
 export const strangerBy = (key) => strangers.get(key) || null;
 /** Open an artist's page, from an artist or from one of their songs. */
 export function visit(from) {
   const name = from.name || from.artist, key = from.name ? from.key : artistKey(name);
-  if (from.title || !strangers.has(key)) strangers.set(key, { key, name, best: from.title ? { ...from } : from.best || null });
+  const met = strangers.get(key);
+  strangers.set(key, { key, name, id: from.name && from.id || met?.id, best: from.title ? { ...from } : met?.best || from.best || null });
   go('artist', key);
 }
 

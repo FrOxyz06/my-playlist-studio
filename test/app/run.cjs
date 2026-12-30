@@ -21,6 +21,7 @@ app.on('browser-window-created', (_e, w) => w.webContents.on('console-message', 
 let network = 'up'; // 'down': nothing can be reached. 'silent': no answer until that changes
 let refused = false; // Spotify has ended the sign-in
 let coverless = null; // a song nobody has a cover for
+let facts = false, held = false; // is there more to say about artists, and is the list of their albums late?
 const youtube = { lists: {}, about: {}, left: Infinity, videos: {}, channels: 0, off: true, refuse: null };
 const lookups = [], spotify = { playlists: [], half: 'Old name', items: {} }, id = (text) => [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0') + '-0000-0000-0000-000000000000';
 // Every artist has a cover of their own, the same for all their songs, so a cover shown twice can be noticed.
@@ -51,7 +52,9 @@ function google(u, { method = 'GET', body } = {}) {
 globalThis.fetch = async (url, options) => {
   const u = new URL(url);
   if (u.hostname.endsWith('googleapis.com')) return google(u, options);
-  lookups.push(u.href); await sleep(120);
+  // Long questions to Wikidata travel in the body, so they are read from both places.
+  const query = u.pathname === '/sparql' ? new URLSearchParams(options?.body ?? u.search).get('query') : '';
+  lookups.push(u.href + (options?.body ? ' ' + query : '')); await sleep(120);
   while (network === 'silent') await sleep(50);
   if (network === 'down') throw new TypeError('fetch failed');
   if (u.pathname.includes('acr-lookup')) return Response.json(JSON.parse(options.body).map((q, index) => {
@@ -64,7 +67,30 @@ globalThis.fetch = async (url, options) => {
     return { ...t, spotify_track_ids: t.track_name === coverless ? [] : [track] };
   }));
   if (u.pathname === '/oembed') return Response.json({ thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/' + u.searchParams.get('url').split('/').at(-1) });
+  if (facts && u.pathname.includes('recording-search')) return Response.json(['First', 'Second'].map((title) => ({ recording_name: title, artist_credit_name: 'Newcomer 0' })));
   if (u.pathname.includes('recording-search')) return Response.json([{ recording_name: 'Outside (Someone cover)', artist_credit_name: 'Someone' }, { recording_name: 'Outside', artist_credit_name: 'Elsewhere' }]);
+  if (facts && u.pathname.endsWith('/release-group')) {
+    while (held) await sleep(50);
+    const groups = Array.from({ length: 8 }, (_, i) => ({ id: id('album' + i), title: 'Album ' + i, 'primary-type': 'Album', 'first-release-date': String(1990 + i) }));
+    for (const g of groups) artistOf[g.id] = g.title;
+    return Response.json({ 'release-group-count': 8, 'release-groups': groups });
+  }
+  if (facts && u.hostname === 'en.wikipedia.org') return Response.json({ query: { pages: [{ title: 'The Artist', extract: 'A singer <b>from</b> somewhere. ' + 'More was written. '.repeat(40) }] } });
+  if (facts && u.pathname === '/sparql' && !query.includes('P463')) {
+    if (query.includes('P658')) { // the record of a song: some of Artist 3 are on Album 5
+      const songs = new Set([...query.matchAll(/\((\d+) "Artist 3"@\w+ "Song [123]3"/g)].map((m) => m[1]));
+      const row = { mb: id('a'), r: 'R5', name: 'Album 5', date: '1995', born: '1995', type: 'http://www.wikidata.org/entity/Q208569', group: id('album5') };
+      return Response.json({ results: { bindings: [...songs].map((n) => Object.fromEntries(Object.entries({ n, ...row }).map(([k, value]) => [k, { value }]))) } });
+    }
+    if (!query.includes('P2397')) return Response.json({ results: { bindings: [] } });
+    const link = ([what, value]) => ({ mb: { value: id('a') }, item: { value: 'Q1' }, what: { value: what }, value: { value } });
+    return Response.json({ results: { bindings: [['name', 'The Artist'], ['wikipedia', 'The Artist'], ['instagram', 'theartist'], ['website', 'https://www.the-artist.com/']].map(link) } });
+  }
+  if (u.pathname.includes('similar-artists')) return Response.json([['Artist 1', 'k1', 9], ['Newcomer 0', 'k2', 8]].map(([name, key, score]) => ({ name, score, artist_mbid: id(key) })));
+  if (u.pathname === '/sparql' && query.includes('P463')) {
+    const genre = (key) => ({ mb: { value: id(key) }, what: { value: 'genre' }, value: { value: 'soul' } });
+    return Response.json({ results: { bindings: ['a', 'k1', 'k2'].map(genre) } });
+  }
   if (u.pathname.includes('similar-recordings')) return Response.json(Array.from({ length: 30 }, (_, i) => ({ recording_name: 'Fresh ' + i, artist_credit_name: 'Newcomer ' + i, score: 100 - i, recording_mbid: id('r' + i) })));
   return Response.json([]);
 };
@@ -198,7 +224,7 @@ app.whenReady().then(async () => {
     await run(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close())); await click('Make a playlist'); await within(200, () => document.querySelectorAll('.track').length > 9 && !document.querySelector('.loading'), 'a playlist');
   };
   await check('Home brings back a song, and its ready playlists open song for song', async () => {
-    await until(() => document.querySelectorAll('.tile').length > 2 && document.querySelectorAll('.people .person').length === 8, 'home'); assert.equal(await run(() => document.querySelector('.nav[aria-current]').title), 'Home');
+    await click('Home'); await until(() => document.querySelectorAll('.tile').length > 2 && document.querySelectorAll('.people .person').length === 8, 'home'); assert.equal(await run(() => document.querySelector('.nav[aria-current]').title), 'Home');
     const song = () => run(() => document.querySelector('.today h2').textContent), one = await song(); await click('Show another song'); await until((before) => document.querySelector('.today h2').textContent !== before, 'another song', one);
     assert.ok(await run(() => document.activeElement.getAttribute('aria-label') === 'Show another song'), 'the keyboard stays where it was');
     const [name, artists] = await run(() => { const tile = document.querySelector('.tile'); return [tile.querySelector('b').textContent, [...tile.querySelectorAll('.by')].map((b) => b.textContent)]; });
@@ -532,7 +558,7 @@ app.whenReady().then(async () => {
       // This failed once and nobody knows why, so it says what it saw.
       const seen = await run(() => [...[...document.querySelectorAll('.mosaic')].map((m) => [...m.children].map((c) => +c.classList.contains('filled')).join('')), ...performance.getEntriesByType('resource').filter((r) => r.name.includes('/api/artwork')).slice(-12).map((r) => r.responseStatus + ' ' + Math.round(r.duration) + ' ms ' + r.name.split('?')[1])]);
       throw new Error(error.message + '\n' + seen.join('\n'));
-    }); await within(200, () => !document.querySelector('.mosaic:has(> .filled:first-child) .art:not(.filled)'), 'no place left plain: ten covers are enough'); await sleep(300);
+    }); await within(600, () => !document.querySelector('.mosaic:has(> .filled:first-child) .art:not(.filled)'), 'no place left plain: ten covers are enough'); await sleep(300);
     for (const [covers, again] of await run(() => [...document.querySelectorAll('.today, .people, .mosaic')].filter((s) => s.querySelector('img')).map(window.twice))) { assert.ok(covers > 0); assert.equal(again, 0, 'a cover is there twice'); }
     await click('Artists and genres'); await within(200, () => document.querySelectorAll('.genre-row img').length > 5, 'pictures'); await sleep(1500);
     const people = await run(() => [...document.querySelectorAll('.genre-row .person b')].map((b) => b.textContent)); assert.equal(new Set(people).size, people.length, 'nobody stands in two rows');
@@ -549,13 +575,16 @@ app.whenReady().then(async () => {
   });
   await check('the genre page fills in while answers arrive, without losing the place, and says when it could not', async () => {
     const tell = (detail) => run((d) => (import('/src/ui/state.js').then(({ bus }) => bus.dispatchEvent(new CustomEvent('genres', { detail: d }))), true), detail), look = () => run(() => document.querySelector('.genre-page').innerText);
+    // The real search reports on the same page and tries again by itself after a pause, so it has to be over before this one is played.
+    const on = await run(async () => { const { online } = await import('/src/ui/state.js'), was = online.on(); await online.set(false); return was; });
+    await until(async () => (await import('/src/ui/lookups.js')).genreProgress() === null, 'the real search has ended');
     await click('Artists and genres'); await until(() => document.querySelector('.people.many .person'), 'artists'); await sleep(1100); assert.doesNotMatch(await look(), /Zydeco/);
     await run(() => { const f = document.querySelector('.list-tools input'); f.focus(); f.value = 'ÁRTIST 9'; f.dispatchEvent(new Event('input')); window.kept = document.querySelector('.people.many .person'); }); assert.equal(await run(() => window.kept?.querySelector('b').textContent), 'Artist 9', 'found without its accents');
     await run(async () => { const s = await import('/src/ui/state.js'); await s.ask('setGenres', { artist: 'Artist 9', list: ['zydeco', 'soul'] }); }); await tell({ done: 3, total: 10, failed: 1 });
     await until(() => /Finding genres: 4 of 10/.test(document.querySelector('.genre-status').innerText) && /Zydeco/.test(document.querySelector('.people.many').innerText), 'the answer, on the open page');
     assert.deepEqual(await run(() => [document.activeElement.type, document.activeElement.value, document.querySelector('.people.many .person') === window.kept]), ['search', 'ÁRTIST 9', true], 'typing goes on, and pictures stay');
     await tell({ done: 6, total: 10, failed: 4, ended: true }); await until(() => /could not be reached/.test(document.querySelector('.genre-status').innerText) && [...document.querySelectorAll('.genre-status button')].some((b) => b.textContent === 'Try again'), 'the failure');
-    await tell(null); await until(() => !document.querySelector('.genre-status').innerText, 'quiet again'); await run(async () => { await (await import('/src/ui/state.js')).ask('setGenres', { artist: 'Artist 9', list: ['soul'] }); }); await sleep(1100);
+    await tell(null); await until(() => !document.querySelector('.genre-status').innerText, 'quiet again'); await run(async () => { await (await import('/src/ui/state.js')).ask('setGenres', { artist: 'Artist 9', list: ['soul'] }); }); await sleep(1100); if (on) await run(async () => { await (await import('/src/ui/state.js')).online.set(true); });
   });
   await check('search finds what the app can do by other words, and settings open at the right place', async () => {
     const type = async (text) => { await run((t) => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); const i = [...document.querySelectorAll('.palette input')].at(-1); i.value = t; i.dispatchEvent(new Event('input')); }, text); await sleep(250); return shown(); }, shown = () => run(() => [...document.querySelectorAll('.palette .result b')].map((b) => b.textContent));
@@ -635,16 +664,57 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 2; i++) { await click('Back (Alt Left)'); await sleep(400); seen.push(await heading()); }
     assert.deepEqual(seen, ['Artist 9', 'Artists and genres', 'Home']);
   });
-  await check('people who said yes before are asked once about artist photos, and none is fetched before that', async () => {
-    await run(() => { localStorage.setItem('studio-online', 'on'); localStorage.removeItem('studio-photos'); }); await reload();
-    await run(() => { const real = window.fetch; window.photoAsked = 0; window.fetch = (url, ...rest) => { if (String(url).startsWith('/api/artist-photo')) { window.photoAsked++; return Promise.resolve(new Response(null, { status: 204 })); } return real(url, ...rest); }; });
-    await click('Artists and genres'); await until(() => document.querySelector('.genre-row'), 'genres'); await click('Home');
-    await until(() => /Wikimedia/.test(document.querySelector('.photo-offer')?.innerText), 'the question'); await sleep(1500); assert.equal(await run(() => window.photoAsked), 0, 'not before a yes');
-    await click('Show artist photos'); await until(() => window.photoAsked > 0, 'photos are looked for'); assert.ok(await run(() => !document.querySelector('.photo-offer')), 'asked once');
-    await click('Settings'); await click('Home'); await until(() => document.querySelector('.person'), 'home'); assert.ok(await run(() => !document.querySelector('.photo-offer')), 'and not again');
-    await run(async () => { localStorage.removeItem('studio-photos'); await (await import('/src/ui/state.js')).online.set(false); await (await import('/src/ui/state.js')).online.set(true); }); assert.equal(await run(() => localStorage.getItem('studio-photos')), 'on', 'a new yes covers both');
-    await run(async () => { const { online } = await import('/src/ui/state.js'); online.setPhotos(false); await online.set(false); await online.set(true); }); assert.equal(await run(() => localStorage.getItem('studio-photos')), 'off', 'a no to photos outlives lookups being off'); await run(() => localStorage.setItem('studio-photos', 'on'));
+  await check('people who said yes when less was sent are asked once, and nothing more is sent before that or after a no', async () => {
+    const stored = () => run(() => [localStorage.getItem('studio-terms'), localStorage.getItem('studio-photos')]);
+    /** Opens the app as someone who agreed to an earlier text, and notes what the page asks its own service for. */
+    const earlier = async (photos) => {
+      await run((p) => { localStorage.setItem('studio-online', 'on'); localStorage.removeItem('studio-terms'); if (p) localStorage.setItem('studio-photos', p); else localStorage.removeItem('studio-photos'); }, photos); await reload();
+      await run(() => { const real = window.fetch; window.asked = []; window.fetch = (url, ...rest) => { window.asked.push(String(url)); return String(url).startsWith('/api/artist-photo') ? Promise.resolve(new Response(null, { status: 204 })) : real(url, ...rest); }; });
+      await click('Artists and genres'); await until(() => document.querySelector('.genre-row'), 'genres'); await click('Home');
+      await until(() => /Wikidata[^]*Wikipedia/.test(document.querySelector('.offer')?.innerText), 'the question names both');
+    };
+    const asked = (what) => run((w) => window.asked.filter((url) => url.startsWith(w)), what), told = () => lookups.filter((url) => /^https:\/\/\w+\.wikipedia\.org/.test(url) || (url.includes('wikidata.org') && /Song\W+\d/.test(url.replace(/%20/g, ' ')))).length;
+    facts = true;
+    try {
+      await earlier(null); const before = told();
+      await run(async () => { await (await import('/src/ui/route.js')).go('artist', 'artist4'); await (await import('/src/ui/state.js')).online.apply(); }); await sleep(1500);
+      assert.deepEqual([told() - before, await run(() => document.querySelectorAll('.artist-more section').length), await asked('/api/artist-photo')], [0, 0, []], 'not before a yes');
+      assert.deepEqual(await asked('/api/lookups'), ['/api/lookups?on=1&terms=1'], 'the local service hears which text was agreed to');
+      await click('Home'); await until(() => document.querySelector('.offer'), 'still there'); await click('No, keep it as it is'); await until(() => document.querySelector('.person') && !document.querySelector('.offer'), 'gone');
+      assert.deepEqual(await stored(), ['not 2', 'off']); assert.equal(await run(() => localStorage.getItem('studio-online')), 'on', 'what they had stays'); assert.deepEqual(await asked('/api/artist-photo'), []);
+      await reload(); await click('Home'); await until(() => document.querySelector('.person'), 'home'); await sleep(200); assert.ok(await run(() => !document.querySelector('.offer')), 'not asked again');
+      await click('Settings'); await until(() => /Sooner covers/.test(document.querySelector('.settings').innerText), 'the way to change it'); await run(() => [...document.querySelectorAll('.settings button')].find((b) => b.textContent === 'Allow').click()); await until(() => document.querySelector('.settings') && !/Sooner covers/.test(document.querySelector('.settings').innerText), 'allowed');
+      assert.deepEqual(await stored(), ['2', 'off'], 'a no to photos outlives it');
+      await earlier(null); await click('Allow'); await until(() => window.asked.some((url) => url.startsWith('/api/artist-photo')), 'photos are looked for'); assert.deepEqual(await stored(), ['2', 'on']); assert.ok((await asked('/api/lookups')).includes('/api/lookups?on=1&terms=2'));
+      await run(async () => { localStorage.removeItem('studio-photos'); localStorage.removeItem('studio-terms'); const { online } = await import('/src/ui/state.js'); await online.set(false); await online.set(true); }); assert.deepEqual(await stored(), ['2', 'on'], 'a new yes covers everything');
+      await run(async () => { const { online } = await import('/src/ui/state.js'); online.setPhotos(false); await online.set(false); await online.set(true); }); assert.deepEqual(await stored(), ['2', 'off'], 'a no to photos outlives lookups being off'); await run(() => localStorage.setItem('studio-photos', 'on'));
+    } finally { facts = false; }
     await run(async () => { await (await import('/src/ui/state.js')).online.set(false); }); await click('Make a playlist'); await until(() => document.querySelector('.track') && !document.querySelector('.loading'), 'the playlist');
+  });
+  await check('an artist’s page grows below what is there, moves nothing, and drops answers for someone who was left', async () => {
+    const parts = () => run(() => [...document.querySelectorAll('.artist-more h2')].map((n) => n.textContent)), open = (key) => run(async (k) => { await (await import('/src/ui/route.js')).go('artist', k); }, key);
+    await run(async () => { const { online } = await import('/src/ui/state.js'); await online.set(false); await fetch('/api/lookups', { method: 'DELETE', headers: { 'Content-Type': 'application/json' } }); });
+    await open('artist2'); await sleep(300); assert.deepEqual(await parts(), [], 'lookups are off');
+    // The same plays from Spotify's extended export add nothing but the name of the album.
+    const extended = rows.filter((r) => r.trackName === 'Song 3').map((r) => ({ ts: r.endTime.replace(' ', 'T') + ':00Z', ms_played: r.msPlayed, master_metadata_track_name: r.trackName, master_metadata_album_artist_name: r.artistName, master_metadata_album_album_name: 'Album 2 (Deluxe Edition)' }));
+    await drop('Streaming_History_Audio_2026.json', JSON.stringify(extended)); await until(async () => (await (await import('/src/ui/state.js')).ask('artist', { key: 'artist3' })).top.some((t) => t.album), 'the album is known');
+    facts = held = true;
+    try {
+      await run(async () => { await (await import('/src/ui/state.js')).online.set(true); }); await open('artist2'); await until(() => document.querySelectorAll('.plays li').length === 4, 'their own songs at once'); await open('artist3');
+      await within(200, () => document.querySelector('.artist-links a'), 'what is known already'); assert.deepEqual(await parts(), ['Similar artists', 'About Artist 3'], 'and nothing about the one before');
+      const seen = await run(() => ({ text: document.querySelector('.artist-about p').textContent, tags: document.querySelectorAll('.artist-about b').length, source: document.querySelector('.artist-about .hint').textContent, links: [...document.querySelectorAll('.artist-more section a')].map((a) => a.href), people: [...document.querySelectorAll('.alike .person')].map((p) => p.innerText.split('\n').filter(Boolean)) }));
+      assert.match(seen.text, /^A singer <b>from<\/b> somewhere/); assert.equal(seen.tags, 0, 'a text stays a text'); assert.equal(seen.source, 'From Wikipedia, shortened. CC BY-SA 4.0');
+      assert.deepEqual(seen.links, ['https://en.wikipedia.org/wiki/The_Artist', 'https://creativecommons.org/licenses/by-sa/4.0/', 'https://www.the-artist.com/', 'https://www.instagram.com/theartist/']); assert.match(await run(() => document.querySelector('.artist-links').innerText), /Website \(the-artist\.com\)/); assert.deepEqual(seen.people, [['Artist 1', '120 plays'], ['Newcomer 0']]);
+      external.length = 0; await run(() => document.querySelectorAll('.artist-more section a').forEach((a) => a.click())); await sleep(200); assert.deepEqual(external, seen.links, 'every link opens in the browser');
+      await run(() => { document.querySelector('.artist-more').scrollIntoView(); window.places = () => [...document.querySelectorAll('.artist-page h1, .artist-page section')].filter((n) => !n.querySelector('.album')).map((n) => Math.round(n.getBoundingClientRect().top)); window.were = window.places(); });
+      held = false; await within(400, () => document.querySelectorAll('.album').length === 6, 'the albums, later'); assert.deepEqual(await run(() => [window.places(), [...document.querySelectorAll('.album b')].slice(0, 3).map((b) => b.textContent)]), [await run(() => window.were), ['Album 2', 'Album 5', 'Album 7']], 'nothing moved; the album they play first, then one that holds a top song, then the newest');
+      assert.equal(await run(() => document.querySelector('.artist-page').lastElementChild.lastElementChild.textContent.trim()), 'Album covers from the Cover Art Archive.', 'credits come last');
+      await until(() => { document.querySelector('.albums').scrollIntoView(); return document.querySelectorAll('.album .filled').length === 6; }, 'their covers'); await click('Show all 8'); assert.equal(await run(() => document.querySelectorAll('.album').length), 8);
+      await run(() => [...document.querySelectorAll('.alike .person')].at(-1).click()); await until(() => document.querySelector('.artist-page h1')?.textContent === 'Newcomer 0', 'a page for someone new'); await run(() => document.querySelector('.artist-head .primary').click()); await within(400, () => document.querySelector('.chip')?.textContent.includes('Newcomer 0') && !document.querySelector('.loading') && [...document.querySelectorAll('.track .by')].some((b) => b.textContent === 'Newcomer 0'), 'a playlist with songs of theirs');
+      await click('Back (Alt Left)'); await click('Back (Alt Left)'); await until(() => document.querySelector('.artist-page h1')?.textContent === 'Artist 3', 'back'); assert.deepEqual(await parts(), ['Albums', 'Similar artists', 'About Artist 3'], 'at once, in the usual order');
+      await run(() => [...document.querySelectorAll('.alike .person')][0].click()); await until(() => document.querySelector('.artist-page h1')?.textContent === 'Artist 1' && document.querySelector('.plays'), 'someone known opens with their songs');
+    } finally { facts = held = false; }
+    await run(async () => { await (await import('/src/ui/state.js')).online.set(false); await fetch('/api/lookups', { method: 'DELETE', headers: { 'Content-Type': 'application/json' } }); }); await click('Make a playlist'); await until(() => document.querySelector('.track') && !document.querySelector('.loading'), 'the playlist');
   });
   await check('edits and navigation during a search for new music are kept', async () => {
     await run(async () => (await import('/src/ui/state.js')).online.set(true)); await sleep(100);
@@ -656,6 +726,34 @@ app.whenReady().then(async () => {
     // The app asks each free service about once a second.
     assert.ok(!(await titles()).includes(first), 'the removed song stays removed');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await sleep(300); const count = lookups.length; await sleep(1500); assert.equal(lookups.length, count, 'nothing is looked up after turning it off');
+  });
+  await check('the data for an artist page marks who is new to the listener, and stays off when lookups are off', async () => {
+    const page = () => run(async () => (await import('/src/ui/state.js')).ask('aboutArtist', { name: 'Artist 3' }).catch((e) => e.message));
+    assert.equal(await page(), 'Lookups are off.');
+    await run(async () => (await import('/src/ui/state.js')).online.set(true)); await sleep(100);
+    let answer = await page();
+    for (let i = 0; i < 10 && !answer.similar; i++) { assert.ok(answer.pending.includes('similar'), 'what is late is named'); await sleep(500); answer = await page(); }
+    const { name, similar, pending } = answer;
+    assert.equal(name, 'Artist 3');
+    assert.deepEqual(similar.map((a) => [a.name, a.new]), [['Artist 1', false], ['Newcomer 0', true]]);
+    assert.ok(pending.includes('albums'), 'a service that gave no proper answer is named, not taken for "nothing"');
+    await run(async () => (await import('/src/ui/state.js')).online.set(false));
+  });
+  await check('a search says whether its words were typed or are an artist, and a song title is sent as neither', async () => {
+    const sent = []; page.session.webRequest.onCompleted({ urls: ['http://127.0.0.1:8791/api/search*'] }, ({ url }) => { const u = new URL(url).searchParams; sent.push([u.get('q'), u.get('what')]); });
+    await run(async () => { await (await import('/src/ui/state.js')).online.set(true); });
+    await run(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); const i = [...document.querySelectorAll('.palette input')].at(-1); i.value = 'outsid'; i.dispatchEvent(new Event('input')); });
+    await until(() => /Elsewhere/.test(document.querySelector('.palette').innerText), 'found in all music'); await key('Escape');
+    await run(async () => { const { ask, newRecipe } = await import('/src/ui/state.js'); await ask('compose', { recipe: newRecipe({ seeds: [{ type: 'artist', key: 'elsewhere', name: 'Elsewhere' }, { type: 'song', key: 'nobody|unheard', artist: 'Nobody', title: 'Unheard' }], newness: 1 }) }); });
+    page.session.webRequest.onCompleted(null); assert.deepEqual(sent, [['outsid', 'typed'], ['Elsewhere', 'artist']]);
+    await run(async () => { await (await import('/src/ui/state.js')).online.set(false); });
+  });
+  await check('known services and the website of an artist open in the browser, and no other address does', async () => {
+    external.length = 0;
+    const open = (how, url) => run((how, url) => desktop[how](url), how, url);
+    for (const url of ['https://en.wikipedia.org/wiki/Sade', 'https://www.sade.com/', 'https://spotify.com@evil.example/', 'file:///C:/x.exe']) await open('openExternal', url);
+    for (const url of ['https://www.sade.com/', 'http://www.sade.com/', 'https://127.0.0.1/', 'https://spotify.com@sade.com/']) await open('openWebsite', url);
+    assert.deepEqual(external, ['https://en.wikipedia.org/wiki/Sade', 'https://www.sade.com/']);
   });
   await check('a new version found at startup is shown in the title bar', async () => {
     require('electron-updater').autoUpdater.emit('update-available', { version: '9.9.9' }); await sleep(100); assert.ok(!(await run(() => document.querySelector('dialog.sheet'))), 'without interrupting');

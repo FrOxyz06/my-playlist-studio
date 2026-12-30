@@ -9,8 +9,10 @@ const SESSION = 12 * 3600000;
 const TINY = 150; // pixels. Anything smaller is a blur on an artist's page
 const FREE = /^(public domain|pd\b|cc0|no restrictions)/i; // licences that ask for no name
 const SIGNS = { '&amp;': '&', '&quot;': '"', '&#39;': "'", '&#039;': "'", '&nbsp;': ' ' };
-const text = (html) => String(html || '').replace(/<[^>]*>/g, '').replace(/&(amp|quot|#0?39|nbsp);/g, (sign) => SIGNS[sign])
+const plain = (html) => String(html || '').replace(/<[^>]*>/g, '').replace(/&(amp|quot|#0?39|nbsp);/g, (sign) => SIGNS[sign])
   .replace(/\s+/g, ' ').trim().slice(0, 200);
+/** Commons often holds a name twice, for eyes and for machines, and without its tags that reads "AnnAnn". */
+const text = (html) => plain(html).replace(/^(.{6,})\1$/, '$1');
 const web = (address) => (/^https?:\/\//.test(address || '') ? address.replace(/^http:/, 'https:') : null);
 
 /** How wide a JPEG or PNG is, from its first bytes, or Infinity when they do not say. */
@@ -24,7 +26,7 @@ function widthOf(bytes) {
 }
 
 /** Pictures of artists, each with where it is from and who made it. */
-export function createPhotos({ begin, polite, json, cached, together, file }, { card, picture }, { whoIs, slowlyWho, factsOf, moreOf }) {
+export function createPhotos({ begin, polite, json, cached, together, file }, { card, picture }, { whoSoon, factsOf, moreOf }) {
   const cards = new Map(); // what Spotify said, for this session only
 
   /** Spotify's card of an artist, if the name on it is one of theirs. A wrong number must never show a wrong face. */
@@ -68,8 +70,8 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
    * The best picture there is now. Wikidata knows most Spotify numbers at once. MusicBrainz knows others, but slowly: a free photo
    * is shown meanwhile, and the number is remembered for the next time.
    */
-  async function find(artist, title) {
-    const id = (await whoIs(artist, [title], 'covers')) || (await soon(slowlyWho(artist, title)));
+  async function find(artist, title, sure) {
+    const id = sure || (await whoSoon(artist, [title], 'covers', soon));
     if (!id) return null;
     let failure = null;
     const facts = await factsOf(id).catch((error) => { failure = error; return null; }), names = [artist, ...(facts?.names || [])];
@@ -105,20 +107,22 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
     await fs.writeFile(target, bytes);
     return bytes;
   }
-  const key = (artist, title, source) => [source, artist, title].join('\n');
+  const key = (artist, title, source, id) => [source, artist, title, id].join('\n');
   return {
-    /** Who the picture is by and where it is: { image, author, licence, licenceUrl, page, source }, or null. */
-    artistPhoto: begin(async (artist, title) => {
-      const photo = await find(artist, title);
+    spotifyFace,
+    /** Who the picture is by and where it is: { image, author, licence, licenceUrl, page, source }, or null. `id` says who is meant without a song. */
+    artistPhoto: begin(async (artist, title, id = '') => {
+      const photo = await find(artist, title, id);
       if (!photo) return null;
-      shown.set(key(artist, title, photo.source), photo);
+      shown.set(key(artist, title, photo.source, id), photo);
       if (shown.size > 2000) shown.delete(shown.keys().next().value);
       const { author, licence, licenceUrl, page, source } = photo;
-      return { image: '/api/artist-image?' + new URLSearchParams({ artist, title, from: source }), author, licence, licenceUrl, page, source };
+      const which = new URLSearchParams({ artist, ...(id ? { id } : { title }), from: source });
+      return { image: '/api/artist-image?' + which, author, licence, licenceUrl, page, source };
     }),
     /** The picture itself, whole. Only ever the one that was described, so a photo cannot appear under someone else's credit. */
-    artistImage: begin(async (artist, title, source) => {
-      const photo = shown.get(key(artist, title, source)) || (await find(artist, title));
+    artistImage: begin(async (artist, title, source, id = '') => {
+      const photo = shown.get(key(artist, title, source, id)) || (await find(artist, title, id));
       if (photo?.source !== source) return null;
       return source === 'spotify' ? picture('artist:' + photo.id, photo.image) : commonsImage(photo);
     }),

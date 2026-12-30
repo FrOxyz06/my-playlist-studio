@@ -47,7 +47,7 @@ export async function coverOf(track, wanted = () => true, patient = true, ahead 
   if (own || !online.on() || !wanted()) return own || null;
   return archiveLine(() => artwork({ from: 'archive' }), () => wanted() && online.on());
 }
-const LATER = [0, 12000, 40000];
+const LATER = [0, 3000, 12000, 40000]; // the first again is soon: by then the answer is often here, and nobody outside is asked twice
 /**
  * What `ask` finds. While its place is on the page it asks again a little later: a slow service often has the picture by then.
  * `missed` hears when the first try found nothing.

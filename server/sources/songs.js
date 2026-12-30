@@ -4,19 +4,18 @@ import { artistKey, isTrackUri, songKey, splitTitle, squash } from '../../src/co
 import { readBytes } from '../read.js';
 import { LABS, MBID, MUSICBRAINZ, named, post, within } from './net.js';
 import { credits, guestsIn, leads, plainTitle } from './names.js';
+import { COLLECTION, createRecords } from './records.js';
 import { ALBUMS, askWikidata, SPOTIFY_ID } from './wikidata.js';
 
 const SPOTIFY_IMAGES = /^https:\/\/([a-z0-9-]+\.)+(spotifycdn\.com|scdn\.co)\//;
 const SPOTIFY = 'https://open.spotify.com/', TOGETHER = 25, IN_MEMORY = 300;
 const ARCHIVE = 'coverartarchive.org';
 // A list on screen does not wait longer to learn which record was the original, or for its cover.
-const ALBUM_PATIENCE = 3000, ARCHIVE_PATIENCE = 4000;
-const COLLECTION = new RegExp('\\b(hits|best of|greatest|essentials?|ultimate|anthology|collection|tribute|karaoke|undercover|various|'
-  + 'soundtrack|now that|vol)\\b', 'i');
+const ALBUM_PATIENCE = 3000, ARCHIVE_PATIENCE = 4000, RECORD_PATIENCE = 3000, HEAD_START = 1500;
 
 /** Which song is meant, which one it is on Spotify, and its cover. */
-export function createSongs({ begin, polite, json, patiently, cached, together, file }) {
-  const images = new Map();
+export function createSongs({ begin, polite, json, patiently, cached, known, together, file }) {
+  const images = new Map(), firstRecordOf = createRecords({ json, cached, together });
 
   /** What the databases know about up to 50 songs. Covers on screen have a line of their own, ahead of background work. */
   const lookUp = (lane) => together(async (songs) => {
@@ -29,18 +28,19 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     };
     return answers;
   }, { most: 50, wait: 30 });
-  const lines = { '': lookUp(''), covers: lookUp('covers'), search: lookUp('search'), music: lookUp('music') };
+  const lines = { '': lookUp(''), covers: lookUp('covers'), search: lookUp('search'), music: lookUp('music'), page: lookUp('page') };
   /** The recording, its first release, and the leading artist's id. */
   const identify = (artist, title, lane = '') => (
     cached('song', artist + '\n' + plainTitle(title), () => lines[lane]([artist, plainTitle(title)])));
 
-  /** Spotify's numbers for a song, on one record if it is named. */
-  const spotifyIds = together(async (songs) => {
+  const askSpotifyIds = together(async (songs) => {
     const asked = songs.map(([artist, title, album = '']) => ({ artist_name: artist, release_name: album, track_name: title }));
     const rows = (await json(LABS + 'spotify-id-from-metadata/json', { lane: 'covers', ...post(asked) })) || [];
     const answer = (q) => rows.find((r) => Object.keys(q).every((k) => (r[k] ?? '') === q[k]))?.spotify_track_ids;
     return asked.map((q) => answer(q)?.filter((x) => SPOTIFY_ID.test(x)));
   }, { most: TOGETHER, wait: 30 });
+  /** Spotify's numbers for a song, on one record if it is named. Kept for themselves, because a cover made from them may not be. */
+  const spotifyIds = (song) => cached('spotify-ids', song.join('\n'), () => askSpotifyIds(song));
   const firstId = async (songs) => (await Promise.all(songs.map(spotifyIds))).find((ids) => ids?.length)?.[0];
 
   /**
@@ -106,37 +106,44 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     if (!song?.artist || !song.album) return null;
     const name = squash(song.album), late = new Error('late'), albums = await within(ALBUM_PATIENCE, albumsOf(song.artist), late);
     if (albums === late) throw late;
-    for (const { id } of (albums || []).filter((a) => squash(a.name) === name).slice(0, 3)) {
-      const found = await card('album:' + id).catch(() => null);
+    return onSpotify(name, (albums || []).filter((a) => squash(a.name) === name).map((a) => a.id));
+  }
+  /** The first of these records whose card bears the name. A card that could not be read is an error, unless another one fits. */
+  async function onSpotify(name, ids) {
+    let failure = null;
+    for (const id of ids.slice(0, 3)) {
+      const found = await card('album:' + id).catch((error) => { failure = error; return null; });
       if (found && squash(found.title).startsWith(name)) { picture('album:' + id, found.image).catch(() => {}); return 'album:' + id; }
     }
+    if (failure) throw failure;
     return null;
   }
   /**
    * Which cover stands for a song: the record it first came out on, not the first of many collections it is on. Songs with guests are
    * often filed under all artists, and then only the search by name finds the original. Without a record, Spotify's card of the song.
    */
-  function coverOf(artist, title) {
+  function byListens(artist, title, needed) {
     let sure = true;
     const original = (song) => originalOf(song).catch(() => { sure = false; return null; });
-    return cached('cover-of', artist + '\n' + title, async () => {
-      const song = await identify(artist, title, 'covers').catch(() => { sure = false; return null; });
+    const find = async () => {
+      const song = await identify(artist, title, 'covers'); // when this fails nobody knows which cover is right, so the page asks again
+      if (!needed()) return null;
       const found = await original(song);
       if (found) return found;
       const plain = !song && !guestsIn(title).length && await firstId([[artist, title]]);
       if (plain) return 'track:' + plain;
       if (!song || guestsIn(title).length || COLLECTION.test(song.album || '')) {
-        const filed = (await alsoFiledAs(artist, title).catch(() => [])).filter((r) => leads(artist, r.artist));
+        const filed = (await alsoFiledAs(artist, title)).filter((r) => leads(artist, r.artist));
         const names = [...new Set(filed.map((r) => r.artist + '\n' + r.title))];
         for (const name of names.slice(0, 3)) {
-          const other = await original(await identify(...name.split('\n'), 'covers').catch(() => null));
+          const other = await original(await identify(...name.split('\n'), 'covers'));
           if (other) return other;
         }
       }
       if (song?.album && song.release) {
         // The same songs with and without the record's name: Spotify's list does not know the record, and its first song may be on
         // any collection.
-        const [on, any] = await Promise.all([song.album, ''].map((album) => spotifyIds([artist, plainTitle(title), album]))).catch(() => []);
+        const [on, any] = await Promise.all([song.album, ''].map((album) => spotifyIds([artist, plainTitle(title), album]))).catch(() => { sure = false; return []; });
         if (any?.length > 1 && on?.join() === any.join()) {
           // The original is known and only its picture is late. Better none now than a collection's: the page asks again. But when the
           // archive will not give it for a long time, Spotify's card stands in, and the archive is asked again another day.
@@ -147,7 +154,53 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
         }
       }
       return (await spotifyUri(artist, title))?.replace('spotify:', '') || null;
-    }, () => sure);
+    };
+    return find().then((what) => ({ what, sure }));
+  }
+  /** The cover of the record Wikidata names, if there is a picture of it. */
+  async function byRecord(artist, title) {
+    const record = await firstRecordOf(artist, title);
+    if (!record) return null;
+    let failure = null;
+    const found = await onSpotify(squash(record.name), record.albums).catch((error) => { failure = error; return null; });
+    if (found) return found;
+    for (const id of record.groups.slice(0, 2)) if (await albumCover(id, 'covers')) return 'group:' + id;
+    if (failure) throw failure;
+    return null;
+  }
+  /**
+   * Two services know the first record of a song. Wikidata answers for a whole page in a second or two, so ListenBrainz is asked about
+   * what it does not know, or when it is late. The first to name a record is enough.
+   */
+  function coverOf(artist, title) {
+    let done = false, keep = false; // only an answer that no failure had a part in is remembered
+    return cached('cover-of', artist + '\n' + title, async () => {
+      let complete = false; // whether Wikidata's side came to an end without an error
+      const record = byRecord(artist, title), quick = record.then((what) => { complete = true; return what; }, () => null);
+      const listens = within(HEAD_START, quick).then((known) => (known || done ? { what: null, sure: true } : byListens(artist, title, () => !done)));
+      const nothing = () => Promise.reject(new Error('nothing'));
+      const one = quick.then((what) => (what ? { what, sure: true } : nothing())), other = listens.then(async ({ what, sure }) => {
+        // Spotify's card of a song may belong to any collection, so it waits a moment for a real record.
+        const card = what?.startsWith('track:'), real = card && await within(RECORD_PATIENCE, quick);
+        if (real) return { what: real, sure: true };
+        return what ? { what, sure: sure && (!card || complete) } : nothing();
+      });
+      try {
+        const { what, sure } = await Promise.any([one, other]);
+        keep = sure;
+        return what;
+      } catch {
+        const { sure } = await listens; // nobody could tell: then this throws, and the page asks again
+        keep = sure && complete;
+        return null;
+      } finally { done = true; }
+    }, () => keep);
+  }
+
+  /** The records known to hold a song, by the ids MusicBrainz gives to all editions of one together. Only from what was found before. */
+  async function recordsKnown(artist, title) {
+    const [record, cover] = await Promise.all([known('first-record', artist + '\n' + plainTitle(title)), known('cover-of', artist + '\n' + title)]);
+    return [...(record?.groups || []), ...(cover?.startsWith?.('group:') ? [cover.slice(6)] : [])];
   }
 
   /** The cover of a release from the free archive. It may be kept on disk. */
@@ -169,27 +222,44 @@ export function createSongs({ begin, polite, json, patiently, cached, together, 
     });
     return found ? fs.readFile(target).catch(() => null) : null;
   }
-  async function archivePicture(what) {
-    const response = await polite('https://' + ARCHIVE + '/' + what + '/front-250', { lane: 'covers' });
+  /** The cover of an album, by the id MusicBrainz gives to all its editions together. In the background, unless a song on screen needs it. */
+  async function albumCover(id, lane = '') {
+    if (!MBID.test(id)) throw new Error('Not an id');
+    const target = file('covers', 'album ' + id, '.jpg');
+    try { return await fs.readFile(target); } catch { /* not cached yet */ }
+    const bytes = await cached('album-cover', id, async () => {
+      const found = await archivePicture('release-group/' + id, lane);
+      if (!found) return null;
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, found);
+      return true;
+    });
+    return bytes ? fs.readFile(target).catch(() => null) : null;
+  }
+  async function archivePicture(what, lane = 'covers') {
+    const response = await polite('https://' + ARCHIVE + '/' + what + '/front-250', { lane });
     if (response.status === 404) return null;
     if (!response.ok || !/^image\/(jpeg|png)/.test(response.headers.get('Content-Type') || '')) throw new Error('No image');
     return readBytes(response, 2_000_000);
   }
 
   return {
-    identify, alsoFiledAs, card, picture,
+    identify, alsoFiledAs, card, picture, recordsKnown,
     /** Which song this is, for a search: what someone typed leaves no trace, so nothing is written down. */
     recognise: (artist, title) => lines.search([artist, plainTitle(title)]),
+    albumCover: begin((id) => albumCover(id)),
     spotifyUri: begin(spotifyUri),
     /** Finds out about a whole list at once, because its covers are then asked for only a few at a time. Asks nothing of Spotify. */
     prepare: begin((songs) => Promise.allSettled(songs.map(async ([artist, title]) => {
+      if (await within(HEAD_START, firstRecordOf(artist, title).catch(() => null))) return;
       const song = await identify(artist, title, 'covers');
       if (song?.artist) await albumsOf(song.artist);
     }))),
     /** A cover as bytes, or null. Spotify's is quick and nearly always there. */
     artwork: begin(async (artist, title, uri) => {
       const what = isTrackUri(uri) ? uri.replace('spotify:', '') : await coverOf(artist, title);
-      return what?.startsWith('archive:') ? archived(what.slice(8)) : what ? picture(what) : null;
+      const [from, id] = what?.split(':') || [];
+      return from === 'archive' ? archived(id) : from === 'group' ? albumCover(id, 'covers') : what ? picture(what) : null;
     }),
     /** The same from the free archive, which has fewer and can take many seconds. Asked separately, so it holds nothing up. */
     archiveArtwork: begin(async (artist, title) => {

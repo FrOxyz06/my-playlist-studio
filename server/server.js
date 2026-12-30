@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSources } from './sources.js';
-import { within } from './sources/net.js';
+import { agreedTo } from './sources/consent.js';
+import { MBID, within } from './sources/net.js';
 import { checkKey, fileKeys } from './lastfm.js';
 
 export const HOST = '127.0.0.1', PORT = 8791, ORIGIN = `http://${HOST}:${PORT}`;
@@ -19,7 +20,7 @@ const security = (connect) => ({
 });
 const same = (a, b) => { const [x, y] = [a, b].map((v) => crypto.createHash('sha256').update(String(v ?? '')).digest()); return crypto.timingSafeEqual(x, y); };
 
-const PICTURE_PATIENCE = 9000; // pictures are asked for a few at a time, so a slow service must not keep the next ones waiting
+const PICTURE_PATIENCE = 4000; // pictures are asked for a few at a time, so a slow service must not keep the next ones waiting
 /** The answer in time, or an error, so it is asked for again later and never taken for "there is none". */
 async function soon(task) {
   const late = new Error('late'), answer = await within(PICTURE_PATIENCE, task, late);
@@ -72,7 +73,8 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
   return http.createServer(async (req, res) => {
     const send = (status, body = '', type = 'text/plain; charset=utf-8', cache = 'no-store') => { res.writeHead(status, { ...SECURITY, 'Content-Type': type, 'Cache-Control': cache }); res.end(body); };
     const reply = (status, value) => send(status, JSON.stringify(value), 'application/json');
-    const picture = (bytes) => (bytes ? send(200, bytes, bytes[0] === 0x89 ? 'image/png' : 'image/jpeg') : send(204));
+    const late = () => reply(502, { error: 'The music service could not be reached.' });
+    const picture = (bytes) => (bytes === false ? late() : bytes ? send(200, bytes, bytes[0] === 0x89 ? 'image/png' : 'image/jpeg') : send(204));
     try {
       if (req.headers.host !== `${HOST}:${PORT}`) return send(403, `Open ${ORIGIN}`);
       const url = new URL(req.url, ORIGIN), route = url.pathname;
@@ -94,7 +96,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
       if (route === '/api/lookups' && ['DELETE', 'POST'].includes(req.method)) {
         if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');
         if (req.method === 'DELETE') await sources.clearCache();
-        else { allowed = url.searchParams.get('on') === '1'; if (!allowed) sources.stop(); }
+        else { allowed = url.searchParams.get('on') === '1'; sources.agree(allowed && agreedTo(url.searchParams.get('terms'))); if (!allowed) sources.stop(); }
         return reply(200, {});
       }
       if (['/api/genres', '/api/prepare', '/api/areas'].includes(route)) {
@@ -124,16 +126,21 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
         if (route === '/api/search') {
           const query = url.searchParams.get('q')?.trim();
           if (!query || query.length > 150) return reply(400, { error: 'Invalid search.' });
-          try { return reply(200, { songs: await sources.search(query) }); } catch { return reply(502, { error: 'The music service could not be reached.' }); }
+          try { return reply(200, { songs: await sources.search(query, url.searchParams.get('what')) }); } catch { return reply(502, { error: 'The music service could not be reached.' }); }
         }
-        const artist = url.searchParams.get('artist')?.trim(), title = url.searchParams.get('title')?.trim(), from = url.searchParams.get('from');
-        if (!artist || !title || artist.length > 300 || title.length > 300) return reply(400, { error: 'Invalid song.' });
+        const id = url.searchParams.get('id'), titles = url.searchParams.getAll('title').map((t) => t.trim());
+        if (id !== null && !MBID.test(id)) return reply(400, { error: 'Invalid id.' });
+        if (route === '/api/album-cover') return id ? picture(await soon(sources.albumCover(id)).catch(() => false)) : send(400);
+        const artist = url.searchParams.get('artist')?.trim(), [title] = titles, from = url.searchParams.get('from');
+        const byId = id && ['/api/artist', '/api/artist-photo', '/api/artist-image'].includes(route);
+        if (!isName(artist) || titles.length > 3 || !titles.every(isName) || !(title || byId)) return reply(400, { error: 'Invalid song.' });
         try {
           if (route === '/api/similar') return reply(200, await sources.similar(artist, title));
           if (route === '/api/spotify-uri') return reply(200, { uri: await sources.spotifyUri(artist, title) });
           if (route === '/api/artwork') return picture(await soon(from === 'archive' ? sources.archiveArtwork(artist, title) : sources.artwork(artist, title, url.searchParams.get('uri'))));
-          if (route === '/api/artist-photo') { const photo = await soon(sources.artistPhoto(artist, title)); return photo ? reply(200, photo) : send(204); }
-          if (route === '/api/artist-image') return ['spotify', 'commons'].includes(from) ? picture(await soon(sources.artistImage(artist, title, from))) : send(400);
+          if (route === '/api/artist') { const page = await sources.artistPage(artist, { titles, id }); return page ? reply(200, page) : send(204); }
+          if (route === '/api/artist-photo') { const photo = await soon(sources.artistPhoto(artist, title, id || '')); return photo ? reply(200, photo) : send(204); }
+          if (route === '/api/artist-image') return ['spotify', 'commons'].includes(from) ? picture(await soon(sources.artistImage(artist, title, from, id || ''))) : send(400);
         } catch { return reply(502, { error: 'The music service could not be reached.' }); }
         return send(404);
       }

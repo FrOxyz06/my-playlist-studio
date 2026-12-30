@@ -8,11 +8,12 @@ import { createServer } from '../server/server.js';
 import { createSources } from '../server/sources.js';
 
 const prepared = [];
-let cleared = 0, stopped = 0, dir, server, callbacks = [], upstream;
+let cleared = 0, stopped = 0, agreed, dir, server, callbacks = [], upstream;
 const HOST = '127.0.0.1:8791', ORIGIN = 'http://' + HOST, KEY = 'a'.repeat(32);
 before(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-server-'));
-  const sources = { similar: async () => ({ reached: true, lists: [] }), genres: async (artists) => artists.map(() => ({ genres: ['jazz'] })), spotifyUri: async () => null, clearCache: async () => { cleared++; }, prepare: async (songs) => { prepared.push(...songs); }, areas: async (songs) => songs.map(() => 'France'), artistPhoto: async (artist) => (artist === 'Known' ? { image: '/api/artist-image?x', source: 'commons' } : null), artistImage: async () => Buffer.from([0x89, 1]), stop: () => { stopped++; }, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
+  const artistPage = async (name, { titles, id }) => (name === 'Known' ? { name, titles, id } : null), albumCover = async () => Buffer.from('jpeg');
+  const sources = { agree: (yes) => { agreed = yes; }, artistPage, albumCover, similar: async () => ({ reached: true, lists: [] }), genres: async (artists) => artists.map(() => ({ genres: ['jazz'] })), spotifyUri: async () => null, clearCache: async () => { cleared++; }, prepare: async (songs) => { prepared.push(...songs); }, areas: async (songs) => songs.map(() => 'France'), artistPhoto: async (artist) => (artist === 'Known' ? { image: '/api/artist-image?x', source: 'commons' } : null), artistImage: async () => Buffer.from([0x89, 1]), stop: () => { stopped++; }, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
   server = createServer({ dataDir: dir, sources, onCallback: (q) => (/state=mine/.test(q) ? callbacks.push(q) : false), fetch: (...a) => upstream(...a) });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
 });
@@ -50,7 +51,7 @@ test('saved lookups can be deleted, but only by this app', async () => {
   assert.equal((await call('/api/lookups', { method: 'DELETE', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } })).status, 200);
   assert.equal(cleared, 1);
   assert.equal((await call('/api/lookups', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } })).status, 200);
-  assert.equal(stopped, 1);
+  assert.equal(stopped, 1); assert.equal(agreed, false);
   assert.equal((await askGenres()).status, 403, 'nothing is looked up while off');
   await call('/api/lookups?on=1', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } });
   assert.deepEqual(JSON.parse((await askGenres()).text), { answers: [{ genres: ['jazz'] }] });
@@ -78,6 +79,20 @@ test('pictures: none is an empty answer, not an error, and only the two known so
   assert.deepEqual(JSON.parse((await call('/api/artist-photo?artist=Known&title=B')).text), { image: '/api/artist-image?x', source: 'commons' });
   const image = await call('/api/artist-image?artist=Known&title=B&from=commons'); assert.equal(image.status, 200); assert.equal(image.headers['content-type'], 'image/png');
   assert.equal((await call('/api/artist-image?artist=Known&title=B&from=elsewhere')).status, 400);
+});
+test('artist page: asked by songs or by an id, only after a yes, and nothing when nobody can tell who is meant', async () => {
+  const id = '070d193a-845c-479f-980e-bef15710653e';
+  await lookups(false);
+  assert.equal((await call('/api/artist?artist=A&title=B')).status, 403); assert.equal((await call('/api/album-cover?id=' + id)).status, 403);
+  await lookups(true);
+  assert.deepEqual(JSON.parse((await call('/api/artist?artist=Known&title=B&title=C')).text), { name: 'Known', titles: ['B', 'C'], id: null });
+  assert.deepEqual(JSON.parse((await call('/api/artist?artist=Known&id=' + id)).text), { name: 'Known', titles: [], id });
+  assert.equal((await call('/api/artist?artist=A&title=B')).status, 204);
+  const bad = ['artist=A', 'title=B', 'artist=A&id=x', 'artist=A' + '&title=B'.repeat(4), 'artist=A&title=' + 'x'.repeat(301)];
+  for (const question of bad) assert.equal((await call('/api/artist?' + question)).status, 400, question);
+  assert.equal((await call('/api/album-cover?id=' + id)).headers['content-type'], 'image/jpeg');
+  assert.equal((await call('/api/album-cover?id=../x')).status, 400);
+  assert.equal((await call('/api/artist-photo?artist=Known&id=' + id)).status, 200);
 });
 test('the sign-in return is passed on once and shows nothing sensitive', async () => { const r = await call('/callback?code=abc&state=mine', { headers: { 'Sec-Fetch-Site': 'cross-site' } }); assert.equal(r.status, 200); assert.ok(!/abc/.test(r.text)); assert.deepEqual(callbacks, ['?code=abc&state=mine']); });
 test('a Last.fm key is checked, stored, never returned, and only accepted from this app', async () => {
@@ -136,6 +151,7 @@ test('covers come from Spotify in one request for the whole list, and from the f
     if (url.includes('spotify-id-from-metadata')) return reply(JSON.parse(options.body).map((t) => ({ ...t, spotify_track_ids: t.track_name === 'Rare' ? [] : [ID(t.track_name)] })).reverse());
     if (url.includes('/oembed')) return reply({ thumbnail_url: host + new URL(url).searchParams.get('url').slice(-22) });
     if (url.includes('recording-search')) return reply([]);
+    if (url.includes('/sparql')) return reply({ results: { bindings: [] } });
     if (url.includes('acr-lookup')) return reply(JSON.parse(options.body).map((_, index) => ({ index, recording_mbid: MBID, artist_mbids: [MBID], release_mbid: MBID })));
     return picture(url.includes('coverartarchive') ? 'archive' : url.slice(-22));
   } });
@@ -198,7 +214,7 @@ test('requests already waiting stop when a service asks us to slow down', async 
 test('song search needs lookups on, refuses bad input, and leaves no trace of what was typed', async () => {
   const cache = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-search-')), asked = [];
   const sources = createSources({ cacheDir: cache, pace: {}, fetch: async (url) => { asked.push(url); return Response.json([{ recording_name: 'Yellow (Coldplay)', artist_credit_name: 'Tribute' }, { recording_name: 'Yellow', artist_credit_name: 'Coldplay', release_name: 'Parachutes' }, { recording_name: 5 }]); } });
-  assert.deepEqual((await sources.search('yellow coldplay')).map((t) => t.artist), ['Coldplay', 'Tribute']); assert.equal(asked.length, 3, 'one question to each of the two services, and one about who is listened to'); assert.deepEqual(await fs.readdir(cache), []);
+  assert.deepEqual((await sources.search('yellow coldplay', 'typed')).map((t) => t.artist), ['Coldplay', 'Tribute']); assert.equal(asked.length, 3, 'one question to each of the two services, and one about who is listened to'); assert.deepEqual(await fs.readdir(cache), []);
   await fs.rm(cache, { recursive: true });
   await call('/api/lookups', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } }); assert.equal((await call('/api/search?q=a')).status, 403);
   await lookups(true); assert.equal((await call('/api/search')).status, 400); assert.equal((await call('/api/search?q=' + 'a'.repeat(151))).status, 400);

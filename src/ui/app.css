@@ -432,10 +432,10 @@ a.button { color: inherit; text-decoration: none; }
 .shelves { position: relative; display: grid; gap: 44px; }
 .shelf-head { display: flex; align-items: center; justify-content: space-between; min-height: 34px; margin-bottom: 14px; }
 .shelf-head .button { margin-right: -10px; color: var(--ink-2); }
-.photo-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 20px; }
-.photo-offer .hint { flex: 0 1 60ch; }
+.offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 20px; }
+.offer .hint { flex: 0 1 60ch; }
 .home .empty { padding: 48px 0; }
-.shelf-head h2, .artist-body h2, .genre-page section h2 { font-size: 22px; font-stretch: 114%; }
+.shelf-head h2, .artist-body h2, .artist-more h2, .genre-page section h2 { font-size: 22px; font-stretch: 114%; }
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 30px 24px; }
 .tile { min-width: 0; }
 .tile > button { display: block; width: 100%; border-radius: 4px; }
@@ -468,10 +468,29 @@ a.button { color: inherit; text-decoration: none; }
 .artist-curve p { display: flex; justify-content: space-between; padding: 6px var(--edge) 0; font-size: 12px; color: var(--ink-3); background: var(--surface); }
 .artist-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 40px 56px; padding-top: 28px; }
 .artist-body h2 { margin-bottom: 12px; }
-.artist-body > .credit { grid-column: 1 / -1; }
-.artist-body > :only-child, .artist-body > section:has(+ .credit) { grid-column: 1 / -1; }
+.artist-body > :only-child { grid-column: 1 / -1; }
 .artist-side { display: grid; gap: 40px; align-content: start; }
 .artist-body.stacked { grid-template-columns: minmax(0, 1fr); }
+/* What arrives later stands below everything else and only ever grows downwards. */
+.artist-more { display: grid; gap: 44px; }
+.artist-head + .artist-more { padding-top: 28px; }
+.artist-more .credit:not(:has(:not(:empty))) { display: none; }
+.artist-more > section { animation: appear var(--move) backwards; }
+.artist-more section > h2 { margin-bottom: 14px; }
+.artist-page .artist-body { padding-bottom: 44px; }
+.albums { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 24px 20px; }
+.album { display: block; min-width: 0; border-radius: 4px; color: inherit; text-decoration: none; }
+.album .art { display: block; width: 100%; height: auto; aspect-ratio: 1; }
+.album b, .album small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.album b { margin-top: 10px; font-weight: 600; }
+.album small { color: var(--ink-3); font-size: 13px; }
+.album:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.albums.few .album { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 18px; align-items: center; }
+.albums.few b { margin: 0; font-size: 18px; white-space: normal; }
+.people.alike { grid-template-columns: repeat(var(--n), minmax(0, 240px)); }
+.artist-about { display: grid; gap: 14px; max-width: 76ch; }
+.artist-about p:first-child { margin-bottom: 8px; font-size: 16px; line-height: 1.55; }
+.artist-links { display: flex; flex-wrap: wrap; gap: 8px; min-height: 36px; }
 .song-facts { list-style: none; padding: 0; display: grid; gap: 16px; }
 .song-facts li { display: grid; grid-template-columns: var(--row) minmax(0, 1.8fr) repeat(4, minmax(0, 1fr)); gap: 24px; align-items: center; }
 .song-facts .art { width: var(--row); height: var(--row); }
@@ -689,6 +708,12 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
   .genre-line { margin-bottom: 12px; }
   .artist-curve svg { height: 56px; }
   .artist-body { grid-template-columns: minmax(0, 1fr); }
+  .artist-more { gap: 32px; }
+  .offer .hint { flex-basis: 100%; }
+  .albums { gap: 18px 14px; }
+  .albums:has(> :nth-child(6)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .albums.few .album { grid-template-columns: 96px minmax(0, 1fr); gap: 12px; }
+  .albums.few b { font-size: 15px; }
   .people.few { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; }
   .song-facts li { grid-template-columns: 84px minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); gap: 16px; }
   .song-facts li > :nth-child(5) { display: none; }

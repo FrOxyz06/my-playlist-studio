@@ -86,8 +86,23 @@ test('a service that says when to come back is left alone until then, also after
   answer = () => refuse(503, new Date(Date.now() + 5 * HOUR).toUTCString());
   await spoken(get, HOUR + 5000); await quiet(get, 5 * HOUR - 10000);
 });
-test('a 401, a 403 and a page for browsers all mean no, for an hour at least', async () => {
-  for (const no of [() => refuse(401), () => refuse(403), () => new Response('<p>Verifying your browser', { headers: { 'Content-Type': 'text/html' } })]) {
+test('one refusal rests a service for a minute, or as long as it asks, and only the third in a row for an hour', async () => {
+  for (const status of [401, 403]) {
+    let asked = 0, answer = () => refuse(status);
+    const net = createNet({ cacheDir: folder('minute'), pace: {}, fetch: async () => { asked++; return answer(); } }), get = net.begin((u) => net.json(u));
+    const url = 'https://d.example/same', no = (ms) => after(ms, () => assert.rejects(get(url)));
+    // Requests that were on their way together are one refusal, not several.
+    await Promise.allSettled(['1', '2', '3', '4'].map((n) => get('https://d.example/' + n)));
+    const first = asked;
+    await no(55000); assert.equal(asked, first); await no(65000); assert.equal(asked, first + 1);
+    answer = () => Response.json({}); await after(130000, () => get(url)); // it said yes, so the count starts again
+    answer = () => refuse(status, '300'); await no(131000); await no(131000 + 290000); assert.equal(asked, first + 3, 'five minutes were asked for');
+    answer = () => refuse(status); await no(131000 + 305000); await no(131000 + 370000); assert.equal(asked, first + 5);
+    await no(131000 + 370000 + HOUR - 5000); assert.equal(asked, first + 5, 'the third in a row');
+  }
+});
+test('a page for browsers means no, for an hour at least', async () => {
+  for (const no of [() => new Response('<p>Verifying your browser', { headers: { 'Content-Type': 'text/html' } })]) {
     let asked = 0;
     const net = createNet({ cacheDir: folder('no'), pace: {}, fetch: async () => { asked++; return no(); } }), get = net.begin((u) => net.json(u));
     for (let i = 0; i < 5; i++) await assert.rejects(get('https://b.example/' + i));
@@ -341,6 +356,29 @@ test('new music is found while a page of covers loads, not after it', async () =
   const first = covers;
   await all;
   assert.ok(first <= 12, first + ' covers came first');
+});
+test('covers: when nobody can say yet which song it is, the page hears "later", never any cover of that name', async () => {
+  let up = false;
+  const { s } = sources(({ path: p, body, query }) => {
+    if (p.includes('acr-lookup')) return up ? lookup(body, { 'Blondie|Heart of Glass': { artist: mbid(1), release: 'Parallel Lines' } }) : refuse(500);
+    if (p.includes('spotify-id')) return body.map((q) => ({ ...q, spotify_track_ids: [spotifyId(q.release_name ? 'original' : 'texas')] }));
+    if (p === '/oembed') return { title: 'x', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/' + query.get('url').split('/').pop() };
+    return p === '/sparql' ? rows([{ mb: mbid(1), id: spotifyId('original'), name: 'Parallel Lines' }]) : picture(p.split('/').pop());
+  });
+  await assert.rejects(s.artwork('Blondie', 'Heart of Glass'));
+  await assert.rejects(s.artwork('Blondie', 'Heart of Glass (feat. Someone)'), 'nor with guests');
+  up = true;
+  assert.ok(await s.artwork('Blondie', 'Heart of Glass'));
+});
+test('areas: the answer about genres says where an artist is from, so that is not asked again', async () => {
+  const { s, count } = sources(({ path: p, body }) => {
+    if (p.includes('acr-lookup')) return lookup(body, { 'A|S': { artist: mbid(1) }, 'B|S': { artist: mbid(2) } });
+    return p.includes('metadata/artist') ? [{ artist_mbid: mbid(1), area: 'Mali', tag: { artist: [{ tag: 'blues', count: 2, genre_mbid: 'x' }] } }, { artist_mbid: mbid(2) }] : p === '/sparql' ? rows([]) : [];
+  });
+  await s.genres([{ name: 'A', songs: ['S'] }, { name: 'B', songs: ['S'] }]);
+  const before = count('metadata/artist');
+  assert.deepEqual(await s.areas([['A', 'S'], ['B', 'S']]), ['Mali', null]);
+  assert.equal(count('metadata/artist'), before);
 });
 test('areas: asked for many artists at once, remembered, and a failure is neither "unknown" nor kept', async () => {
   let down = true;

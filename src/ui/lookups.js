@@ -7,15 +7,21 @@ import { ask, bus, online, state } from './state.js';
 export function askOnline(then) {
   const gain = (glyph, text) => h('li', {}, icon(glyph, 20), h('span', {}, text));
   const s = sheet('Look things up online?', [
-    h('ul', { class: 'gains' }, gain('image', 'Covers and artist photos'), gain('search', 'All music, and songs you have never played'),
+    h('ul', { class: 'gains' }, gain('image', 'Covers, and artists with photos and albums'), gain('search', 'All music, and songs you have never played'),
       gain('tag', 'Genres for your artists')),
-    h('p', { class: 'hint' }, 'This sends song and artist names to ListenBrainz, MusicBrainz and the Cover Art Archive. Artist names, and what '
-      + 'you type in a search, also go to Wikidata. Spotify and Wikimedia Commons are asked for the pictures. '
+    h('p', { class: 'hint' }, 'This sends song and artist names, and what you type in a search, to ListenBrainz, MusicBrainz, the Cover Art '
+      + 'Archive and Wikidata. Artist names also go to Wikipedia. Spotify and Wikimedia Commons are asked for the pictures. '
       + 'Your plays and dates never leave this computer.'),
     h('div', { class: 'sheet-actions' },
       button('Stay offline', () => { online.set(false); s.close(); }),
       button('Turn on lookups', async () => { await online.set(true); s.close(); then?.(); }, { kind: 'primary' }))]);
 }
+
+/** Asked once of people who said yes when less was sent. Until then, and after a no, only what they agreed to is asked for. */
+export const askMore = () => online.mustAsk() && h('div', { class: 'offer' },
+  h('p', { class: 'hint' }, 'New: covers come sooner, and artists get photos, their albums and a short text. For this, song and artist names also '
+    + 'go to Wikidata, and artist names to Wikipedia. Spotify and Wikimedia Commons are asked for the pictures.'),
+  button('Allow', () => online.answer(true)), button('No, keep it as it is', () => online.answer(false), { kind: 'quiet' }));
 
 let progress = null, later = 0;
 /**

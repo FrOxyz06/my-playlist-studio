@@ -40,21 +40,35 @@ export const changed = (name) => bus.dispatchEvent(new Event(name));
 export async function working(task) { state.busy++; try { return await task(); } finally { state.busy--; } }
 
 // Online lookups are off until chosen. They send song and artist names, never plays or dates.
+/** Which text a yes belongs to, as in server/sources/consent.js. 2 added: song names to Wikidata, artist names to Wikipedia. Change it whenever more is sent, or to others. */
+const TERMS = '2';
 export const online = { asked: () => localStorage.getItem('studio-online') !== null, on: () => localStorage.getItem('studio-online') === 'on' && !state.summary.sample, async set(value) {
   localStorage.setItem('studio-online', value ? 'on' : 'off');
-  // Every question about lookups also names where artist photos come from. A choice made about the photos alone stays.
-  if (value && !online.photosAsked()) localStorage.setItem('studio-photos', 'on');
+  // Every question about lookups names all of it, artist photos too. A choice made about the photos alone stays.
+  if (value) agree();
   await online.apply();
   changed('online');
-}, /** Artist photos came later, so people who had said yes to lookups by then are asked about them once. */
+}, /** Did the yes cover everything that is sent today? Someone who agreed to less keeps what they agreed to, and is asked once. */
+agreed: () => online.on() && localStorage.getItem('studio-terms') === TERMS,
+mustAsk: () => online.on() && ![TERMS, 'not ' + TERMS].includes(localStorage.getItem('studio-terms')),
+async answer(yes) {
+  if (yes) agree(); else { localStorage.setItem('studio-terms', 'not ' + TERMS); if (!online.photosAsked()) localStorage.setItem('studio-photos', 'off'); }
+  await online.apply();
+  changed('online');
+},
 photos: () => online.on() && localStorage.getItem('studio-photos') === 'on',
 photosAsked: () => localStorage.getItem('studio-photos') !== null,
 setPhotos(value) { localStorage.setItem('studio-photos', value ? 'on' : 'off'); changed('online'); }, /** The worker and the local server both refuse lookups until they are told the choice. */
 async apply() {
-  const on = localStorage.getItem('studio-online') === 'on';
-  ask('lookups', { on });
-  await fetch('/api/lookups?on=' + (on ? 1 : 0), { method: 'POST', headers: { 'Content-Type': 'application/json' } }).catch(() => {});
+  const on = () => localStorage.getItem('studio-online') === 'on', terms = localStorage.getItem('studio-terms') === TERMS ? TERMS : 1;
+  if (!on()) ask('lookups', { on: false });
+  await fetch('/api/lookups?on=' + (on() ? 1 : 0) + '&terms=' + terms, { method: 'POST', headers: { 'Content-Type': 'application/json' } }).catch(() => {});
+  if (on()) ask('lookups', { on: true }); // only now, so no question arrives before the service knows what was agreed to
 } };
+function agree() {
+  localStorage.setItem('studio-terms', TERMS);
+  if (!online.photosAsked()) localStorage.setItem('studio-photos', 'on');
+}
 const ready = online.apply();
 export const lookupsReady = () => ready;
 
@@ -66,13 +80,13 @@ const covers = new Map();
 let coverLine = Promise.resolve(), coversPaused = 0;
 export const catalog = {
   source: () => (state.summary.sample || localStorage.getItem('studio-online') === 'off' ? null : spotify.connected() ? 'spotify' : online.on() ? 'free' : null),
-  /** Songs that are not in `known`, each ready to start from or to add. */
+  /** Songs for what someone typed, without those in `known`, each ready to start from or to add. Never for a song title of ours: it is sent as typed. */
   async search(query, known = []) {
     const source = catalog.source(), seen = new Set(known.map((t) => t.key));
     if (!source) return [];
     let found;
     if (source === 'spotify') found = await spotify.search(query);
-    else { const r = await fetch('/api/search?' + new URLSearchParams({ q: query })), data = await r.json().catch(() => ({})); if (!r.ok) throw new Error(data.error || 'The music service could not be reached.'); found = data.songs; }
+    else { const r = await fetch('/api/search?' + new URLSearchParams({ q: query, what: 'typed' })), data = await r.json().catch(() => ({})); if (!r.ok) throw new Error(data.error || 'The music service could not be reached.'); found = data.songs; }
     return found.map(({ cover, ...t }) => { const key = songKey(t.artist, t.title); if (cover) covers.set(key, Promise.resolve(cover)); return { ...t, key }; }).filter((t) => !seen.has(t.key) && seen.add(t.key)).slice(0, 8);
   },
   /** Is a cover already here from a search? Showing it costs no request. */

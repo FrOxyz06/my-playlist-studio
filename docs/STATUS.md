@@ -27,7 +27,7 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 ## Decisions of this round
 
 - Artist pictures come from Spotify's public card, found through Wikidata, then from Wikimedia Commons with credit. They are square, because Spotify does not allow cropping.
-- People who already allowed lookups are asked once before artist names go to Wikidata.
+- People who already allowed lookups are asked once before song names go to Wikidata and artist names to Wikipedia. The window keeps which text they agreed to (`studio-terms`) and tells the local service.
 - ListenBrainz's popularity service is no longer used. It started refusing programs without an account.
 - The stack of coloured genre bands from the first prototype was rejected in favour of rows of pictures.
 

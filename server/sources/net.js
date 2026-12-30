@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readJson } from '../read.js';
+import { guarded, needsYes, notAgreed } from './consent.js';
 
 export const LABS = 'https://labs.api.listenbrainz.org/', LISTENS = 'https://api.listenbrainz.org/1/';
 export const LASTFM = 'https://ws.audioscrobbler.com/2.0/', MUSICBRAINZ = 'https://musicbrainz.org/ws/2/';
@@ -16,11 +17,12 @@ const PACE = {
 /** How long to leave a host alone when it says "slow down" without saying for how long. MusicBrainz says so after any short burst. */
 const REST = { 'musicbrainz.org': 3 };
 const REFUSED = 3600; // seconds, at least, after a host said it wants no programs
+const ONCE = 60; // seconds after a single refusal, which may be about one question only, or about a bad moment
 /** Hosts of single pictures. One of them may be refused without the host minding the others. */
 const PICTURES = /^(coverartarchive\.org|(upload|thumb)\.wikimedia\.org|[\w-]+\.(spotifycdn\.com|scdn\.co))$/;
 const IN_A_ROW = 3;
-/** Whose request goes next: what someone waits for, then background work. Equals go in the order they came. */
-const RANK = { search: 0, music: 1, covers: 1, names: 2, '': 3 };
+/** Whose request goes next: what someone waits for, then the open page of an artist, then background work. Equals go in the order they came. */
+const RANK = { search: 0, music: 1, covers: 1, names: 2, page: 3, '': 4 };
 /** "Retry-After" is a number of seconds or a date. It is honoured in full. */
 function restOf(response) {
   const text = response.headers.get('Retry-After') || '', seconds = /^\d+$/.test(text) ? Number(text) : (Date.parse(text) - Date.now()) / 1000;
@@ -34,6 +36,7 @@ export const MBID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Names from outside end up in matching and on screen, so odd or endless ones are dropped here. */
 const usable = (text) => typeof text === 'string' && !!text && text.length <= 500;
 export const named = (t) => usable(t.title) && usable(t.artist);
+export const isName = usable;
 
 /** The answer, or `otherwise` when it takes too long. The task itself goes on, so its answer is there next time. */
 export function within(ms, task, otherwise = null) {
@@ -46,9 +49,9 @@ const later = (message, until) => Object.assign(new Error(message), { wait: Math
 /** The way out: every host is paced, every answer is cached on disk, and everything under way can be given up at once. */
 export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = PACE }) {
   const pending = new Map(), queues = new Map(), onStop = [], restFile = path.join(cacheDir, 'rests.json');
-  const refusals = new Map(); // picture host → the pictures it refused since the last one it gave
+  const refusals = new Map(); // host → what it refused since its last answer. The same picture counts once
   let resting = null; // host → when it may be asked again. Kept on disk, so a restart does not forget it
-  let running = new AbortController();
+  let running = new AbortController(), agreed = false; // to the newer text about what is sent, see consent.js
   // A lookup takes several requests. All of them follow the signal that was current when it began.
   const scope = new AsyncLocalStorage(), begin = (task) => (...args) => scope.run(running.signal, task, ...args);
   function stop() {
@@ -57,6 +60,12 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
     pending.clear();
     for (const tell of onStop) tell();
     return left;
+  }
+  /** Taking a yes back also gives up what is waiting or under way. */
+  function agree(yes) {
+    const less = agreed && !yes;
+    agreed = yes === true;
+    if (less) stop();
   }
   const sleep = (ms, signal) => new Promise((r) => {
     const timer = setTimeout(r, ms);
@@ -107,9 +116,15 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
    * One request, in its turn. `lane` is for what someone is looking at right now: it goes ahead of background work. A connection
    * that drops is tried once more. A host that says "slow down" or "no" is left alone, for as long as it asks.
    */
-  async function polite(url, { lane = '', limit = 10000, ...options } = {}) {
-    const { hostname: host } = new URL(url), signal = scope.getStore(), map = await rests();
-    const check = () => { signal.throwIfAborted(); const until = map.get(host) || 0; if (until > Date.now()) throw Object.assign(later('paused', until), { host }); };
+  async function polite(url, { lane = '', limit = 10000, what = null, ...options } = {}) {
+    const { hostname: host } = new URL(url), signal = scope.getStore(), map = await rests(), more = needsYes(url, options.body, what);
+    if (guarded(url)) options.redirect = 'error';
+    const check = () => {
+      signal.throwIfAborted();
+      if (more && !agreed) throw notAgreed();
+      const until = map.get(host) || 0;
+      if (until > Date.now()) throw Object.assign(later('paused', until), { host });
+    };
     for (let again = true; ; again = false) {
       check();
       await turn(host, lane, signal);
@@ -123,10 +138,11 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
         // "Verifying your browser" is a no as well. That is respected, not worked around.
         const page = status === 200 && /^text\/html/.test(response.headers.get('Content-Type') || '');
         const no = status === 401 || status === 403;
-        if (no && PICTURES.test(host)) {
-          const refused = refusals.get(host) || new Set();
-          refusals.set(host, refused.add(url));
-          if (refused.size < IN_A_ROW) throw Object.assign(new Error('refused'), { host, refused: true });
+        if (no) {
+          const one = PICTURES.test(host), refused = refusals.get(host) || new Set();
+          check(); // refusals that were on their way together are one
+          refusals.set(host, refused.add(one ? url : Symbol('refusal')));
+          if (refused.size < IN_A_ROW) throw one ? Object.assign(new Error('refused'), { host, refused: true }) : await rest(host, restOf(response) || ONCE, 'refused');
         }
         refusals.delete(host);
         if (no || page) throw await rest(host, Math.max(REFUSED, restOf(response)), 'refused');
@@ -159,6 +175,8 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
 
   const nameOf = (id) => crypto.createHash('sha1').update(id.toLowerCase()).digest('hex');
   const file = (kind, id, extension) => path.join(cacheDir, kind, nameOf(id) + extension);
+  /** An answer kept on disk, or null. Asks nobody and waits for nobody. */
+  const known = (kind, id) => fs.readFile(file(kind, id, '.json'), 'utf8').then((text) => JSON.parse(text).value ?? null).catch(() => null);
   /** Remember successful answers, including "nothing exists". Failures are not remembered, nor what `keep` turns down. */
   function cached(kind, id, load, keep = () => true) {
     const key = kind + '\n' + id;
@@ -220,7 +238,7 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
     const map = await rests();
     if (map.delete(host)) await fs.writeFile(restFile, JSON.stringify(Object.fromEntries(map))).catch(() => {});
   }
-  return { begin, polite, json, patiently, cached, together, file, stop, clear, wake };
+  return { begin, polite, json, patiently, cached, known, together, file, stop, agree, clear, wake };
 }
 
 /** A question in a JSON body. */
