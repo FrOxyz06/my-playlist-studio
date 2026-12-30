@@ -3,6 +3,7 @@
 // The rule everything here serves: a song is only ever taken out of a playlist when this app can show that it put it there itself, or
 // when the person chose Replace in this very save. That choice is never written down. When in doubt, a song stays.
 // test/saving-random.test.js checks it with thousands of random lives of a playlist.
+const OPEN = ['private', 'unlisted', 'public']; // from few to many who can see it
 const MINUTE = 60000, DELAYS = [1500, 3000, 6000];
 /** An error the app has an answer to: 'saved', 'changed', 'gone', 'uncertain' or 'permission'. */
 export const known = (what, message, more) => Object.assign(new Error(message), { known: what, ...more });
@@ -247,6 +248,15 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
     const held = () => { const got = new Set([...r.seen.ids, ...there]); return plan.ids.filter((id) => got.has(id)).length; };
     aim();
     if (!target.length && !putBack && now && (list.length || r.out.length)) throw ask(now, r, plan, compare(r, now), { added: [], removed: r.out, moved: false, name: null, privacy: null });
+    const describe = async (details) => {
+      r.step = { details };
+      await put();
+      const is = await service.describe(r.id, { ...details, privacyChanged: details.privacy !== r.seen.privacy });
+      r.seen = { ...r.seen, name: is?.name ?? details.name, privacy: is?.privacy ?? null };
+      r.step = null; wrote = true;
+    };
+    // Fewer people are to see it: that comes before the songs, so that new ones are never open to more people than wanted.
+    if (OPEN.indexOf(privacy) < OPEN.indexOf(r.seen.privacy) && service.next(list, target, r)) await describe({ name: r.seen.name, privacy });
     for (let next; (next = service.next(list, target, r));) {
       const { step, value } = next;
       if (step.over) {
@@ -305,14 +315,7 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
       }
     }
     // Last, because the time between the look and the first write should be short.
-    if (name !== r.seen.name || (r.seen.privacy !== null && privacy !== r.seen.privacy)) {
-      const details = { name, privacy };
-      r.step = { details };
-      await put();
-      const is = await service.describe(r.id, { ...details, privacyChanged: privacy !== r.seen.privacy });
-      r.seen = { ...r.seen, name: is?.name ?? name, privacy: is?.privacy ?? null };
-      r.step = null; wrote = true;
-    }
+    if (name !== r.seen.name || (r.seen.privacy !== null && privacy !== r.seen.privacy)) await describe({ name, privacy });
     if (putBack) return null;
     const count = held(), left = plan.ids.filter((id) => !r.seen.ids.includes(id) && !there.has(id));
     onProgress({ done: count, total: plan.ids.length });
