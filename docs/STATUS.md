@@ -14,10 +14,10 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Home, artist pages, Artists and genres | Problems of the first review fixed, in the second review |
 | Reliability and editing | Approved in the second review, merged |
 | Lookups: genres, artist pictures, search, right covers | Approved in the third check, merged |
-| Artist page data: short text, albums, similar artists, links | Running |
-| Recommendations: guests, simple baselines, discovery test, fast reopening | Gains confirmed by review, 3 important problems and *Forgotten* being fixed |
-| Saving to Spotify and YouTube | Rejected twice for losing songs added by hand, third version in review. Simulated accounts only |
-| Settings, search, *Your listening* and *Make* after the design specification | Built, in review |
+| Artist page data: short text, albums, similar artists, links | Built, in review |
+| Recommendations: guests, simple baselines, discovery test, fast reopening | Review problems fixed. Accepted after one run on the owner's real history, being merged |
+| Saving to Spotify and YouTube | Approved in the fourth check, merged. Rejected twice before for losing songs added by hand. Simulated accounts only |
+| Settings, search, *Your listening* and *Make* after the design specification | Rejected by review (1 blocker, 4 important problems), being fixed |
 | Combining, full test, second rating | Later |
 
 ## Decisions of this round
