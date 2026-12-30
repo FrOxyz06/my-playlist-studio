@@ -147,8 +147,8 @@ function history({ curve: { start, end, values }, name }) {
   path.setAttribute('d', `M0 100V${points[0][1]}${line.join('')}V100Z`);
   svg.append(path);
   const label = (t) => day(t, { month: 'short', year: 'numeric' });
-  return h('figure', { class: 'artist-curve', role: 'img',
+  return h('div', { class: 'artist-curve', role: 'img',
     'aria-label': `How often you played ${name}, from ${label(start)} to ${label(end)}` }, svg,
-    h('figcaption', { class: 'figures', 'aria-hidden': 'true' }, h('span', {}, label(start)), h('span', {}, 'How often you played them'),
+    h('p', { class: 'figures', 'aria-hidden': 'true' }, h('span', {}, label(start)), h('span', {}, 'How often you played them'),
       h('span', {}, label(end))));
 }

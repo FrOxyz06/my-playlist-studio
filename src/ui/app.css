@@ -459,7 +459,7 @@ a.button { color: inherit; text-decoration: none; }
 .genre-line .button { min-height: 30px; padding: 0 11px; font-size: 13px; }
 .artist-curve { --edge: max(var(--gutter), calc((100cqi - var(--page)) / 2 + var(--gutter))); position: relative; }
 .artist-curve svg { display: block; width: 100%; height: 92px; fill: color-mix(in oklab, var(--tone) 78%, var(--surface)); }
-.artist-curve figcaption { display: flex; justify-content: space-between; padding: 6px var(--edge) 0; font-size: 12px; color: var(--ink-3); background: var(--surface); }
+.artist-curve p { display: flex; justify-content: space-between; padding: 6px var(--edge) 0; font-size: 12px; color: var(--ink-3); background: var(--surface); }
 .artist-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 40px 56px; padding-top: 28px; }
 .artist-body h2 { margin-bottom: 12px; }
 .artist-body > .credit { grid-column: 1 / -1; }
