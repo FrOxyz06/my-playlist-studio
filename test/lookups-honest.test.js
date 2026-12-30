@@ -86,8 +86,23 @@ test('a service that says when to come back is left alone until then, also after
   answer = () => refuse(503, new Date(Date.now() + 5 * HOUR).toUTCString());
   await spoken(get, HOUR + 5000); await quiet(get, 5 * HOUR - 10000);
 });
-test('a 401, a 403 and a page for browsers all mean no, for an hour at least', async () => {
-  for (const no of [() => refuse(401), () => refuse(403), () => new Response('<p>Verifying your browser', { headers: { 'Content-Type': 'text/html' } })]) {
+test('one refusal rests a service for a minute, or as long as it asks, and only the third in a row for an hour', async () => {
+  for (const status of [401, 403]) {
+    let asked = 0, answer = () => refuse(status);
+    const net = createNet({ cacheDir: folder('minute'), pace: {}, fetch: async () => { asked++; return answer(); } }), get = net.begin((u) => net.json(u));
+    const url = 'https://d.example/same', no = (ms) => after(ms, () => assert.rejects(get(url)));
+    // Requests that were on their way together are one refusal, not several.
+    await Promise.allSettled(['1', '2', '3', '4'].map((n) => get('https://d.example/' + n)));
+    const first = asked;
+    await no(55000); assert.equal(asked, first); await no(65000); assert.equal(asked, first + 1);
+    answer = () => Response.json({}); await after(130000, () => get(url)); // it said yes, so the count starts again
+    answer = () => refuse(status, '300'); await no(131000); await no(131000 + 290000); assert.equal(asked, first + 3, 'five minutes were asked for');
+    answer = () => refuse(status); await no(131000 + 305000); await no(131000 + 370000); assert.equal(asked, first + 5);
+    await no(131000 + 370000 + HOUR - 5000); assert.equal(asked, first + 5, 'the third in a row');
+  }
+});
+test('a page for browsers means no, for an hour at least', async () => {
+  for (const no of [() => new Response('<p>Verifying your browser', { headers: { 'Content-Type': 'text/html' } })]) {
     let asked = 0;
     const net = createNet({ cacheDir: folder('no'), pace: {}, fetch: async () => { asked++; return no(); } }), get = net.begin((u) => net.json(u));
     for (let i = 0; i < 5; i++) await assert.rejects(get('https://b.example/' + i));

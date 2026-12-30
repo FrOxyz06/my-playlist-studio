@@ -16,6 +16,7 @@ const PACE = {
 /** How long to leave a host alone when it says "slow down" without saying for how long. MusicBrainz says so after any short burst. */
 const REST = { 'musicbrainz.org': 3 };
 const REFUSED = 3600; // seconds, at least, after a host said it wants no programs
+const ONCE = 60; // seconds after a single refusal, which may be about one question only, or about a bad moment
 /** Hosts of single pictures. One of them may be refused without the host minding the others. */
 const PICTURES = /^(coverartarchive\.org|(upload|thumb)\.wikimedia\.org|[\w-]+\.(spotifycdn\.com|scdn\.co))$/;
 const IN_A_ROW = 3;
@@ -46,7 +47,7 @@ const later = (message, until) => Object.assign(new Error(message), { wait: Math
 /** The way out: every host is paced, every answer is cached on disk, and everything under way can be given up at once. */
 export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = PACE }) {
   const pending = new Map(), queues = new Map(), onStop = [], restFile = path.join(cacheDir, 'rests.json');
-  const refusals = new Map(); // picture host → the pictures it refused since the last one it gave
+  const refusals = new Map(); // host → what it refused since its last answer. The same picture counts once
   let resting = null; // host → when it may be asked again. Kept on disk, so a restart does not forget it
   let running = new AbortController();
   // A lookup takes several requests. All of them follow the signal that was current when it began.
@@ -123,10 +124,11 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
         // "Verifying your browser" is a no as well. That is respected, not worked around.
         const page = status === 200 && /^text\/html/.test(response.headers.get('Content-Type') || '');
         const no = status === 401 || status === 403;
-        if (no && PICTURES.test(host)) {
-          const refused = refusals.get(host) || new Set();
-          refusals.set(host, refused.add(url));
-          if (refused.size < IN_A_ROW) throw Object.assign(new Error('refused'), { host, refused: true });
+        if (no) {
+          const one = PICTURES.test(host), refused = refusals.get(host) || new Set();
+          check(); // refusals that were on their way together are one
+          refusals.set(host, refused.add(one ? url : Symbol('refusal')));
+          if (refused.size < IN_A_ROW) throw one ? Object.assign(new Error('refused'), { host, refused: true }) : await rest(host, restOf(response) || ONCE, 'refused');
         }
         refusals.delete(host);
         if (no || page) throw await rest(host, Math.max(REFUSED, restOf(response)), 'refused');
