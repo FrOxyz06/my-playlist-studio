@@ -23,7 +23,7 @@ const isDraft = () => current()?.id === 'draft';
 export function renderMake(main, playlist = null) {
   history.length = 0;
   const own = playlist || (state.draft ??= { id: 'draft', name: '', recipe: newRecipe(), tracks: [], sent: {} });
-  page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), sleeve: sleeve(colorOf, coverOf, (tone) => page.root?.style.setProperty('--tone', tone)), name: nameField(own), find: findField(), tools: h('div', { class: 'tools' }), notes: h('div', {}), foot: h('div', { class: 'list-end' }), root: null, run: 0 };
+  page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), sleeve: sleeve(colorOf, (track, wanted, patient) => coverOf(track, wanted, patient, true), (tone) => page.root?.style.setProperty('--tone', tone)), name: nameField(own), find: findField(), tools: h('div', { class: 'tools' }), notes: h('div', {}), foot: h('div', { class: 'list-end' }), root: null, run: 0 };
   page.start = playlist ? null : startField();
   page.root = h('div', { class: 'studio' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), h('section', { class: 'pane', 'aria-label': 'The playlist' }, page.head), playlist ? null : recipeBar(), h('div', { class: 'songs' }, page.tools, page.notes, page.list, page.foot));
   wireList(page.list);
@@ -338,15 +338,20 @@ export const onNavigate = (go) => { if (page) page.go = go; };
 
 /**
  * A loaded picture for a song, or null. The quick source answers first. With `patient`, the connected Spotify and the slow
- * archive fill in what it lacks, one song at a time. Nothing is asked once it is no longer `wanted`.
+ * archive fill in what it lacks, one song at a time. Nothing is asked once it is no longer `wanted`. `ahead` is for the leading cover.
  */
 const quickLine = createQueue(3), archiveLine = createQueue(1); // the browser allows six requests at once, and searching needs some
-async function coverOf(track, wanted = () => true, patient = true) {
-  const get = (src) => new Promise((done) => { const image = new Image(); image.decoding = 'async'; image.alt = ''; image.onload = () => done(image); image.onerror = () => done(null); image.src = src; });
+async function coverOf(track, wanted = () => true, patient = true, ahead = false) {
+  const get = (src) => new Promise((done) => {
+    const image = new Image();
+    image.decoding = 'async'; image.alt = '';
+    image.onload = () => done(image); image.onerror = () => done(null);
+    image.src = src;
+  });
   if (!catalog.hasCover(track)) {
     if (!online.on()) return null;
     const which = new URLSearchParams({ artist: track.artist, title: track.title, ...(track.uri && { uri: track.uri }) });
-    const quick = await quickLine(() => get('/api/artwork?' + which), wanted);
+    const quick = await quickLine(() => get('/api/artwork?' + which), wanted, { ahead });
     if (quick || !patient || !wanted()) return quick;
   }
   const url = await catalog.cover(track), own = url && wanted() && await get(url);

@@ -46,24 +46,25 @@ export function anchors(engine, recipe, amount = ENOUGH) {
 }
 
 /**
- * Ask for the lists beside each starting song, three at a time, until `enough` of them have one. Smaller scenes have fewer lists, so
- * there are more starting songs than needed. `similar(song)` gives its lists. `answered` of the `asked` songs had one.
+ * Ask for the lists beside each starting song, two at a time, until `enough` of them have one. Smaller scenes have fewer lists, so
+ * there are more starting songs than needed. `similar(song)` gives its lists. `answered` of the `asked` songs had one; `failed` counts the
+ * questions without an answer. Only two, because the page has six connections in all, and pictures and the search need theirs.
  */
 export async function collect(starts, similar, { enough = Infinity, report = () => {} } = {}) {
   const found = [], total = Math.min(enough, starts.length);
-  let next = 0, answered = 0, done = 0;
-  await Promise.all([1, 2, 3].map(async () => {
+  let next = 0, answered = 0, done = 0, failed = 0;
+  await Promise.all([1, 2].map(async () => {
     while (next < starts.length && answered < enough) {
       const at = next++;
       try {
         const lists = await similar(starts[at]);
         if (lists.length) answered++;
         found[at] = lists.map((tracks) => ({ anchor: starts[at], tracks }));
-      } catch { /* one missing list only makes the pool smaller */ }
+      } catch { failed++; } // one missing list only makes the pool smaller
       report({ done: Math.min(++done, total), total });
     }
   }));
-  return { lists: found.filter((l) => l?.length).slice(0, enough).flat(), answered, asked: next };
+  return { lists: found.filter((l) => l?.length).slice(0, enough).flat(), answered, asked: next, failed };
 }
 
 // Lists of similar songs start with worldwide hits: four in ten of the first songs, against one in thirty of the last. So the place in a

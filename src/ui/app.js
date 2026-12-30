@@ -9,6 +9,7 @@ import * as store from './store.js';
 import { deleteEverything, renderSettings } from './settings.js';
 import { stripes } from './strata.js';
 import { sendToSpotify } from './send.js';
+import { repeating } from './repeat.js';
 
 const main = document.getElementById('main'), sidebar = document.getElementById('sidebar'), titlebar = document.getElementById('titlebar');
 if (desktop) document.documentElement.classList.add('desktop');
@@ -131,11 +132,14 @@ export function askOnline(then) {
     h('div', { class: 'sheet-actions' }, button('Stay offline', () => { online.set(false); s.close(); }), button('Turn on lookups', async () => { await online.set(true); s.close(); then?.(); }, { kind: 'primary' }))]);
 }
 /** Genres arrive quietly in the background; nothing waits for them. */
-let enriching = null;
-export const enrich = () => (enriching ??= findGenres().finally(() => { enriching = null; }));
-async function findGenres() {
+let later = 0;
+export const enrich = repeating(findGenres);
+window.addEventListener('online', () => enrich(true));
+async function findGenres(fresh) {
+  clearTimeout(later);
   if (!online.on() || !state.summary.ready) return;
-  try { state.summary = { ...state.summary, ...(await ask('findGenres', { amount: 80 })) }; } catch { /* tried again next start */ }
+  try { state.summary = { ...state.summary, ...(await ask('findGenres', { fresh }, (progress) => bus.dispatchEvent(new CustomEvent('genres', { detail: progress })))) }; } catch { return; /* tried again next start */ }
+  if (state.summary.genresAgain) later = setTimeout(enrich, state.summary.genresAgain * 1000);
 }
 
 /* Search and commands */
