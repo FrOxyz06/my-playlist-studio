@@ -21,9 +21,9 @@ export const DEFAULT_RECIPE = {
 // How strongly a second song by the same artist is held back, and how much regenerating shuffles the ranking.
 // Both trade accuracy for variety, so both were set by benchmark rather than by taste.
 const TUNING = {
-  favorites: { discount: 0.08, spread: 0.05 },
-  lately: { discount: 0.08, spread: 0.05 },
-  forgotten: { discount: 0.15, spread: 0.2 },
+  favorites: { discount: 0.08, spread: 0.02 },
+  lately: { discount: 0.08, spread: 0.02 },
+  forgotten: { discount: 0.08, spread: 0.02 },
   surprise: { discount: 0.35, spread: 0.8 },
   seeded: { discount: 0.08, spread: 0.05 },
   // From a song: overall favorites count for less, and part of the playlist is kept for the song's own artist.
@@ -45,10 +45,7 @@ const at = (profile, s, name) => profile.features[s * FEATURES.length + FEATURES
 export const daysSince = (profile, s) => (profile.now - profile.last[s]) / DAY;
 export const isDormant = (profile, s) => profile.loved[s] > 0 && daysSince(profile, s) > DORMANT_DAYS;
 
-/**
- * How much this listener wants each familiar song, by flavor. Weights were chosen on the first five
- * monthly folds of a real listening year and checked on the five after it: see docs/BENCHMARKS.md.
- */
+/** A fixed guess at what this listener wants, by flavor. Lists use it for *surprise*, which should not follow the last months. */
 export function preference(profile, flavor) {
   const out = new Float64Array(profile.count);
   for (let s = 0; s < profile.count; s++) {
@@ -62,6 +59,13 @@ export function preference(profile, flavor) {
     else out[s] = (at(profile, s, 'season') + 0.6 * at(profile, s, 'month') + 0.3 * at(profile, s, 'days')) * quality;
   }
   return out;
+}
+
+/** How much this listener wants each familiar song, by flavor, learned from their own past months: see habits.js. */
+export function wanted(engine, flavor) {
+  const { profile, habits } = engine;
+  if (!habits[flavor]) return preference(profile, flavor);
+  return habits[flavor].score.map((v, s) => 4 * v * at(profile, s, 'finish')); // songs that get skipped count for less
 }
 
 /** Listening inside a date range and/or a time of day, as a per-song weight. Hours use the listener's own clock. */
@@ -153,7 +157,7 @@ export function remembering(avoid, tracks) {
   const now = new Set(tracks.map((t) => t.key));
   return [...(avoid || []).filter((key) => !now.has(key)), ...now].slice(-2000);
 }
-const GOOD_ENOUGH = 0.6; // of the score of the last song an ordinary playlist would hold, set by benchmark (docs/BENCHMARKS.md)
+const GOOD_ENOUGH = 0.5; // of the score of the last song an ordinary playlist would hold, set by benchmark (docs/BENCHMARKS.md)
 
 /**
  * Candidates in the order their turn comes: good songs not shown yet, then earlier ones starting with the longest ago,
@@ -185,7 +189,7 @@ export function compose(engine, options = {}, pool = []) {
   const { discount, spread, liking = 1, own: ownShare = 0 } = { ...TUNING[recipe.flavor], ...(fromSongs ? TUNING.song : recipe.seeds.length ? TUNING.seeded : null), ...engine.tuning };
   const relevance = seedRelevance(engine, recipe.seeds);
   const window = recipe.period || recipe.moment ? windowed(engine, recipe) : null;
-  const base = preference(profile, recipe.flavor);
+  const base = wanted(engine, recipe.flavor);
   const onlyArtists = recipe.seeds.length > 0 && recipe.seeds.every((s) => s.type === 'artist');
   const cap = Math.max(1, recipe.perArtist || 3), chosenArtists = new Set(recipe.seeds.filter((s) => s.type === 'artist').map((s) => artistKey(s.name)));
   const only = recipe.onlySeeds && onlyArtists;

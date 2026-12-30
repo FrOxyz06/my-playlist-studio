@@ -1,7 +1,7 @@
 // The library lives here. The page sends questions and gets small answers, so importing years of history
 // or ranking thousands of songs never blocks a click.
 import { blend } from '../core/blend.js';
-import { alternatives, compose, preference, resolveSong } from '../core/compose.js';
+import { alternatives, compose, resolveSong, wanted } from '../core/compose.js';
 import { anchors, mergeCandidates } from '../core/discover.js';
 import { createEngine } from '../core/engine.js';
 import { backtest } from '../core/evaluate.js';
@@ -240,7 +240,7 @@ const actions = {
   suspects: () => (engine ? suspects(engine) : []),
   backtest: () => ({ favorites: backtest(library, { genres: engine.genres }), forgotten: backtest(library, { flavor: 'forgotten', genres: engine.genres }) }),
   /** Favorites to start from, one per artist. `skip` moves on to the next ones, and starts again after the last. */
-  starters: ({ skip = 0 } = {}) => { if (!engine) { const at = skip % WELL_KNOWN.length; return WELL_KNOWN.slice(at, at + 6); } const score = preference(engine.profile, 'favorites'), seen = new Set(), out = [];
+  starters: ({ skip = 0 } = {}) => { if (!engine) { const at = skip % WELL_KNOWN.length; return WELL_KNOWN.slice(at, at + 6); } const score = wanted(engine, 'favorites'), seen = new Set(), out = [];
     for (const s of [...score.keys()].sort((a, b) => score[b] - score[a])) { const a = engine.profile.artistOf[s]; if (seen.has(a) || !score[s]) continue; seen.add(a); out.push({ ...library.tracks[s], plays: engine.profile.counted[s] }); if (out.length === 60) break; }
     const at = out.length ? skip % out.length : 0;
     return out.slice(at, at + 6); },
@@ -281,7 +281,7 @@ const actions = {
   },
 
   tasteCard({ name }) {
-    const score = preference(engine.profile, 'favorites');
+    const score = wanted(engine, 'favorites');
     return encodeTaste(name, [...score.keys()].filter((s) => score[s] > 0).sort((a, b) => score[b] - score[a]).slice(0, 300).map((s) => ({ title: library.tracks[s].title, artist: library.tracks[s].artist, uri: library.tracks[s].uri, weight: score[s] })));
   },
   readTaste: ({ text }) => decodeTaste(text),
