@@ -1,4 +1,8 @@
 // Saving a playlist to a service, and changing it later. Spotify and YouTube share this; what differs is in their `service`.
+//
+// The rule everything here serves: a song is only ever taken out of a playlist when this app can show that it put it there itself, or
+// when the person chose Replace in this very save. That choice is never written down. When in doubt, a song stays.
+// test/saving-random.test.js checks it with thousands of random lives of a playlist.
 const MINUTE = 60000, DELAYS = [1500, 3000, 6000];
 /** An error the app has an answer to: 'saved', 'changed', 'gone', 'uncertain' or 'permission'. */
 export const known = (what, message, more) => Object.assign(new Error(message), { known: what, ...more });
@@ -6,7 +10,7 @@ export const known = (what, message, more) => Object.assign(new Error(message), 
 /**
  * The list a playlist should become. `list` is what the service holds, as entries { id, item }; entries that stay are the same objects.
  * Only songs this app `placed` are ever left out. A song someone added stays behind the song it follows, or at the end.
- * `out` are songs the person removed there, `loose` keeps their order, and `exact` ignores all of that.
+ * `out` are songs the person removed there, `loose` keeps their order, and `exact` (they chose Replace) ignores all of that.
  */
 export function merge(list, { ids, placed = [], out = [], loose = false, exact = false }) {
   const wanted = exact ? ids : ids.filter((id) => !out.includes(id)), want = new Set(wanted), ours = new Set(placed), first = new Map();
@@ -46,9 +50,15 @@ export function changes(before, now) {
   for (const id of before) count.set(id, (count.get(id) || 0) + 1);
   for (const id of now) if (count.get(id)) count.set(id, count.get(id) - 1); else added.push(id);
   const removed = [...count].flatMap(([id, n]) => Array(n).fill(id));
-  const without = (list, gone) => { const left = [...gone]; return list.filter((id) => { const i = left.indexOf(id); if (i >= 0) left.splice(i, 1); return i < 0; }); };
-  const moved = without(before, removed).join() !== without(now, added).join();
+  const moved = minus(before, removed).join() !== minus(now, added).join();
   return { added, removed, moved, size: added.length + removed.length + (moved ? 1 : 0) };
+}
+
+/** `list` without what is in `gone`, each as often as it is there. */
+function minus(list, gone) {
+  const left = new Map();
+  for (const id of gone) left.set(id, (left.get(id) || 0) + 1);
+  return list.filter((id) => { const n = left.get(id); if (n) left.set(id, n - 1); return !n; });
 }
 
 /**
@@ -59,16 +69,22 @@ export function changes(before, now) {
  *   doubt   { name, privacy, at } of a creation that was never confirmed
  *   want    the plan being carried out, or null when nothing is unfinished
  *   asked   the plan that was finished last
- *   placed, refused, out, loose, exact   what the app added, what was refused, and what the person changed there and wants to keep
+ *   placed  the songs this app can show it put there; only these are ever taken out again
+ *   refused what the service would not take
+ *   out, loose, given   what a person changed there: songs they took out, that the order is theirs, and { name, privacy, over } with the
+ *           plan their name or visibility was given over
+ *   rest    songs that were there and are missing only because a rewrite was cut off; they are owed to the playlist
+ *   ask     { added, removed, moved, name, privacy }: changes a Replace had begun to undo when it was cut off, so they are asked about again
  *   before  the playlist an unconfirmed copy was made of
  */
 const blank = (want, before = null) => ({ id: null, seen: null, step: null, doubt: null, want, asked: null, placed: [], refused: [], out: [],
-  loose: false, exact: false, before, at: Date.now() });
+  loose: false, given: null, rest: [], ask: null, before, at: Date.now() });
 const same = (a, b) => !!a && a.name === b.name && a.privacy === b.privacy && a.ids.join() === b.ids.join();
 
 /** What to show of a record: { unfinished, saved }, each null when there is none. */
 export function summary(record, address) {
   const unfinished = record?.want && { name: record.want.name, total: record.want.ids.length, uncertain: !!record.doubt, update: !!record.asked,
+    ...(record.rest?.length ? { owed: record.rest.length } : {}),
     done: record.want.ids.filter((id) => record.seen?.ids.includes(id)).length };
   const r = record?.id ? record : record?.before;
   return { unfinished: unfinished || null, saved: r ? { url: address(r.id), name: r.seen.name, privacy: r.seen.privacy, ids: r.asked?.ids || r.placed,
@@ -76,7 +92,7 @@ export function summary(record, address) {
 }
 
 /**
- * `service`: name, address(id), create(plan), find(doubt), read(id) → { name, privacy, list } or null, describe(id, changes),
+ * `service`: name, address(id), create(plan), find(doubt, known) → { id } when certain, { maybe } or {}, read(id) → { name, privacy, list } or null, describe(id, changes),
  * next(list, target, record) → { step, value } or null, apply(id, step, value, record), fixed(id), and what its errors mean: `trouble(error)`
  * gives 'busy', 'missing', 'unordered', 'there', 'refused', 'unavailable' or null. `load(key)` and `store(key, record)` keep the records.
  */
@@ -85,7 +101,9 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
 
   /** Was a playlist made although the answer was lost? Returns true when it was found. */
   async function settle(key, r) {
-    const id = await service.find(r.doubt);
+    const { id, maybe } = await service.find(r.doubt, r.before?.id);
+    if (maybe) throw known('uncertain', `A playlist called “${r.doubt.name}” is on ${where}, but the app cannot tell whether it made it. `
+      + 'If you want another one, choose “Save as a new playlist”.', { url: address(maybe) });
     if (!id && Date.now() - r.doubt.at < 2 * MINUTE) throw known('uncertain',
       `${where} did not confirm whether it created “${r.doubt.name}”, and does not list it yet. Wait two minutes, then try again.`);
     if (id) Object.assign(r, { id, seen: { name: r.doubt.name, privacy: r.doubt.privacy, ids: [] }, before: null });
@@ -113,64 +131,113 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
     await store(key, r);
     throw known('gone', `“${r.seen.name}” cannot be found on ${where}. It was probably deleted there.`);
   }
-  /** What differs from the last confirmed state, or null. A step whose answer was lost may or may not have happened. */
+  /** What differs from the last confirmed state. A step whose answer was lost may or may not have happened. */
   function compare(r, now) {
-    const ids = now.list.map((e) => e.id), happened = r.step && changes(after(r.seen.ids, r.step), ids), not = changes(r.seen.ids, ids);
-    const visible = r.step?.add && ids.includes(r.step.add);
-    const done = !!happened && (happened.size < not.size || (visible && happened.size === not.size)), songs = done ? happened : not, asked = r.step?.details || {};
+    const ids = now.list.map((e) => e.id), { step } = r, ours = step && !step.details;
+    const happened = ours && changes(after(r.seen.ids, step), ids), not = changes(r.seen.ids, ids);
+    const block = step?.write || (step?.add ? [step.add] : null);
+    const whole = !!block && not.size > 0 && block.every((id, i) => ids[step.at + i] === id); // what was sent is there, where it was sent
+    const done = !!ours && (happened.size < not.size || (whole && happened.size === not.size)), songs = done ? happened : not;
+    const asked = step?.details || {};
     const differs = (field) => now[field] !== null && r.seen[field] !== null && now[field] !== r.seen[field] && now[field] !== asked[field];
     const name = differs('name') ? now.name : null, privacy = differs('privacy') ? now.privacy : null;
-    return { done, removed: songs.removed, any: !!(songs.size || name !== null || privacy !== null),
-      changes: { added: songs.added.length, removed: songs.removed.length, moved: songs.moved, name, privacy,
-        fixed: ids.filter((id) => service.fixed?.(id)).length } };
+    return { ...songs, name, privacy, done, sure: done && (whole || !block), any: !!(songs.size || name !== null || privacy !== null),
+      open: !!ours && !done };
   }
+  /** Changes found now, together with those a cut-off Replace left undecided. */
+  function undecided(found, ask, now) {
+    if (!ask) return found;
+    const ids = now.list.map((e) => e.id), still = minus(ask.added, minus(ask.added, ids));
+    return { added: [...minus(still, found.added), ...found.added], removed: [...minus(minus(ask.removed, ids), found.removed), ...found.removed],
+      moved: ask.moved || found.moved, name: found.name ?? (ask.name === now.name ? ask.name : null),
+      privacy: found.privacy ?? (ask.privacy === now.privacy ? ask.privacy : null) };
+  }
+  const ask = (now, r, c, more) => known('changed', `“${now.name}” was changed on ${where}.`, { url: address(r.id), shown: print(now),
+    changes: { added: c.added.length, removed: c.removed.length, moved: c.moved, name: c.name, privacy: c.privacy,
+      fixed: now.list.filter((e) => service.fixed?.(e.id)).length, ...more } });
+  const print = ({ name, privacy, list }) => JSON.stringify([name, privacy, list.map((e) => e.id)]);
+
   /**
    * Read the playlist as it is now. Servers can be a few seconds behind, so what is missing or different is looked at again before it is
-   * believed. Changes made by a person are theirs to decide about: `theirs` is 'keep' or 'replace', and without it this asks.
+   * believed. Changes made by a person are theirs to decide about: `theirs` is 'keep' or 'replace', given for the state they were `shown`.
+   * Without a fitting answer this asks. Returns the list, and the songs that are still owed to it. `during` a save only new changes count.
    */
-  async function look(key, r, plan, theirs) {
+  async function look(key, r, plan, { theirs = null, shown, during = false, quiet = false } = {}) {
     let now, found;
+    const answered = () => !!theirs && (shown === undefined || shown === print(now));
     for (let i = 0; ; i++) {
       now = await service.read(r.id);
       now?.list.forEach((e, at) => { if (e.id === null && now.list.length === r.seen.ids.length) e.id = r.seen.ids[at]; }); // unavailable today
       found = now && compare(r, now);
-      if (now && (!found.any || theirs || i >= 2)) break;
+      if (now && ((!found.any && !found.open) || (theirs && answered() && !found.open) || i >= (during && !found.any ? 1 : 2))) break;
       if (i >= DELAYS.length) return missing(key, r);
       await wait(DELAYS[i]);
     }
-    if (found.any && (!theirs || (theirs === 'keep' && found.changes.fixed))) throw known('changed',
-      `“${now.name}” was changed on ${where}.`, { changes: found.changes, url: address(r.id) });
-    const ids = now.list.map((e) => e.id), there = new Set(ids), { step } = r;
-    if (found.done) r.placed.push(...[step.add, ...(step.write || [])].filter((id) => id && !r.placed.includes(id)));
-    if (found.any && theirs === 'keep') {
-      r.out.push(...found.removed.filter((id) => !r.out.includes(id)));
-      r.loose ||= found.changes.moved;
-      plan = { ...plan, name: found.changes.name ?? plan.name, privacy: found.changes.privacy ?? plan.privacy };
-    } else if (found.any) Object.assign(r, { out: [], loose: false, exact: true });
-    Object.assign(r, { want: plan, step: null, out: r.out.filter((id) => !there.has(id)), placed: r.placed.filter((id) => there.has(id)),
-      seen: { name: now.name, privacy: now.privacy ?? r.seen.privacy, ids } });
+    const c = undecided(found, during ? null : r.ask, now), any = !!(c.added.length || c.removed.length || c.moved || c.name !== null || c.privacy !== null);
+    if (any && !quiet && !(answered() && (theirs === 'replace' || !now.list.some((e) => service.fixed?.(e.id))))) throw ask(now, r, c);
+    accept(r, now, found);
+    if (any && theirs === 'replace') r.ask = { added: c.added, removed: c.removed, moved: c.moved, name: c.name, privacy: c.privacy };
+    else if (!during) {
+      r.ask = null; r.loose ||= c.moved;
+      if (c.name !== null || c.privacy !== null) r.given = { name: c.name, privacy: c.privacy, over: { name: plan.name, privacy: plan.privacy } };
+    }
+    if (!quiet) r.want = plan;
     await store(key, r);
-    return { list: now.list, plan };
+    const list = now.list, owed = r.rest.map((id) => ({ id, item: null }));
+    return { list, owed, now };
+  }
+  /** Write down what is there now, whose it is as far as that can be shown, and what is owed. */
+  function accept(r, now, found) {
+    const ids = now.list.map((e) => e.id), { step } = r, lost = found.any && !found.sure;
+    if (step?.write) {
+      // Songs from before the rewrite. If it cannot be shown how far that came, whatever is missing of them is put back.
+      const old = minus(step.write, step.fresh || []).concat(step.rest || []);
+      if (found.sure) r.rest = step.rest || [];
+      else if (found.done || lost) r.rest = minus(step.at ? r.rest : [...old, ...minus(r.rest, old)], step.at ? minus(ids, r.seen.ids) : ids);
+    } else if (r.rest.length) r.rest = minus(r.rest, found.added);
+    if (found.sure) r.placed.push(...(step.add ? [step.add] : step.fresh || []));
+    const all = [...ids, ...r.rest], there = new Set(all), times = (list, id) => list.reduce((n, x) => n + (x === id), 0);
+    // When a song is there more than once and it cannot be told which one is left, it is not ours.
+    const unclear = new Set([...(found.done || lost ? [step?.remove, ...(step?.gone || [])] : []),
+      ...found.added.filter((id) => times(all, id) <= times(found.added, id)), ...found.removed]);
+    r.placed = [...new Set(r.placed)].filter((id) => there.has(id) && !unclear.has(id));
+    r.out = [...new Set([...r.out, ...found.removed])].filter((id) => !there.has(id));
+    r.seen = { name: now.name, privacy: now.privacy ?? r.seen.privacy, ids };
+    r.step = null;
   }
 
-  async function run(key, r, plan, theirs, continued) {
-    let list = [], wrote = !r.id, worked = false, tries = 0, misses = 0, target;
-    const refusals = [], there = new Set(), put = () => store(key, r);
-    if (!r.id) { r.want = plan; await create(key, r, plan); } else ({ list, plan } = await look(key, r, plan, theirs));
-    if (plan.name !== r.seen.name || (r.seen.privacy !== null && plan.privacy !== r.seen.privacy)) {
-      const details = { name: plan.name, privacy: plan.privacy };
+  async function run(key, r, plan, { theirs = null, shown, continued = false, putBack = false } = {}) {
+    let list = [], owed = [], now = null, wrote = !r.id, worked = false, tries = 0, misses = 0, target, old;
+    const exact = theirs === 'replace', refusals = [], there = new Set(), put = () => store(key, r);
+    if (!r.id) { r.want = plan; await create(key, r, plan); }
+    else ({ list, owed, now } = await look(key, r, plan, { theirs, shown, quiet: putBack }));
+    const has = (field) => (putBack ? r.seen[field] ?? plan[field] : !exact && r.given?.[field] != null && r.given.over[field] === plan[field] ? r.given[field] : plan[field]);
+    const name = has('name'), privacy = has('privacy');
+    const aim = () => {
+      const before = [...list, ...owed];
+      old = new Set(before);
+      target = putBack ? before : merge(before, { ...r, ids: plan.ids, exact }).filter((e) => old.has(e) || !(r.refused.includes(e.id) || there.has(e.id)));
+    };
+    const held = () => { const got = new Set([...r.seen.ids, ...there]); return plan.ids.filter((id) => got.has(id)).length; };
+    aim();
+    if (!target.length && !putBack && (list.length || r.out.length)) throw ask(now, r, { added: [], removed: r.out, moved: false, name: null, privacy: null }, { empty: true });
+    if (name !== r.seen.name || (r.seen.privacy !== null && privacy !== r.seen.privacy)) {
+      const details = { name, privacy };
       r.step = { details };
       await put();
-      const now = await service.describe(r.id, { ...details, privacyChanged: plan.privacy !== r.seen.privacy });
-      r.seen = { ...r.seen, name: now?.name ?? plan.name, privacy: now?.privacy ?? null };
+      const is = await service.describe(r.id, { ...details, privacyChanged: privacy !== r.seen.privacy });
+      r.seen = { ...r.seen, name: is?.name ?? name, privacy: is?.privacy ?? null };
       r.step = null; wrote = true;
     }
-    const aim = () => { target = merge(list, { ...r, ids: plan.ids }).filter((e) => list.includes(e) || !(r.refused.includes(e.id) || there.has(e.id))); };
-    const held = () => { const has = new Set([...r.seen.ids, ...there]); return plan.ids.filter((id) => has.has(id)).length; };
-    aim();
-    if (!target.length && list.length) throw new Error('No songs would be left in that playlist, so nothing was changed.');
     for (let next; (next = service.next(list, target, r));) {
       const { step, value } = next;
+      if (step.write) {
+        if (!exact && step.at === 0 && list.some((e) => service.fixed?.(e.id))) throw ask(now, r, compare(r, now));
+        const left = target.slice(step.at + value.length).filter((e) => old.has(e));
+        Object.assign(step, { fresh: value.filter((e) => !old.has(e)).map((e) => e.id), rest: left.map((e) => e.id) });
+        const stays = new Set(target);
+        step.gone = r.placed.filter((id) => [...old].some((e) => e.id === id && !stays.has(e)));
+      }
       onProgress({ done: held(), total: plan.ids.length });
       r.step = step;
       await put();
@@ -179,7 +246,8 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
         if (step.add) value.item = made ?? null;
         list = after(list, step, value);
         r.seen.ids = list.map((e) => e.id);
-        r.placed = [...new Set([...r.placed, ...(step.add ? [step.add] : step.write || [])])].filter((id) => id !== step.remove);
+        r.placed = [...new Set([...r.placed, ...(step.add ? [step.add] : step.fresh || [])])].filter((id) => id !== step.remove && !step.gone?.includes(id));
+        if (step.write) { r.rest = step.rest; for (const e of value) old.add(e); }
         r.step = null; wrote = true; tries = misses = 0; worked ||= !!(step.add || step.write);
       } catch (error) {
         const what = service.trouble?.(error);
@@ -203,37 +271,51 @@ export function createSaving({ service, load, store, wait, onProgress = () => {}
           await wait(DELAYS[misses++]);
         } else if (what === 'busy' && tries < 3) {
           await wait(2000 * 2 ** tries++); // a temporary refusal: wait, look at what arrived, then carry on from there
-          ({ list, plan } = await look(key, r, plan));
+          ({ list, owed, now } = await look(key, r, plan, { during: true }));
           aim();
         } else throw error;
       }
     }
+    if (putBack) return null;
     const count = held(), left = plan.ids.filter((id) => !r.seen.ids.includes(id) && !there.has(id));
     onProgress({ done: count, total: plan.ids.length });
-    const result = { url: address(r.id), name: r.seen.name, privacy: r.seen.privacy, wantedPrivacy: plan.privacy, ids: plan.ids, count,
-      refused: left.filter((id) => !r.out.includes(id)), out: left.filter((id) => r.out.includes(id)), already: !wrote, updated: !!r.asked, continued };
-    Object.assign(r, { asked: plan, want: null, step: null, exact: false, at: Date.now() });
+    const result = { url: address(r.id), name: r.seen.name, privacy: r.seen.privacy, wantedPrivacy: privacy, ids: plan.ids, count,
+      refused: left.filter((id) => !r.out.includes(id)), out: left.filter((id) => r.out.includes(id)), already: !wrote, updated: !!r.asked, continued,
+      stay: (r.asked?.ids || []).filter((id) => !plan.ids.includes(id) && r.seen.ids.includes(id)).length };
+    Object.assign(r, { asked: plan, want: null, step: null, rest: [], ask: null, at: Date.now() }, exact ? { out: [], loose: false, given: null } : {});
     await put();
     return result;
   }
 
+  /** Before the app turns to a new playlist, the old one gets back what a cut-off rewrite still owes it. */
+  async function settleDebt(key, r) {
+    if (!r?.id || !(r.rest?.length || r.step?.rest?.length)) return;
+    try { await run(key, r, { name: r.seen.name, privacy: r.seen.privacy, ids: [] }, { theirs: 'keep', putBack: true }); }
+    catch (error) { if (error.known !== 'gone') throw error; }
+  }
   /**
    * Save `plan`, or carry on with the unfinished one when there is none. A playlist that is already there is only changed with `mode`
-   * 'update' and only copied with 'new'.
+   * 'update' and only copied with 'new'. `theirs` answers a 'changed' error for the state it had `shown`, and only for this one save.
    */
-  async function save(key, plan, { mode = null, theirs = null } = {}) {
+  async function save(key, plan, { mode = null, theirs = null, shown } = {}) {
     let r = structuredClone(load(key)), found = false;
+    if (r) for (const at of [r, r.before]) if (at) Object.assign(at, { rest: at.rest || [], ask: at.ask || null, given: at.given || null });
     if (r?.doubt && mode === 'update' && r.before) r = r.before;
-    else if (r?.doubt) found = await settle(key, r);
+    else if (r?.doubt) found = await settle(key, r).catch((error) => {
+      if (mode === 'new' && ['uncertain', 'permission'].includes(error.known)) return false; // they said yes to another one
+      throw error;
+    });
     const open = found || !!r?.want;
     plan ??= r?.want;
     if (!plan) throw new Error('There is no unfinished save.');
-    if (!r || (mode === 'new' && !found)) r = blank(plan, r?.id ? { ...r, want: null } : r?.before ?? null);
-    else if (r.id && !same(r.asked, plan)) {
+    if (!r || (mode === 'new' && !found)) {
+      await settleDebt(key, r);
+      r = blank(plan, r?.id ? { ...r, want: null } : r?.before ?? null);
+    } else if (r.id && !same(r.asked, plan)) {
       if (!open && mode !== 'update') throw known('saved', 'This playlist is already on ' + where + '.');
       if (!same(r.want, plan)) r.refused = [];
     } else if (mode === 'update') r.refused = []; // asked for by hand, so refused songs get another chance
-    return run(key, r, plan, theirs, open && !!r.id);
+    return run(key, r, plan, { theirs, shown, continued: open && !!r.id });
   }
   /** Stop working on an unfinished save. What was made, or may have been made, stays known. */
   async function setAside(key) {

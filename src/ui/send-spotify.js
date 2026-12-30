@@ -1,5 +1,5 @@
 import { spotifyUrl } from '../core/share.js';
-import { button, field, h, link, segmented, sheet } from './kit.js';
+import { button, field, h, link, plural, segmented, sheet } from './kit.js';
 import { againButtons, bar, changedThere, finished, goneThere, missingSongs, outcome, overlap, problem } from './send-parts.js';
 import { bus, changed, desktop, online, persist, spotify, working } from './state.js';
 
@@ -43,7 +43,7 @@ export function sendToSpotify(playlist, save) {
       if (name !== offered) { playlist.name = name; playlist.named = true; }
       run(mode);
     };
-    show(error && problem(error), h('p', {}, ...situation(unfinished, saved)),
+    show(error && problem(error), error?.url && h('p', {}, link('Open that playlist', error.url)), h('p', {}, ...situation(unfinished, saved)),
       field('Name', input),
       spotify.canPublish() && h('div', { class: 'field' }, h('span', { class: 'toggle-label' }, 'Who can find it'),
         segmented('visibility', 'Who can find it', [[false, 'Only you'], [true, 'Public on your profile']], isPublic,
@@ -55,11 +55,12 @@ export function sendToSpotify(playlist, save) {
   /** What an earlier save left behind, in words. */
   function situation(unfinished, saved) {
     if (unfinished?.uncertain) return ['Spotify never confirmed that it created “' + unfinished.name + '”. The app looks for it first, and only makes one if there is none.'];
-    if (unfinished) return ['The last save stopped halfway. Finishing it goes on with the same playlist.'];
+    if (unfinished) return ['The last save stopped halfway. Finishing it goes on with the same playlist.'
+      + (unfinished.owed ? ' ' + plural(unfinished.owed, 'song') + ' that were in it before are put back then.' : '')];
     return saved ? ['This playlist is already on Spotify as ', link('“' + saved.name + '”', saved.url), '.'] : [];
   }
   function buttons(unfinished, saved, start) {
-    if (unfinished) return [saved && button('Save as a new playlist', start('new')),
+    if (unfinished) return [(saved || unfinished.uncertain) && button('Save as a new playlist', start('new')),
       button(unfinished.uncertain ? 'Look and continue' : 'Finish saving', start(null), { kind: 'primary' })];
     if (!saved) return button('Save to Spotify', start(null), { kind: 'primary' });
     const complete = playlist.tracks.every((t) => t.uri && !t.unchecked);
@@ -70,7 +71,7 @@ export function sendToSpotify(playlist, save) {
   /** Kept at once and not a moment later: this is what stops a second playlist after a crash. */
   const onSent = async (sent) => { playlist.sent = sent; await persist(playlist); };
   const send = (uris, more) => spotify.save({ name, uris, isPublic, sent: playlist.sent, onSent, ...more });
-  async function run(mode, theirs = null) {
+  async function run(mode, theirs = null, shown) {
     active = true;
     const progress = bar('Finding your songs on Spotify');
     show(progress.node);
@@ -81,11 +82,11 @@ export function sendToSpotify(playlist, save) {
         save();
         if (!uris.length) return done(null, missing, mode);
         progress.at(0, uris.length, 'Saving the playlist');
-        done(await send(uris, { mode, theirs, onProgress: ({ done: n, total }) => progress.at(n, total) }), missing);
+        done(await send(uris, { mode, theirs, shown, onProgress: ({ done: n, total }) => progress.at(n, total) }), missing);
       });
     } catch (error) {
       active = false;
-      const again = (how) => () => run('update', how), copy = () => run('new');
+      const again = (how) => () => run('update', how, error.shown), copy = () => run('new');
       if (!spotify.connected()) connect(error);
       else if (error.known === 'permission') allow(error);
       else if (error.known === 'changed') show(changedThere('Spotify', error, { keep: again('keep'), replace: again('replace'), copy }));
@@ -109,9 +110,14 @@ export function sendToSpotify(playlist, save) {
     const finish = () => finished({ ...outcome('Spotify', result, { have: total - left.size - result.out.length, total,
       to: spotify.profile()?.display_name || 'your account', who: WHO }), open: 'Open in Spotify', url: result.url, close: () => s.close() });
     const go = h('div', {}, result ? finish() : h('p', {}, 'Spotify has none of these songs as they are here, so nothing was saved.'));
-    const find = async (song) => (await spotify.near(song)).map((c) => ({ title: c.title,
+    const find = async (song) => (result && !spotify.canRead() ? [] : await spotify.near(song)).map((c) => ({ title: c.title,
       detail: c.why + (c.why.startsWith('By ') ? '' : ', ' + c.artist), take: take(song, c.uri) }));
-    show(go, missingSongs(missing, { find, saved: !!result, other: (song) => link('Search on Spotify', spotifyUrl({ ...song, uri: null })) }));
+    // Adding one more changes the playlist, and for that the app has to look at it first.
+    const looks = spotify.canRead();
+    show(go, !looks && result && missing.length > 0 && h('div', { class: 'stack' },
+      h('p', { class: 'hint' }, 'To add another version of a missing song from here, the app has to look at the playlist first. Connect once more to allow it.'),
+      h('div', { class: 'row' }, connectButton('Connect Spotify', connect, { target: playlist.id }, 'plain'))),
+    missingSongs(missing, { find, saved: !!result, other: (song) => link('Search on Spotify', spotifyUrl({ ...song, uri: null })) }));
     body.querySelector('.sent .primary')?.focus();
   }
 }

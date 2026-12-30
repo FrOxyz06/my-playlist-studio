@@ -93,7 +93,12 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
     name: 'Spotify', address, fixed: (uri) => !uri || uri.startsWith('spotify:local:'), // these cannot be written back
     trouble: (error) => (error.status === 404 ? 'missing' : null),
     create: ({ name, privacy }) => call('create', { name, isPublic: privacy === 'public' }),
-    async find({ name }) { mayLook(); return (await call('lookFor', { name }))[0] || null; },
+    /** An empty playlist with our note is the one. Any other that may be ours is for the person to judge. */
+    async find({ name }, before) {
+      mayLook();
+      const maybe = (await call('lookFor', { name })).filter((p) => p.id !== before && p.ours !== false), sure = maybe.find((p) => p.ours && p.empty);
+      return sure ? { id: sure.id } : { maybe: maybe[0]?.id };
+    },
     async read(id) {
       mayLook();
       const now = await call('look', { id });
@@ -117,7 +122,7 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
    * Create, finish or change a playlist. `sent` is what is known about it and `onSent` keeps it; `mode` and `theirs` are the answers to
    * the questions in src/core/saving.js.
    */
-  async function save({ name, uris, isPublic = false, sent, onSent = () => {}, mode = null, theirs = null, onProgress }) {
+  async function save({ name, uris, isPublic = false, sent, onSent = () => {}, mode = null, theirs = null, shown, onProgress }) {
     if (!uris.length) throw new Error('None of these songs were found on Spotify.');
     const { id } = await call('loadProfile'); // Being offline shows here, where nothing can be left in doubt.
     sent = await tidySent(sent);
@@ -128,7 +133,7 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
     };
     const saving = createSaving({ service, load: (code) => sent.spotify?.[code] || null, store, onProgress,
       wait: wait || ((ms) => new Promise((r) => setTimeout(r, ms))) });
-    return saving.save(await codeOf(sent.mark, id), { name, privacy: isPublic ? 'public' : 'private', ids: uris }, { mode, theirs });
+    return saving.save(await codeOf(sent.mark, id), { name, privacy: isPublic ? 'public' : 'private', ids: uris }, { mode, theirs, shown });
   }
   return {
     start, onReturn, match, save, earlier, tidySent, forgotten, near: ({ title, artist }) => call('near', { title, artist }),

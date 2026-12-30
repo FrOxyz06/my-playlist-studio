@@ -11,6 +11,7 @@ const LONGEST = 184 * 86400000;
 const SCOPES = 'playlist-modify-private playlist-modify-public playlist-read-private';
 const IMAGE_HOSTS = ['i.scdn.co', 'profile-images.scdn.co'];
 const CLIENT = /^[a-f0-9]{32}$/i, ID = /^[A-Za-z0-9]{1,64}$/;
+const NOTE = 'Made with Playlist Studio'; // the description of playlists made here
 export const DEFAULT_CLIENT = '174eb68079f34f59b1b4ab135823aa20';
 export const SPOTIFY_ACTIONS = ['status', 'resume', 'begin', 'disconnect', 'loadProfile', 'accounts', 'switchTo', 'removeAccount', 'search', 'cover', 'find', 'near', 'create', 'rename', 'fill',
   'look', 'lookFor'];
@@ -133,7 +134,7 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
     }
     if (response.status === 403) throw Object.assign(new Error('Spotify denied access. The account must be added to this Spotify app, and the app’s owner needs Premium. You can use your own Client ID in Settings.'), { status: 403 });
     const advice = response.status >= 500 ? 'Spotify is having trouble (error ' + response.status + '). Wait a minute, then try again. Your progress is saved.'
-      : 'Spotify could not do this (error ' + response.status + '). Try again. If it keeps happening, disconnect in Settings and connect again.';
+      : 'Spotify could not do this (error ' + response.status + '). Try again. If it keeps happening, choose Connect Spotify again.';
     throw Object.assign(new Error(advice), { status: response.status, ambiguous: response.status >= 500 });
   }
   /** The session is over. A new sign-in that is already under way in the browser is left alone. */
@@ -224,7 +225,7 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
   }
   async function create({ name, isPublic = false } = {}) {
     if (!text(name, 200)) throw new Error('Give the playlist a name.');
-    const made = await api('/me/playlists', { method: 'POST', body: JSON.stringify({ name, public: isPublic === true, description: 'Made with Playlist Studio' }) });
+    const made = await api('/me/playlists', { method: 'POST', body: JSON.stringify({ name, public: isPublic === true, description: NOTE }) });
     if (!ID.test(made?.id || '')) throw Object.assign(new Error('Spotify did not confirm the playlist.'), { ambiguous: true });
     return { id: made.id, ...details(made) };
   }
@@ -259,16 +260,19 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
     }
     return { ...details(about), uris };
   }
-  /** Empty playlists of this account with this name: one of them may be the one whose creation was never confirmed. */
+  /**
+   * Playlists of this account with this name: one of them may be the one whose creation was never confirmed. `ours` says whether the app's
+   * note is in it, or null when Spotify does not tell.
+   */
   async function lookFor({ name } = {}) {
     if (!text(name, 200)) throw new Error('Invalid playlist.');
     const found = [], me = profile || (await loadProfile());
     for (let offset = 0, total = 1; offset < Math.min(total, 1000); offset += 50) {
       const page = await api('/me/playlists?limit=50&offset=' + offset);
       total = page?.total || 0;
-      found.push(...(page?.items || []).filter((p) => p?.name === name && p.owner?.id === me.id && (p.items || p.tracks)?.total === 0));
+      found.push(...(page?.items || []).filter((p) => p?.name === name && p.owner?.id === me.id));
     }
-    return found.map((p) => p.id);
+    return found.map((p) => ({ id: p.id, empty: (p.items || p.tracks)?.total === 0, ours: p.description ? p.description === NOTE : null }));
   }
   const EPISODE = /^spotify:episode:[A-Za-z0-9]{22}$/; // someone may have added one by hand
   /** Add up to 100 songs. The first batch replaces the contents, which makes repeating it harmless. */

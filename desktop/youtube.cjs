@@ -217,34 +217,34 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
     return video;
   }
 
-  const MARK = /^[\w-]{8,64}$/, THEIRS = [null, 'keep', 'replace'];
+  const MARK = /^[\w-]{8,64}$/, THEIRS = [null, 'keep', 'replace'], fits = (shown) => shown === undefined || typeof shown === 'string';
   /**
    * Save a playlist. `mark` names it, so saving it again finds the playlist made before. That one is only changed with `mode`
    * 'update' and only copied with 'new'; without a mode the error says it is already there. When somebody changed it on YouTube the error
-   * says what, and `theirs` is the answer: 'keep' or 'replace'.
+   * says what, and `theirs` is the answer, 'keep' or 'replace', for the state that error had `shown`.
    */
-  async function save({ name, privacy = 'private', ids, mark = null, mode = null, theirs = null } = {}) {
+  async function save({ name, privacy = 'private', ids, mark = null, mode = null, theirs = null, shown } = {}) {
     await ready();
     if (busy || auth) throw new Error('A YouTube step is already in progress.');
     const valid = typeof name === 'string' && name.trim() && name.length <= 150 && ['private', 'unlisted', 'public'].includes(privacy)
       && Array.isArray(ids) && ids.length > 0 && ids.length <= 5000 && ids.every((id) => typeof id === 'string' && VIDEO.test(id))
-      && (mark === null || MARK.test(mark)) && [null, 'new', 'update'].includes(mode) && THEIRS.includes(theirs);
+      && (mark === null || MARK.test(mark)) && [null, 'new', 'update'].includes(mode) && THEIRS.includes(theirs) && fits(shown);
     if (!valid) throw new Error('Choose a playlist name and at least one matched video.');
     const plan = { name: name.trim(), privacy, ids: [...new Set(ids)] };
     return alone(async () => {
       await channelInfo(); // Being offline or signed out shows here, where nothing can be left in doubt.
       const key = keyOf(mark), open = openKey(), other = open && (open !== key || (!mark && JSON.stringify(state.saved[open].want) !== JSON.stringify(plan)));
       if (other) throw Object.assign(new Error('An earlier YouTube save is unfinished. Continue it or stop it first.'), { unfinished: true });
-      return { ...(await saving.save(key, plan, { mode, theirs })), mark };
+      return { ...(await saving.save(key, plan, { mode, theirs, shown })), mark };
     });
   }
-  async function resume({ theirs = null } = {}) {
+  async function resume({ mode = null, theirs = null, shown } = {}) {
     await ready();
     const key = openKey();
     if (!key) throw new Error('There is no unfinished YouTube save.');
     if (busy || auth) throw new Error('A YouTube step is already in progress.');
-    if (!THEIRS.includes(theirs)) throw new Error('Unknown YouTube step.');
-    return alone(async () => { await token(); return { ...(await saving.save(key, null, { theirs })), mark: key.split('/')[1] || null }; });
+    if (!THEIRS.includes(theirs) || ![null, 'new'].includes(mode) || !fits(shown)) throw new Error('Unknown YouTube step.');
+    return alone(async () => { await token(); return { ...(await saving.save(key, null, { mode, theirs, shown })), mark: key.split('/')[1] || null }; });
   }
   async function alone(task) { busy = true; try { return await task(); } finally { busy = false; } }
   async function abandon() {

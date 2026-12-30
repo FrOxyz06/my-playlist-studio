@@ -53,7 +53,7 @@ test('a lost reply mid-save resumes after a restart with no repeats and no secon
 });
 test('SERVICE_UNAVAILABLE is waited out, checking what arrived before sending again', async () => {
   const h = harness({ insert: (n) => (n === 2 || n === 3 ? no(409, 'SERVICE_UNAVAILABLE') : null) }); await (await h.connect()).save(plan);
-  assert.deepEqual(h.stored, plan.ids); assert.equal(h.reads, 2); assert.equal(h.creates, 1);
+  assert.deepEqual(h.stored, plan.ids); assert.equal(h.reads, 4, 'twice each, as servers can be behind'); assert.equal(h.creates, 1);
   const down = harness({ insert: () => no(503, 'backendError') }), s = await down.connect();
   await assert.rejects(s.save(plan), /YouTube is having trouble \(error 503\)\. Wait a minute, then try again/); assert.equal(down.inserts, 4, 'retries are bounded'); assert.equal((await s.status()).unfinished.done, 0);
 });

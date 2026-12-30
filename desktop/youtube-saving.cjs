@@ -74,11 +74,12 @@ function youtubeService({ api, taken }) {
       if (!made?.id) throw Object.assign(new Error('YouTube did not confirm the playlist.'), { ambiguous: true });
       return { id: made.id, ...details(made) };
     },
-    /** An empty playlist with our name and note, made since, is the one whose answer was lost. */
-    async find({ name, at }) {
-      const mine = await pages('playlists', { part: 'snippet,contentDetails', mine: 'true' }, 1000), old = new Set(taken());
-      return mine.find((p) => p.snippet?.title === name && p.snippet.description === NOTE && !p.contentDetails?.itemCount && !old.has(p.id)
-        && Date.parse(p.snippet.publishedAt) >= at - 5 * MINUTE)?.id || null;
+    /** An empty playlist with our name and note, made since, is the one whose answer was lost. A filled one is for the person to judge. */
+    async find({ name, at }, known) {
+      const mine = await pages('playlists', { part: 'snippet,contentDetails', mine: 'true' }, 1000), old = new Set([...taken(), known]);
+      const maybe = mine.filter((p) => p.snippet?.title === name && p.snippet.description === NOTE && !old.has(p.id)
+        && Date.parse(p.snippet.publishedAt) >= at - 5 * MINUTE), sure = maybe.find((p) => !p.contentDetails?.itemCount);
+      return sure ? { id: sure.id } : { maybe: maybe[0]?.id };
     },
     async read(id) {
       try {

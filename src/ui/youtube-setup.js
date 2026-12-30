@@ -5,8 +5,8 @@ import { desktop } from './state.js';
 export async function youtube(action, value) {
   const r = await desktop.youtube(action, value);
   if (r.ok) return r.value;
-  const { quota, unfinished, gone, known, changes, url, off } = r;
-  throw Object.assign(new Error(r.error), { quota, unfinished, gone, known, changes, url, off });
+  const { quota, unfinished, gone, known, changes, shown, url, off } = r;
+  throw Object.assign(new Error(r.error), { quota, unfinished, gone, known, changes, shown, url, off });
 }
 export async function chooseClient() {
   const [file] = await pickFile('.json,application/json');

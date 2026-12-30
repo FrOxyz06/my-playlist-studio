@@ -73,7 +73,7 @@ async function start() {
   const actions = ['status', 'configure', 'connect', 'cancel', 'disconnect', 'search', 'videos', 'lookup', 'save', 'resume', 'abandon'];
   handle('youtube', async (action, value) => {
     if (!actions.includes(action)) return { ok: false, error: 'Unknown YouTube step.' };
-    try { return { ok: true, value: await youtube[action](value) }; } catch (error) { return { ok: false, error: error.message, quota: !!error.quota, unfinished: !!error.unfinished, gone: !!error.gone, known: error.known, changes: error.changes, url: error.url, off: !!error.off }; }
+    try { return { ok: true, value: await youtube[action](value) }; } catch (error) { return { ok: false, error: error.message, quota: !!error.quota, unfinished: !!error.unfinished, gone: !!error.gone, known: error.known, changes: error.changes, shown: error.shown, url: error.url, off: !!error.off }; }
   });
   handle('chrome:appearance', (name) => { if (CHROME[name]) { window.setTitleBarOverlay({ ...CHROME[name], height: 48 }); window.setBackgroundColor(CHROME[name].color); } });
   handle('open', (url) => external(url));

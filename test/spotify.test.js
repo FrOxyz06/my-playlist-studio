@@ -149,7 +149,7 @@ const page = async (store = makeStore(saved())) => {
 /** Spotify's playlists as its Web API describes them. `state.gone` is a playlist someone deleted: it only leaves the library. */
 const service = (state) => (url, options) => {
   const u = new URL(url), body = options.body && JSON.parse(options.body), path = u.pathname, get = (options.method || 'GET') === 'GET';
-  const about = () => ({ id: 'P1', name: state.name, public: state.public, owner: { id: 'me' }, items: { total: state.items.length } });
+  const about = () => ({ id: 'P1', name: state.name, public: state.public, owner: { id: 'me' }, description: state.note ?? 'Made with Playlist Studio', items: { total: state.items.length } });
   if (path.endsWith('/me')) return ok({ id: 'me' });
   if (path.endsWith('/contains')) return ok([!state.gone]);
   if (path.endsWith('/me/playlists') && get) return ok({ total: 1, items: state.created ? [about()] : [] });

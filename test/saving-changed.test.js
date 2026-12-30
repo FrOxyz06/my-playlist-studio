@@ -69,7 +69,7 @@ function world() {
     create: ({ name, isPublic }) => { const id = 'P' + ++w.made; w.lists[id] = { owner: w.me, name, privacy: isPublic ? 'public' : 'private', uris: [] }; return { id, name, privacy: w.lists[id].privacy }; },
     rename: ({ id, name, isPublic }) => { Object.assign(w.lists[id], { name, privacy: isPublic ? 'public' : 'private' }); return { name, privacy: w.lists[id].privacy }; },
     look: ({ id }) => { const l = w.lists[id]; return l && !l.gone ? { name: l.name, privacy: l.privacy, uris: [...l.uris] } : null; },
-    lookFor: ({ name }) => Object.entries(w.lists).filter(([, l]) => l.owner === w.me && l.name === name && !l.uris.length).map(([id]) => id),
+    lookFor: ({ name }) => Object.entries(w.lists).filter(([, l]) => l.owner === w.me && l.name === name).map(([id, l]) => ({ id, empty: !l.uris.length, ours: l.ours === undefined ? true : l.ours })),
     fill: ({ id, uris, first }) => { w.lists[id].uris = first ? [...uris] : [...w.lists[id].uris, ...uris]; },
   };
   w.api = createSpotify({ wait: async (ms) => { w.waits.push(ms); }, desktop: { onSpotifyReturn() {}, spotify: async (action, value) => {
@@ -117,4 +117,43 @@ test('Spotify: a save from before accounts were kept apart is carried over', asy
   const w = world(); w.lists.P7 = { owner: 'anna', name: 'Mix', privacy: 'private', uris: [uri(1), uri(2)] };
   w.sent = { spotify: { print: JSON.stringify(['anna', 'Mix', false, [uri(1), uri(2)]]), id: 'P7', complete: true } };
   assert.equal((await w.save({ uris: [uri(1)], mode: 'update' })).url.slice(-2), 'P7'); assert.doesNotMatch(JSON.stringify(w.sent), /anna/); assert.equal(w.made, 0);
+});
+test('Spotify: songs kept once are not taken out by the next update', async () => {
+  const w = world(); await w.save(); w.lists.P1.uris.push(uri(9)); await w.save({ mode: 'update', theirs: 'keep' });
+  const r = await w.save({ uris: [uri(1)], mode: 'update' }); assert.deepEqual(w.lists.P1.uris, [uri(1), uri(9)]); assert.equal(r.stay, 0);
+});
+test('Spotify: a rewrite that was cut off puts back what it had cut, also before a new playlist is made', async () => {
+  const app = Array.from({ length: 120 }, (_, i) => uri(i)), theirs = Array.from({ length: 30 }, (_, i) => uri(500 + i));
+  for (const mode of ['update', 'new']) {
+    const w = world(); await w.save({ uris: app }); w.lists.P1.uris.unshift(...theirs); let n = 0; w.fail = (a) => (a === 'fill' && ++n === 2 ? {} : null);
+    await assert.rejects(w.save({ uris: app.slice(1), mode: 'update', theirs: 'keep' })); assert.equal(w.lists.P1.uris.length, 100);
+    w.fail = () => null; await w.save({ uris: app.slice(1), mode }); assert.deepEqual(w.lists.P1.uris, [...theirs, ...app.slice(1)]);
+  }
+});
+test('Keep and Replace are for one save only: a Replace that was cut off asks again', async () => {
+  let full = false; const { h, s } = await saved({ insert: () => (full ? no(403, 'quotaExceeded') : null) }); h.put('theirownone'); h.items = h.items.filter((x) => x.video !== B); full = true;
+  await assert.rejects(s.save({ ...marked, mode: 'update', theirs: 'replace' })); full = false; h.put('another_one');
+  await assert.rejects(s.resume(), (e) => known('changed')(e) && e.changes.added === 2 && e.changes.removed === 1);
+  await s.resume({ theirs: 'keep' }); assert.deepEqual(h.stored, [A, C, 'theirownone', 'another_one']);
+});
+test('an answer only counts for what was shown', async () => {
+  const w = world(); await w.save(); w.lists.P1.uris.push(uri(8)); let shown; await assert.rejects(w.save({ mode: 'update' }), (e) => { shown = e.shown; return e.known === 'changed'; });
+  w.lists.P1.uris.push(uri(9)); await assert.rejects(w.save({ mode: 'update', theirs: 'replace', shown }), (e) => e.known === 'changed' && e.changes.added === 2); assert.equal(w.lists.P1.uris.length, 4);
+});
+test('YouTube: a lost answer and a list that is still behind do not add a song twice', async () => {
+  let behind = 0; const h = harness({ insert: (n) => (n === 2 ? { after: true } : null), read: () => (behind-- > 0
+    ? { ok: true, status: 200, json: async () => ({ items: h.items.filter((x) => x.video !== B).map((x) => ({ id: x.id, contentDetails: { videoId: x.video } })) }) } : null) }), s = await h.connect();
+  await assert.rejects(s.save(marked)); behind = 2; await s.resume(); assert.deepEqual(h.stored, plan.ids);
+});
+test('Spotify: an unconfirmed playlist is only taken when it is certainly ours; otherwise the person decides', async () => {
+  for (const [ours, uris] of [[false, []], [null, []], [true, [uri(7)]]]) {
+    const w = world(); w.fail = (a) => (a === 'create' ? {} : null); await assert.rejects(w.save(), known('uncertain')); w.fail = () => null;
+    w.lists.PX = { owner: 'anna', name: 'Mix', privacy: 'private', uris: [...uris], ours };
+    await assert.rejects(w.save(), (e) => known('uncertain')(e) && !!e.url === (ours !== false)); assert.equal(w.made, 0);
+    await w.save({ mode: 'new' }); assert.equal(w.made, 1); assert.deepEqual(w.lists.PX.uris, uris);
+  }
+});
+test('Spotify: without permission to look, a yes to a new playlist is enough', async () => {
+  const w = world(); w.canRead = false; await w.as('anna'); w.fail = (a) => (a === 'create' ? {} : null); await assert.rejects(w.save(), known('uncertain')); w.fail = () => null;
+  await assert.rejects(w.save(), known('permission')); await w.save({ mode: 'new' }); assert.equal(w.made, 1);
 });

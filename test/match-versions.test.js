@@ -14,6 +14,7 @@ test('Spotify: guests, remasters and edition notes are the same song', () => {
     [song('One Dance', 'Drake'), item('One Dance (feat. Wizkid & Kyla)', ['Drake', 'Wizkid', 'Kyla'])],
     [song('One Dance', 'Drake feat. Wizkid & Kyla'), item('One Dance', ['Drake', 'Wizkid', 'Kyla'])],
     [song('Sicko', 'Drake, Future'), item('Sicko', ['Future', 'Drake'])],
+    [song('La vie en rose', 'Édith Piaf'), item('La vie en rose - Remasterisé en 2015', 'Édith Piaf')],
     [song('Heroes', 'David Bowie'), item('Heroes - 2017 Remaster', 'David Bowie')],
     [song('Wonderwall - Remastered', 'Oasis'), item('Wonderwall', 'Oasis')],
     [song('Live Forever', 'Oasis'), item('Live Forever - Remastered', 'Oasis')],
