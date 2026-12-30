@@ -1,6 +1,7 @@
 import { website } from '../../src/core/links.js';
 import { squash } from '../../src/core/text.js';
 import { genreName } from './artists.js';
+import { unasked } from './consent.js';
 import { SIMILAR_ARTISTS } from './discovery.js';
 import { isName, LABS, MBID, MUSICBRAINZ, within } from './net.js';
 import { COLLECTION, recordsIn } from './records.js';
@@ -58,7 +59,7 @@ export function createPage({ begin, json, patiently, cached, together }, { whoSo
   }, { most: 20, wait: 60 });
   async function about(id) {
     const title = (await factsOf(id, 'page'))?.links?.wikipedia;
-    const found = title && shorten(await cached('wikipedia', title, () => askText(title)));
+    const found = title && shorten(await cached('wikipedia', title, () => askText(title)).catch(unasked));
     return found ? { text: found.text, page: ADDRESS.wikipedia(title), source: 'Wikipedia', shortened: found.shortened, ...LICENCE } : null;
   }
 

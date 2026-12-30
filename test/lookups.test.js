@@ -106,7 +106,7 @@ const COMMONS = { title: 'File:Face.jpg', imageinfo: [{
   thumburl: 'https://upload.wikimedia.org/thumb/Face.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Face.jpg',
   extmetadata: {
     LicenseShortName: { value: 'CC BY-SA 4.0' }, LicenseUrl: { value: 'http://creativecommons.org/licenses/by-sa/4.0' },
-    Artist: { value: '<a href="x">Ann &amp; Bo</a>' },
+    Artist: { value: '<a href="x">Ann &amp; Bo</a><span style="display: none;">Ann &amp; Bo</span>' },
   },
 }] };
 /** Stand-ins for pictures. `facts` are rows from Wikidata, `cards` the names on Spotify's cards, `more` the links in MusicBrainz. */

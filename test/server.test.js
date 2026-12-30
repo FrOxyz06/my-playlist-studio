@@ -8,12 +8,12 @@ import { createServer } from '../server/server.js';
 import { createSources } from '../server/sources.js';
 
 const prepared = [];
-let cleared = 0, stopped = 0, dir, server, callbacks = [], upstream;
+let cleared = 0, stopped = 0, agreed, dir, server, callbacks = [], upstream;
 const HOST = '127.0.0.1:8791', ORIGIN = 'http://' + HOST, KEY = 'a'.repeat(32);
 before(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-server-'));
   const artistPage = async (name, { titles, id }) => (name === 'Known' ? { name, titles, id } : null), albumCover = async () => Buffer.from('jpeg');
-  const sources = { artistPage, albumCover, similar: async () => ({ reached: true, lists: [] }), genres: async (artists) => artists.map(() => ({ genres: ['jazz'] })), spotifyUri: async () => null, clearCache: async () => { cleared++; }, prepare: async (songs) => { prepared.push(...songs); }, areas: async (songs) => songs.map(() => 'France'), artistPhoto: async (artist) => (artist === 'Known' ? { image: '/api/artist-image?x', source: 'commons' } : null), artistImage: async () => Buffer.from([0x89, 1]), stop: () => { stopped++; }, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
+  const sources = { agree: (yes) => { agreed = yes; }, artistPage, albumCover, similar: async () => ({ reached: true, lists: [] }), genres: async (artists) => artists.map(() => ({ genres: ['jazz'] })), spotifyUri: async () => null, clearCache: async () => { cleared++; }, prepare: async (songs) => { prepared.push(...songs); }, areas: async (songs) => songs.map(() => 'France'), artistPhoto: async (artist) => (artist === 'Known' ? { image: '/api/artist-image?x', source: 'commons' } : null), artistImage: async () => Buffer.from([0x89, 1]), stop: () => { stopped++; }, artwork: async (artist) => (artist === 'Boom' ? Promise.reject(new Error('secret path C:/x')) : null) };
   server = createServer({ dataDir: dir, sources, onCallback: (q) => (/state=mine/.test(q) ? callbacks.push(q) : false), fetch: (...a) => upstream(...a) });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
 });
@@ -51,7 +51,7 @@ test('saved lookups can be deleted, but only by this app', async () => {
   assert.equal((await call('/api/lookups', { method: 'DELETE', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } })).status, 200);
   assert.equal(cleared, 1);
   assert.equal((await call('/api/lookups', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } })).status, 200);
-  assert.equal(stopped, 1);
+  assert.equal(stopped, 1); assert.equal(agreed, false);
   assert.equal((await askGenres()).status, 403, 'nothing is looked up while off');
   await call('/api/lookups?on=1', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' } });
   assert.deepEqual(JSON.parse((await askGenres()).text), { answers: [{ genres: ['jazz'] }] });

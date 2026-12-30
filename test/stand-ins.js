@@ -26,6 +26,7 @@ export function sources(answer, options = {}) {
     const value = await answer(call);
     return value instanceof Response ? value : Response.json(value ?? []);
   } });
+  if (options.agreed !== false) s.agree?.(true); // most tests are about people who said yes to everything
   return { s, calls, cacheDir, count: (part) => calls.filter((c) => c.url.includes(part)).length };
 }
 /** Songs as the database files them: "credit|title" → { artist, release }. */

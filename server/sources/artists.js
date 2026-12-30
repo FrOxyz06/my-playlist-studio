@@ -1,5 +1,6 @@
 import { website } from '../../src/core/links.js';
 import { artistKey, songKey } from '../../src/core/text.js';
+import { unasked } from './consent.js';
 import { LISTENS, MBID, MUSICBRAINZ, within } from './net.js';
 import { leads, plainTitle } from './names.js';
 import { askWikidata, FACTS, PERFORMERS, SPOTIFY_ID } from './wikidata.js';
@@ -28,7 +29,7 @@ export function createArtists({ begin, json, patiently, cached, together }, { id
   }, { most: 50, wait: 60 });
   const askPerformers = { page: performersIn('page'), '': performersIn('') };
   const performerOf = (artist, title, lane = '') => (
-    cached('performer', artist + '\n' + title, () => askPerformers[lane && 'page']([artist, plainTitle(title)])));
+    cached('performer', artist + '\n' + title, () => askPerformers[lane && 'page']([artist, plainTitle(title)])).catch(unasked));
 
   /**
    * The id of an artist, sure because of their songs: each song votes for the artist who leads its credit. Null when no song settles

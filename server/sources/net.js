@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readJson } from '../read.js';
+import { needsYes, notAgreed } from './consent.js';
 
 export const LABS = 'https://labs.api.listenbrainz.org/', LISTENS = 'https://api.listenbrainz.org/1/';
 export const LASTFM = 'https://ws.audioscrobbler.com/2.0/', MUSICBRAINZ = 'https://musicbrainz.org/ws/2/';
@@ -50,7 +51,7 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
   const pending = new Map(), queues = new Map(), onStop = [], restFile = path.join(cacheDir, 'rests.json');
   const refusals = new Map(); // host → what it refused since its last answer. The same picture counts once
   let resting = null; // host → when it may be asked again. Kept on disk, so a restart does not forget it
-  let running = new AbortController();
+  let running = new AbortController(), agreed = false; // to the newer text about what is sent, see consent.js
   // A lookup takes several requests. All of them follow the signal that was current when it began.
   const scope = new AsyncLocalStorage(), begin = (task) => (...args) => scope.run(running.signal, task, ...args);
   function stop() {
@@ -59,6 +60,12 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
     pending.clear();
     for (const tell of onStop) tell();
     return left;
+  }
+  /** Taking a yes back also gives up what is waiting or under way. */
+  function agree(yes) {
+    const less = agreed && !yes;
+    agreed = yes === true;
+    if (less) stop();
   }
   const sleep = (ms, signal) => new Promise((r) => {
     const timer = setTimeout(r, ms);
@@ -109,9 +116,14 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
    * One request, in its turn. `lane` is for what someone is looking at right now: it goes ahead of background work. A connection
    * that drops is tried once more. A host that says "slow down" or "no" is left alone, for as long as it asks.
    */
-  async function polite(url, { lane = '', limit = 10000, ...options } = {}) {
-    const { hostname: host } = new URL(url), signal = scope.getStore(), map = await rests();
-    const check = () => { signal.throwIfAborted(); const until = map.get(host) || 0; if (until > Date.now()) throw Object.assign(later('paused', until), { host }); };
+  async function polite(url, { lane = '', limit = 10000, typed = false, ...options } = {}) {
+    const { hostname: host } = new URL(url), signal = scope.getStore(), map = await rests(), more = needsYes(url, options.body, typed);
+    const check = () => {
+      signal.throwIfAborted();
+      if (more && !agreed) throw notAgreed();
+      const until = map.get(host) || 0;
+      if (until > Date.now()) throw Object.assign(later('paused', until), { host });
+    };
     for (let again = true; ; again = false) {
       check();
       await turn(host, lane, signal);
@@ -223,7 +235,7 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
     const map = await rests();
     if (map.delete(host)) await fs.writeFile(restFile, JSON.stringify(Object.fromEntries(map))).catch(() => {});
   }
-  return { begin, polite, json, patiently, cached, together, file, stop, clear, wake };
+  return { begin, polite, json, patiently, cached, together, file, stop, agree, clear, wake };
 }
 
 /** A question in a JSON body. */

@@ -24,6 +24,8 @@ export function createSources({ loadLastfmKey = async () => null, ...options }) 
     newKey: () => net.wake('ws.audioscrobbler.com'),
     /** Give up everything queued or under way, for when lookups are turned off. */
     stop() { net.stop(); },
+    /** Whether the newer text about what is sent was agreed to. Until this says so, nothing goes out that only that text names. */
+    agree: net.agree,
     async clearCache() { songs.forget(); photos.forgetPhotos(); await net.clear(); },
   };
 }

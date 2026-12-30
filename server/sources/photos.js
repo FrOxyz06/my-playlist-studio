@@ -9,8 +9,10 @@ const SESSION = 12 * 3600000;
 const TINY = 150; // pixels. Anything smaller is a blur on an artist's page
 const FREE = /^(public domain|pd\b|cc0|no restrictions)/i; // licences that ask for no name
 const SIGNS = { '&amp;': '&', '&quot;': '"', '&#39;': "'", '&#039;': "'", '&nbsp;': ' ' };
-const text = (html) => String(html || '').replace(/<[^>]*>/g, '').replace(/&(amp|quot|#0?39|nbsp);/g, (sign) => SIGNS[sign])
+const plain = (html) => String(html || '').replace(/<[^>]*>/g, '').replace(/&(amp|quot|#0?39|nbsp);/g, (sign) => SIGNS[sign])
   .replace(/\s+/g, ' ').trim().slice(0, 200);
+/** Commons often holds a name twice, for eyes and for machines, and without its tags that reads "AnnAnn". */
+const text = (html) => plain(html).replace(/^(.{6,})\1$/, '$1');
 const web = (address) => (/^https?:\/\//.test(address || '') ? address.replace(/^http:/, 'https:') : null);
 
 /** How wide a JPEG or PNG is, from its first bytes, or Infinity when they do not say. */

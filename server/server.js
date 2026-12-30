@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSources } from './sources.js';
+import { agreedTo } from './sources/consent.js';
 import { MBID, within } from './sources/net.js';
 import { checkKey, fileKeys } from './lastfm.js';
 
@@ -95,7 +96,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
       if (route === '/api/lookups' && ['DELETE', 'POST'].includes(req.method)) {
         if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');
         if (req.method === 'DELETE') await sources.clearCache();
-        else { allowed = url.searchParams.get('on') === '1'; if (!allowed) sources.stop(); }
+        else { allowed = url.searchParams.get('on') === '1'; sources.agree(allowed && agreedTo(url.searchParams.get('terms'))); if (!allowed) sources.stop(); }
         return reply(200, {});
       }
       if (['/api/genres', '/api/prepare', '/api/areas'].includes(route)) {
