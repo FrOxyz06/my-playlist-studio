@@ -15,7 +15,7 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Reliability and editing | Approved in the second review, merged |
 | Lookups: genres, artist pictures, search, right covers | Approved in the third check, merged |
 | Artist page data: short text, albums, similar artists, links | Reviewed, merged |
-| Covers that do not wait for one slow service | Reviewed, merged. Still slow when genres and photos ask Wikidata at the same moment (first big cover 13 s in one live run of the whole app, 1.6 s for covers alone); being fixed |
+| Covers and artist pictures that arrive quickly | Reviewed, merged. Last live run, empty cache: first big cover 1.4 s, all of Home 10.2 s. Goal of 6 s for the big ones not met: the Cover Art Archive is slow. Artist pages: one album cover of the first six was still missing after 60 s |
 | Artist page with short text, albums and similar artists | Merged. Live: text 3 to 7 s, similar artists 20 to 24 s, one run each |
 | Consent: song names go to Wikidata and artist names to Wikipedia only after a yes to the newer text | Reviewed, merged. One gate that every request passes |
 | Permission rules for agents | Active, see [CLAUDE.md](../CLAUDE.md) |
