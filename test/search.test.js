@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createEngine } from '../src/core/engine.js';
 import { addPlays, emptyLibrary } from '../src/core/history.js';
-import { mistakes, searchLibrary } from '../src/core/search.js';
+import { arrange, mistakes, searchLibrary } from '../src/core/search.js';
 
 const NOW = Date.UTC(2026, 5, 1), play = (artist, title, n = 1) => Array.from({ length: n }, (_, i) => ({ artist, title, album: null, uri: null, ms: 200000, flags: 0, date: NOW - i * 86400000 }));
 const make = (plays) => createEngine(addPlays(emptyLibrary(), plays).library);
@@ -16,6 +16,20 @@ test('search forgives small typing errors', () => {
 test('exact answers come first, and nonsense finds nothing', () => {
   assert.deepEqual(titles('hello').slice(0, 2), ['Hello', 'Hallo'], 'the song as typed comes before a more played near miss');
   assert.deepEqual(titles('xqzwv'), []); assert.deepEqual(titles('abc'), []); assert.deepEqual(titles('!!!'), []);
+});
+test('an exact answer comes before near misses of any type', () => {
+  const near = make([...play('Coldplay', 'Yellow', 40), ...play('Yello', 'Oh Yeah', 2), ...play('Dolly Parton', 'Jolene', 4), ...play('Jolee Gordon', 'Rain', 9)]);
+  /** The one list people see: artists, then songs, then genres. */
+  const seen = (q, genres = [], outside = []) => {
+    const { artists, songs } = searchLibrary(near, q), item = (t) => ({ title: t.title, detail: t.artist, near: t.near });
+    const mine = [...artists.map((a) => ({ title: a.name, detail: 'Artist', near: a.near })), ...songs.map(item), ...genres.map((title) => ({ title, detail: 'Genre' }))];
+    return arrange(q, ['', mine], ['Elsewhere', outside]).flatMap(([, list]) => list.map((x) => x.title));
+  };
+  assert.deepEqual(seen('yellow').slice(0, 2), ['Yellow', 'Yello']);
+  assert.deepEqual(seen('jolene').slice(0, 2), ['Jolene', 'Jolee Gordon']);
+  assert.equal(seen('yelloe', ['yelloe core'])[0], 'yelloe core', 'a genre too');
+  assert.equal(seen('jolenes', [], [{ title: 'Jolenes', detail: 'Someone' }])[0], 'Jolenes', 'found elsewhere, as typed');
+  assert.equal(seen('jolenes', [], [{ title: 'Other', detail: 'Someone' }])[0], 'Jolene', 'a guess from the history beats a guess from elsewhere');
 });
 test('mistakes are counted against the start of a word, swaps as one', () => {
   assert.equal(mistakes('rapsody', 'rhapsody', 2), 1); assert.equal(mistakes('raps', 'rhapsody', 1), 1); assert.equal(mistakes('recieve', 'receive', 2), 1);

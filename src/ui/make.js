@@ -1,4 +1,5 @@
 import { MOMENTS, remembering } from '../core/compose.js';
+import { arrange } from '../core/search.js';
 import { encodePlaylist, spotifyUrl, toCsv, toLinks } from '../core/share.js';
 import { artistKey, fold, songKey } from '../core/text.js';
 import { button, clock, download, duration, h, icon, iconButton, keepFocus, menu, plural, popover, segmented, select, field, toast } from './kit.js';
@@ -218,14 +219,16 @@ export function startField(recipe = current().recipe, pick = null) {
     }
     const { songs, artists, genres } = await ask('search', { query });
     if (late()) return;
-    const mine = ['', [...artists.slice(0, 3).map(artistItem), ...songs.slice(0, 6).map(songItem), ...genres.map((g) => ({ glyph: 'tag', title: g, detail: 'Genre', seed: { type: 'genre', name: g } }))]];
+    const genreItem = (g) => ({ glyph: 'tag', title: g, detail: 'Genre', seed: { type: 'genre', name: g } });
+    const mine = ['', [...artists.slice(0, 3).map(artistItem), ...songs.slice(0, 6).map(songItem), ...genres.map(genreItem)]];
     const more = everywhere(query, songs, late, () => input.focus());
-    draw([mine, ['', more.offer ? [more.offer] : []]], more.waiting || (mine[1].length || more.offer ? '' : known ? 'Nothing in your history matches “' + query + '”.' : 'Keep typing the name of a song'));
+    draw([...arrange(query, mine), ['', more.offer ? [more.offer] : []]], more.waiting || (mine[1].length || more.offer ? '' : known ? 'Nothing in your history matches “' + query + '”.' : 'Keep typing the name of a song'));
     mark(items.length ? 0 : -1);
     const { found, problem } = await more.result;
     if (late() || more.offer || !more.waiting) return;
-    draw([mine, [more.title, found.map(songItem)]], problem || (mine[1].length || found.length ? '' : 'Nothing matches “' + query + '”.'));
-    mark(items.length ? Math.max(0, Math.min(active, items.length - 1)) : -1);
+    const chosen = active > 0 && items[active]; // moved to on purpose, so it stays chosen where it lands
+    draw(arrange(query, mine, [more.title, found.map(songItem)]), problem || (mine[1].length || found.length ? '' : 'Nothing matches “' + query + '”.'));
+    mark(items.length ? Math.max(0, items.indexOf(chosen)) : -1);
   }
   input.addEventListener('input', show); input.addEventListener('focus', () => { if (!quiet) show(); }); input.addEventListener('blur', close);
   input.addEventListener('click', () => { if (results.hidden) show(); });
@@ -246,8 +249,8 @@ function quietly(change) {
   quiet = true;
   try { change(); page.start?.querySelector('input')?.focus(); } finally { quiet = false; }
 }
-export const songItem = (t) => ({ glyph: 'song', title: t.title, detail: t.artist, plays: t.plays, seed: { type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.uri, ...(t.durationMs ? { durationMs: t.durationMs } : {}) } });
-const artistItem = (a) => ({ glyph: 'artist', title: a.name, detail: 'Artist', plays: a.plays, seed: { type: 'artist', key: a.key, name: a.name } });
+export const songItem = (t) => ({ glyph: 'song', title: t.title, detail: t.artist, plays: t.plays, near: t.near, seed: { type: 'song', key: t.key, title: t.title, artist: t.artist, uri: t.uri, ...(t.durationMs ? { durationMs: t.durationMs } : {}) } });
+const artistItem = (a) => ({ glyph: 'artist', title: a.name, detail: 'Artist', plays: a.plays, near: a.near, seed: { type: 'artist', key: a.key, name: a.name } });
 
 /* Playlist */
 /** Lives as long as the page, so a playlist arriving mid-word never takes the name away from whoever is typing it. */

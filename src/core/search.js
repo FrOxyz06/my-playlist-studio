@@ -3,9 +3,12 @@ import { fold, squash, words } from './text.js';
 // Letters people type as two. Only for searching: a song's identity must not depend on this.
 const LETTERS = { æ: 'ae', œ: 'oe', ø: 'o', ß: 'ss', ð: 'd', þ: 'th', ł: 'l', đ: 'd', ı: 'i' };
 const plain = (value) => fold(value).replace(/[æœøßðþłđı]/g, (c) => LETTERS[c]);
-const FEW = 3; // with fewer exact answers than this, near misses are offered below them
+const FEW = 3; // with fewer exact answers than this, near misses are offered as well
 
-/** Search songs and artists the way people type: any word order, prefixes and small mistakes allowed, loved ones first. */
+/**
+ * Search songs and artists the way people type: any word order, prefixes and small mistakes allowed, loved ones first.
+ * Answers that only fit with a mistake are marked `near`. Use `arrange` to show songs and artists in one list.
+ */
 export function searchLibrary(engine, query, limit = 8) {
   const asked = plain(query), terms = words(asked), joined = squash(asked), { profile, library } = engine;
   if (!joined) return { songs: [], artists: [] };
@@ -14,11 +17,30 @@ export function searchLibrary(engine, query, limit = 8) {
   const songs = exact(engine.songSearch, terms, joined), artists = exact(engine.artistSearch, terms, joined);
   const byLove = (loved) => (a, b) => loved(b) - loved(a), songLove = byLove((s) => profile.loved[s]), artistLove = byLove((a) => profile.artists[a].loved);
   songs.sort(songLove); artists.sort(artistLove);
-  if (songs.length + artists.length < FEW) { songs.push(...near(engine.songSearch, terms, songs, songLove)); artists.push(...near(engine.artistSearch, terms, artists, artistLove)); }
+  const sure = { songs: songs.length, artists: artists.length };
+  if (songs.length + artists.length < FEW) {
+    songs.push(...near(engine.songSearch, terms, songs, songLove));
+    artists.push(...near(engine.artistSearch, terms, artists, artistLove));
+  }
+  const mark = (i, exactOnes) => (i >= exactOnes ? { near: true } : null);
   return {
-    songs: songs.slice(0, limit).map((s) => ({ ...library.tracks[s], plays: profile.counted[s] })),
-    artists: artists.slice(0, 4).map((a) => ({ key: profile.artists[a].key, name: profile.artists[a].name, plays: profile.artists[a].counted })),
+    songs: songs.slice(0, limit).map((s, i) => ({ ...library.tracks[s], plays: profile.counted[s], ...mark(i, sure.songs) })),
+    artists: artists.slice(0, 4).map((a, i) => {
+      const { key, name, counted } = profile.artists[a];
+      return { key, name, plays: counted, ...mark(i, sure.artists) };
+    }),
   };
+}
+
+/**
+ * The order of one list of answers: near misses never stand above an exact answer, whatever its type. `mine` and `outside`
+ * are groups, [heading, items], from the history and from a music service. Items have a title and a detail.
+ */
+export function arrange(query, [heading, mine], outside = ['', []]) {
+  const exactOnes = mine.filter((x) => !x.near), guesses = mine.filter((x) => x.near), asked = plain(query);
+  const fits = ({ title, detail }) => exact(index([[title, detail || '']]), words(asked), squash(asked)).length > 0;
+  if (!guesses.length || !outside[1].some(fits)) return [[heading, [...exactOnes, ...guesses]], outside];
+  return [[heading, exactOnes], outside, ['Close to what you typed', guesses]];
 }
 
 function index(list) {
