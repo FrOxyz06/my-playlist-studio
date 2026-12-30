@@ -59,7 +59,7 @@ async function start() {
   });
   handle('spotify', async (action, value) => {
     if (!SPOTIFY_ACTIONS.includes(action)) return { ok: false, error: 'Unknown Spotify step.' };
-    try { return { ok: true, value: await spotify[action](value), status: spotify.status() }; } catch (error) { return { ok: false, error: error.message, code: error.status, status: spotify.status() }; }
+    try { return { ok: true, value: await spotify[action](value), status: spotify.status() }; } catch (error) { return { ok: false, error: error.message, code: error.status, ambiguous: !!error.ambiguous, status: spotify.status() }; }
   });
 
   // YouTube. 1.x kept only the Google client in youtube-client.bin; 2.0 keeps it with the resumable save.

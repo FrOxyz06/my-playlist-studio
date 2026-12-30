@@ -136,7 +136,7 @@ beforeEach(() => {
 });
 const page = async (store = makeStore(saved())) => {
   const session = await make(store), calls = [];
-  const s = createSpotify({ desktop: { spotify: async (action, value) => { calls.push(action); try { return { ok: true, value: await session[action](value), status: session.status() }; } catch (e) { return { ok: false, error: e.message, code: e.status, status: session.status() }; } } } });
+  const s = createSpotify({ desktop: { spotify: async (action, value) => { calls.push(action); try { return { ok: true, value: await session[action](value), status: session.status() }; } catch (e) { return { ok: false, error: e.message, code: e.status, ambiguous: e.ambiguous, status: session.status() }; } } } });
   await s.start(); return { s, calls };
 };
 const service = (state) => (url, options) => {
@@ -156,7 +156,8 @@ test('an interrupted save continues the same playlist with no repeats', async ()
   state.fail = null; const result = await s.save({ ...plan, job });
   assert.equal(state.created, 1); assert.deepEqual(state.items, uris); assert.match(result.url, /playlist\/P1$/);
   assert.equal((await s.save({ ...plan, job })).already, true, 'saving again says so'); assert.deepEqual(state.items, uris, 'and changes nothing');
-  await s.save({ ...plan, job, name: 'Another' }); assert.equal(state.created, 2);
+  await assert.rejects(s.save({ ...plan, job, name: 'Another' }), (e) => e.known === 'saved'); assert.equal(state.created, 1, 'a changed playlist is never copied without asking');
+  await s.save({ ...plan, job, name: 'Another', mode: 'new' }); assert.equal(state.created, 2);
   await assert.rejects(s.save({ ...plan, uris: [] }), /None of these/);
   assert.ok(!(localStorage.dump() + sessionStorage.dump()).includes('access'), 'the page stores no tokens');
 });
@@ -164,15 +165,43 @@ test('after a failed save, a changed song list goes into the playlist that was a
   const { s } = await page(), state = { created: 0, items: [], fail: () => true }; let job = null; const onJob = (j) => { job = j; };
   route = service(state); await assert.rejects(s.save({ name: 'Mix', uris: [uri(1), uri(2)], onJob }), /Try|try/); state.fail = null;
   await s.save({ name: 'New name', uris: [uri(3)], job, onJob }); assert.equal(state.created, 1); assert.equal(state.name, 'New name'); assert.deepEqual(state.items, [uri(3)]); assert.equal(job.complete, true);
-  state.fail = () => true; await assert.rejects(s.save({ name: 'Third', uris: [uri(4)], job, onJob })); state.fail = null; state.lost = true; // deleted on Spotify in between
+  state.fail = () => true; await assert.rejects(s.save({ name: 'Third', uris: [uri(4)], job, onJob, mode: 'new' })); state.fail = null; state.lost = true; // deleted on Spotify in between
   await s.save({ name: 'Third', uris: [uri(5)], job, onJob }); assert.equal(state.created, 3);
+});
+test('a saved playlist is updated in place when asked, and one that is gone is not replaced without asking', async () => {
+  const { s } = await page(), state = { created: 0, items: [] }; let job = null; const onJob = (j) => { job = j; };
+  route = service(state); await s.save({ name: 'Mix', uris: [uri(1), uri(2)], onJob });
+  const result = await s.save({ name: 'Mix 2', uris: [uri(2), uri(3)], job, onJob, mode: 'update' });
+  assert.equal(state.created, 1); assert.deepEqual(state.items, [uri(2), uri(3)]); assert.equal(state.name, 'Mix 2'); assert.equal(result.updated, true); assert.match(result.url, /P1$/);
+  state.lost = true; await assert.rejects(s.save({ name: 'Mix 3', uris: [uri(4)], job, onJob, mode: 'update' }), (e) => e.known === 'gone'); assert.equal(state.created, 1);
+  assert.equal(job.id, 'P1', 'and what is known about it is kept');
+});
+test('when the reply to creating a playlist is lost, saving again asks first', async () => {
+  const { s } = await page(), state = { created: 0, items: [] }, seen = []; let job = null; const onJob = (j) => { job = j; seen.push(structuredClone(j)); };
+  route = (url, options) => { const answer = service(state)(url, options); if (url.endsWith('/me/playlists')) throw new Error('cut off'); return answer; };
+  await assert.rejects(s.save({ name: 'Mix', uris: [uri(1)], onJob }), (e) => e.known === 'uncertain');
+  assert.equal(state.created, 1); assert.equal(seen[0].uncertain, true, 'noted before the request, so closing the app cannot lose it');
+  route = service(state); await assert.rejects(s.save({ name: 'Mix', uris: [uri(1)], job, onJob }), (e) => e.known === 'uncertain'); assert.equal(state.created, 1);
+  await s.save({ name: 'Mix', uris: [uri(1)], job, onJob, mode: 'new' }); assert.equal(state.created, 2); assert.equal(job.complete, true); assert.ok(!job.uncertain);
+});
+test('a refused or unreachable Spotify leaves no doubt behind, and keeps what was known', async () => {
+  const { s } = await page(), state = { created: 0, items: [] }; let job = null; const onJob = (j) => { job = j; };
+  route = (url, options) => (url.endsWith('/me/playlists') ? ok({}, 403) : service(state)(url, options));
+  await assert.rejects(s.save({ name: 'Mix', uris: [uri(1)], onJob }), /denied/); assert.equal(job, null);
+  route = service(state); await s.save({ name: 'Mix', uris: [uri(1)], onJob }); const before = job;
+  route = () => { throw new Error('offline'); }; await assert.rejects(s.save({ name: 'New', uris: [uri(2)], job, onJob, mode: 'new' }), /could not be reached/); assert.deepEqual(job, before);
 });
 test('songs are found by link, then careful search, then free lookup; misses are listed', async () => {
   const { s } = await page(), tracks = [{ title: 'Has', artist: 'A', uri: uri(1) }, { title: 'Found', artist: 'A' }, { title: 'Gone', artist: 'A' }, { title: 'Free', artist: 'A' }];
-  route = (url) => ok({ tracks: { items: decodeURIComponent(url).includes('Found') ? [{ uri: uri(2), name: 'Found', artists: [{ name: 'A' }] }] : [{ uri: uri(9), name: 'Wrong', artists: [{ name: 'B' }] }] } });
-  const { uris, missing } = await s.match(tracks, { lookup: async (t) => (t.title === 'Free' ? uri(3) : null) });
+  const free = (url) => (url.endsWith(uri(3).slice(14)) ? { uri: uri(3), name: 'Free', artists: [{ name: 'A' }] } : url.endsWith(uri(4).slice(14)) ? { uri: uri(4), name: 'Gone - Live', artists: [{ name: 'A' }] } : null);
+  route = (url) => ok(free(url) || { tracks: { items: decodeURIComponent(url).includes('Found') ? [{ uri: uri(2), name: 'Found', artists: [{ name: 'A' }] }] : [{ uri: uri(9), name: 'Wrong', artists: [{ name: 'B' }] }] } });
+  const { uris, missing } = await s.match(tracks, { lookup: async (t) => ({ Free: uri(3), Gone: uri(4) })[t.title] });
   assert.deepEqual(uris, [uri(1), uri(2), uri(3)]); assert.deepEqual(missing.map((t) => t.title), ['Gone']);
-  assert.ok(requests.every((r) => /limit=10/.test(r.url)));
+  assert.ok(requests.every((r) => /limit=10|tracks\/0/.test(r.url)));
+});
+test('near misses can be listed for a person to choose from', async () => {
+  const { s } = await page(); route = () => ok({ tracks: { items: [{ uri: uri(4), name: 'Gone - Live', artists: [{ name: 'A' }] }] } });
+  assert.deepEqual(await s.near({ title: 'Gone', artist: 'A' }), [{ uri: uri(4), title: 'Gone - Live', artist: 'A', why: 'Live version' }]);
 });
 test('in the browser version the tab signs in by itself and remembers what was being sent', async () => {
   const s = createSpotify({ desktop: null }); await s.start(); await s.connect({ target: 'p1' });

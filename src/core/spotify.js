@@ -1,4 +1,4 @@
-import { matchSpotify } from './match.js';
+import { matchSpotify, nearSpotify } from './match.js';
 import { isTrackUri, splitTitle } from './text.js';
 
 // Spotify sign-in (Authorization Code with PKCE, no client secret) and the few requests this app makes.
@@ -11,7 +11,7 @@ const SCOPES = 'playlist-modify-private playlist-modify-public';
 const IMAGE_HOSTS = ['i.scdn.co', 'profile-images.scdn.co'];
 const CLIENT = /^[a-f0-9]{32}$/i, ID = /^[A-Za-z0-9]{1,64}$/;
 export const DEFAULT_CLIENT = '174eb68079f34f59b1b4ab135823aa20';
-export const SPOTIFY_ACTIONS = ['status', 'resume', 'begin', 'disconnect', 'loadProfile', 'accounts', 'switchTo', 'removeAccount', 'search', 'cover', 'find', 'create', 'rename', 'fill'];
+export const SPOTIFY_ACTIONS = ['status', 'resume', 'begin', 'disconnect', 'loadProfile', 'accounts', 'switchTo', 'removeAccount', 'search', 'cover', 'find', 'near', 'create', 'rename', 'fill'];
 
 const base64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const nonce = () => base64(crypto.getRandomValues(new Uint8Array(32)));
@@ -199,6 +199,12 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
     }
     return null;
   }
+  /** What Spotify has instead of a song that was not found: other versions and other singers, with the difference named. */
+  async function near(song) {
+    if (!text(song?.title) || !text(song.artist)) throw new Error('Invalid song.');
+    const data = await api('/search?' + new URLSearchParams({ q: song.artist + ' ' + splitTitle(song.title).base, type: 'track', limit: '10' }));
+    return nearSpotify(song, data?.tracks?.items);
+  }
   /** The smallest cover that still looks sharp at list size. Only Spotify's own image addresses are passed on. */
   function coverOf(track) {
     const images = (track?.album?.images || []).filter((i) => trustedImage(i?.url)).sort((a, b) => (a.width || 0) - (b.width || 0));
@@ -227,5 +233,5 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
     if (!ID.test(id || '') || !Array.isArray(uris) || !uris.length || uris.length > 100 || !uris.every(isTrackUri)) throw new Error('Invalid playlist.');
     await api('/playlists/' + id + '/items', { method: first ? 'PUT' : 'POST', body: JSON.stringify({ uris }) });
   }
-  return { status, resume, begin, expects, finish, disconnect, loadProfile, accounts, switchTo, removeAccount, search, cover, find, create, rename, fill };
+  return { status, resume, begin, expects, finish, disconnect, loadProfile, accounts, switchTo, removeAccount, search, cover, find, near, create, rename, fill };
 }

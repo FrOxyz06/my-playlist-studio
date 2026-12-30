@@ -21,7 +21,7 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
     if (local) { try { return await local[action](value); } finally { update(local.status()); } }
     const answer = await desktop.spotify(action, value);
     if (answer.status) update(answer.status);
-    if (!answer.ok) throw Object.assign(new Error(answer.error), { status: answer.code });
+    if (!answer.ok) throw Object.assign(new Error(answer.error), { status: answer.code, ambiguous: answer.ambiguous });
     return answer.value;
   }
 
@@ -43,33 +43,60 @@ export function createSpotify({ desktop = globalThis.desktop, wait, onChange = (
     for (const [i, track] of tracks.entries()) {
       onProgress({ done: i, total: tracks.length });
       let uri = isTrackUri(track.uri) && !track.unchecked ? track.uri : await call('find', { title: track.title, artist: track.artist, album: track.album, uri: track.uri, unchecked: track.unchecked, durationMs: track.durationMs });
-      if (!uri) uri = (await lookup?.(track).catch(() => null)) || null;
+      // The free lookup knows names, not versions, so Spotify has the last word on what it found.
+      if (!uri) { const other = await lookup?.(track).catch(() => null); if (other) uri = await call('find', { title: track.title, artist: track.artist, uri: other, unchecked: true }); }
       if (uri) { track.uri = uri; delete track.unchecked; if (!uris.includes(uri)) uris.push(uri); } else missing.push(track);
     }
     return { uris, missing };
   }
-  /** Create or finish a playlist. `job` records what was created, so a retry continues the same playlist. */
-  async function save({ name, uris, isPublic = false, job = null, onJob = () => {}, onProgress = () => {} }) {
+  const address = (id) => 'https://open.spotify.com/playlist/' + encodeURIComponent(id);
+  /** What an earlier save of this playlist left in the account in use: 'saved', 'half' done, 'uncertain' or nothing. */
+  function earlier(job) {
+    if (!job?.print || (status.profile && JSON.parse(job.print)[0] !== status.profile.id)) return null;
+    const [, name, isPublic, uris] = JSON.parse(job.print);
+    return { state: job.uncertain ? 'uncertain' : job.complete ? 'saved' : 'half', name, isPublic, uris, url: job.id && address(job.id) };
+  }
+  const ask = (known, message) => Object.assign(new Error(message), { known });
+  const UNCERTAIN = 'Spotify did not confirm whether it created the playlist. Look in your Spotify library before you save again.';
+  async function create({ name, isPublic, print, job, onJob }) {
+    await call('loadProfile'); // Being offline shows here, where nothing can be left in doubt.
+    await onJob({ print, id: null, complete: false, uncertain: true }); // kept before asking, so closing the app cannot lead to a second one
+    try { return await call('create', { name, isPublic }); } catch (error) {
+      if (error.ambiguous) throw ask('uncertain', UNCERTAIN);
+      await onJob(job);
+      throw error;
+    }
+  }
+  /** Give the playlist that is already there its new name. Null when it is gone. */
+  const reuse = (id, name, isPublic) => call('rename', { id, name, isPublic }).then(() => id, (error) => { if ([403, 404].includes(error.status)) return null; throw error; });
+  /**
+   * Create, finish or change a playlist. `job` records what was created, so a retry continues the same one. A playlist that was
+   * saved before is only changed with `mode` 'update' and only copied with 'new'; without a mode the error says what is `known`.
+   */
+  async function save({ name, uris, isPublic = false, job = null, mode = null, onJob = () => {}, onProgress = () => {} }) {
     if (!uris.length) throw new Error('None of these songs were found on Spotify.');
     const account = (status.profile || (await call('loadProfile'))).id, print = JSON.stringify([account, name, isPublic, uris]);
-    if (job?.print !== print) {
+    const before = mode === 'new' ? null : earlier(job)?.state;
+    if (before === 'uncertain') throw ask('uncertain', UNCERTAIN);
+    if (before === 'saved' && job.print === print) return { url: address(job.id), count: uris.length, already: true };
+    if (before === 'saved' && mode !== 'update') throw ask('saved', 'This playlist is already on Spotify.');
+    if (!before || job.print !== print) {
       // A save that stopped halfway left a playlist behind. Finish that one with today's songs instead of adding another.
-      const half = job && !job.complete && JSON.parse(job.print)[0] === account ? job.id : null;
-      // If it is gone or may not be changed, a new one is made.
-      const again = half && (await call('rename', { id: half, name, isPublic }).then(() => half, (error) => { if (error.status >= 400 && error.status < 429) return null; throw error; }));
-      job = { print, id: again || (await call('create', { name, isPublic })), complete: false };
+      const id = before && (await reuse(job.id, name, isPublic));
+      if (before === 'saved' && !id) throw ask('gone', 'That playlist is no longer on Spotify, or may not be changed from here.');
+      job = { print, id: id || (await create({ name, isPublic, print, job, onJob })), complete: false };
       await onJob(job);
     }
-    const already = job.complete;
-    if (!already) {
-      for (let at = 0; at < uris.length; at += 100) { onProgress({ done: at, total: uris.length }); await call('fill', { id: job.id, uris: uris.slice(at, at + 100), first: at === 0 }); }
-      job = { ...job, complete: true };
-      await onJob(job);
+    for (let at = 0; at < uris.length; at += 100) {
+      onProgress({ done: at, total: uris.length });
+      await call('fill', { id: job.id, uris: uris.slice(at, at + 100), first: at === 0 });
     }
-    return { url: 'https://open.spotify.com/playlist/' + encodeURIComponent(job.id), count: uris.length, already };
+    job = { ...job, complete: true };
+    await onJob(job);
+    return { url: address(job.id), count: uris.length, already: false, updated: before === 'saved' };
   }
   return {
-    start, onReturn, match, save, search: (query) => call('search', { query }), cover: ({ title, artist, uri, unchecked }) => call('cover', { title, artist, uri, unchecked }), defaultClient: DEFAULT_CLIENT,
+    start, onReturn, match, save, earlier, near: ({ title, artist }) => call('near', { title, artist }), search: (query) => call('search', { query }), cover: ({ title, artist, uri, unchecked }) => call('cover', { title, artist, uri, unchecked }), defaultClient: DEFAULT_CLIENT,
     connect: (options = {}) => call('begin', { clientId: localStorage.getItem(KEY + '-client') || undefined, ...options }),
     disconnect: () => call('disconnect'), loadProfile: () => call('loadProfile'), accounts: () => call('accounts'), switchTo: (id) => call('switchTo', id), removeAccount: (id) => call('removeAccount', id),
     client: () => localStorage.getItem(KEY + '-client') || DEFAULT_CLIENT,
