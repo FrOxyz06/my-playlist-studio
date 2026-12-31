@@ -1,5 +1,5 @@
 import { artistKey } from '../core/text.js';
-import { insist, loadImage, newCover, pictures, place, whenSeen } from './covers.js';
+import { CHOOSING, insist, loadImage, newCover, pictures, place, whenSeen } from './covers.js';
 import { isInvented } from './drawn.js';
 import { h } from './kit.js';
 import { createQueue } from './queue.js';
@@ -21,24 +21,25 @@ const FORGET = 5 * 60000; // when a failed question may be asked again. "There i
  * 3. Otherwise bands in their colour. Never a letter.
  * Someone from outside the history has no song, only the `id` a service knows them by, so for them it is 1 or 3.
  * A photo that arrives later replaces the cover wherever that artist is shown.
+ * `large` is the head of their page: there the cover of an album goes before that of a single.
  * `onPhoto` hears where the photo comes from. `isNew` may refuse a cover; then one of `artist.more` is tried (see `once`).
  */
-export function face(artist, { size, onPhoto, isNew = () => true } = {}) {
+export function face(artist, { size, onPhoto, isNew = () => true, large = false } = {}) {
   const box = h('span', { class: 'face', 'aria-hidden': 'true', vars: { '--c': colorOf(artist.key), ...(size && { '--face': size }) } });
   if (artist.best ? online.on() || isInvented(artist.best) : artist.id && online.photos()) {
     box.classList.add('waiting');
-    whenSeen(box, () => load(box, artist, onPhoto, isNew).finally(() => box.classList.remove('waiting')));
+    whenSeen(box, () => load(box, artist, onPhoto, isNew, large).finally(() => box.classList.remove('waiting')));
   }
   return box;
 }
-async function load(box, artist, onPhoto, isNew) {
+async function load(box, artist, onPhoto, isNew, large) {
   const wanted = () => box.isConnected, asked = online.photos() && !(artist.best && isInvented(artist.best)) ? photoOf(artist, wanted) : null;
   const show = (image, kind) => { box.className = 'face ' + kind; place(box, image); };
   const quick = asked && await Promise.race([asked, new Promise((r) => setTimeout(r, PATIENCE))]);
-  const instead = !quick && artist.best && !box.classList.contains('cover') && coverFor(artist, isNew, wanted).then((cover) => { if (cover && !box.classList.contains('photo')) show(cover, 'cover'); });
-  const about = await asked, image = about && await pictures(() => loadImage(about.image), wanted);
+  const instead = !quick && artist.best && (large || !box.classList.contains('cover')) && coverFor(artist, isNew, wanted, large).then((cover) => { if (cover && !box.classList.contains('photo')) show(cover, 'cover'); });
+  const about = await asked, image = about && await pictures(() => loadImage(about.image), wanted, { ahead: 3 }); // it is found, so it is quick
   if (!image || !wanted()) {
-    again.set(box, () => load(box, artist, onPhoto, isNew));
+    again.set(box, () => load(box, artist, onPhoto, isNew, large));
     if (!box.isConnected) whenSeen(box, again.get(box)); // a kept part of a page, which may come back
     else if (asked) remember(artist.key, box);
     return instead;
@@ -48,8 +49,16 @@ async function load(box, artist, onPhoto, isNew) {
   show(image, about.source === 'spotify' ? 'photo whole' : tall ? 'photo tall' : 'photo');
   onPhoto?.(about);
 }
-const coverFor = ({ best, more = [] }, isNew, wanted) => insist(wanted, async () =>
-  await newCover([best, ...more], isNew, wanted) || newCover([best], isNew, wanted, true));
+const stands = new Map(); // artist → the song whose cover was found best for the head of their page, and stands for them everywhere since
+const coverFor = ({ key, best, more = [] }, isNew, wanted, large) => insist(wanted, async () => {
+  const songs = [...new Set([stands.get(key) || best, best, ...more])];
+  const end = Date.now() + CHOOSING, choosing = () => wanted() && Date.now() < end;
+  if (large && !stands.has(key) && songs.length > 1) for (const song of songs) {
+    const image = await newCover([song], isNew, choosing, false, 1, true);
+    if (image) { stands.set(key, song); return image; }
+  }
+  return await newCover(songs, isNew, wanted) || newCover([best], isNew, wanted, true);
+});
 
 const without = new Map(); // artist → the places that show them without a photo, as far as they still exist
 /** Places of a page that was left go: what is kept of it asks again by itself when it comes back. */

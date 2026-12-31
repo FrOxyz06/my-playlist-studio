@@ -3,7 +3,7 @@ import { decodePlaylist } from '../core/share.js';
 import { button, confirmSheet, day, empty, h, icon, iconButton, menu, number, pickFile, plural, sheet, toast } from './kit.js';
 import { addPlaylist, ask, bus, changed, desktop, forgetSent, keep, loadPlaylists, newRecipe, online, lookupsReady, persist, removePlaylist, setSummary, spotify, state, working } from './state.js';
 import { focusFind, hasEditor, redraw, renderMake, startWith, undo } from './make.js';
-import { playlistArt } from './covers.js';
+import { leaderOf, playlistArt } from './covers.js';
 import { renderArtist } from './artist.js';
 import { renderGenres } from './genres.js';
 import { remindHome, renderHome } from './home.js';
@@ -85,7 +85,7 @@ function drawSidebar() {
 /** The leading cover of a kept playlist. It is kept with the list, so it does not blink each time the sidebar is drawn. */
 const thumbnails = new Map();
 function thumbnail({ id, tracks }) {
-  const now = online.on() + tracks.slice(0, 4).map((t) => t.key).join(' '), old = thumbnails.get(id);
+  const now = online.on() + tracks.slice(0, 4).map((t) => t.key).join(' ') + leaderOf(tracks)?.key, old = thumbnails.get(id);
   if (old?.now === now) return old.node;
   const node = playlistArt(tracks);
   thumbnails.set(id, { now, node });
