@@ -129,4 +129,121 @@ export function explorer({ seed = 24, days = 600 } = {}) {
   return w.plays;
 }
 
+/** Has one long list of liked songs, always on shuffle. Something is added most weeks, and what no longer pleases is skipped, then removed. */
+export function shuffler({ seed = 25, days = 600 } = {}) {
+  const w = world(seed, days), liked = [];
+  const add = () => liked.push(w.song('Liked Artist ' + w.int(150), 'Liked ' + w.plays.length + '-' + liked.length, { life: 60 + w.int(900) }));
+  for (let n = 0; n < 250; n++) add();
+  for (let day = 0; day < days; day++) {
+    if (w.random() < 0.3) add();
+    if (w.random() < 0.1) continue;
+    for (const song of w.mix(liked).slice(0, 8 + w.int(25))) {
+      const tired = --song.life < 0;
+      w.play(song, day, 8 + w.int(3), tired ? 0.1 : 1);
+      if (tired && w.random() < 0.4) liked.splice(liked.indexOf(song), 1);
+    }
+  }
+  return w.plays;
+}
+
+/** Goes through artists. A concert, a film or a friend sets off one to three weeks of everything by one of them, old loves included. */
+export function phases({ seed = 26, days = 600 } = {}) {
+  const w = world(seed, days);
+  const artists = Array.from({ length: 70 }, (_, a) => {
+    const songs = Array.from({ length: 12 + w.int(40) }, (_, n) => w.song('Phase Artist ' + a, `Phase ${a} song ${n}`));
+    return { songs, best: w.mix(songs).slice(0, 6), known: a < 25 };
+  });
+  let now = artists[0], until = 0, before = artists[1];
+  for (let day = 0; day < days; day++) {
+    if (day >= until) {
+      before = now; now = w.random() < 0.6 ? w.pick(artists.filter((a) => a.known)) : w.pick(artists);
+      now.known = true; until = day + 5 + w.int(18);
+    }
+    if (w.random() < 0.15) continue;
+    for (let n = 0; n < 5 + w.int(20); n++) {
+      const from = w.random() < 0.65 ? now : w.random() < 0.5 ? before : w.pick(artists.filter((a) => a.known));
+      w.play(w.random() < 0.6 ? w.pick(from.best) : w.pick(from.songs), day, 17);
+    }
+  }
+  return w.plays;
+}
+
+/** One account for a family: a child who wants the same few songs for weeks, a teenager on this month's hits, a parent with old records. */
+export function family({ seed = 27, days = 600 } = {}) {
+  const w = world(seed, days), named = (who, n, artists) => w.song(`${who} Artist ${w.int(artists)}`, `${who} ${n}`);
+  const records = Array.from({ length: 180 }, (_, n) => named('Parent', n, 45)), nursery = Array.from({ length: 40 }, (_, n) => named('Child', n, 8));
+  let wanted = w.mix(nursery).slice(0, 5), hits = Array.from({ length: 40 }, (_, n) => named('Hit', n, 60)), made = 40;
+  for (let day = 0; day < days; day++) {
+    if (w.random() < 0.05) wanted = w.mix(nursery).slice(0, 3 + w.int(4));
+    if (day % 7 === 0) for (let n = 0; n < 4; n++) { hits.shift(); hits.push(named('Hit', made++, 60)); }
+    if (w.random() < 0.7) for (let n = 0; n < 3 + w.int(6); n++) w.play(w.pick(wanted), day, 8);
+    if (w.random() < 0.8) for (let n = 0; n < 6 + w.int(12); n++) w.play(w.pick(hits), day, 16, w.random() < 0.25 ? 0.2 : 1);
+    if (w.random() < 0.4) for (const song of w.mix(records).slice(0, 10)) w.play(song, day, 20);
+  }
+  return w.plays;
+}
+
+/** Listens now and then, a few songs at a time: what comes to mind. What came to mind lately does so again, but anything may. */
+export function occasional({ seed = 28, days = 900 } = {}) {
+  const w = world(seed, days), known = Array.from({ length: 160 }, (_, n) => w.song('Old Artist ' + w.int(60), 'Old ' + n));
+  let mind = w.mix(known).slice(0, 12);
+  for (let day = 0; day < days; day++) {
+    if (w.random() < 0.65) continue;
+    if (w.random() < 0.3) { mind.shift(); mind.push(w.random() < 0.25 ? w.song('New Artist ' + w.int(200), 'New ' + day) : w.pick(known)); }
+    for (let n = 0; n < 2 + w.int(6); n++) w.play(w.random() < 0.7 ? w.pick(mind) : w.pick(known), day, 18);
+  }
+  return w.plays;
+}
+
+/** Makes a new playlist each month and wears it out. Now and then puts on the one from a few months or a year ago, for the memories. */
+export function monthly({ seed = 29, days = 600 } = {}) {
+  const w = world(seed, days), lists = [];
+  let current = null, revisit = null, left = 0;
+  for (let day = 0; day < days; day++) {
+    if (day % 30 === 0) {
+      const kept = current ? w.mix(current).slice(0, 6) : [];
+      current = kept.concat(Array.from({ length: 25 }, (_, n) => w.song('Month Artist ' + w.int(140), `Month ${day / 30} song ${n}`)));
+      lists.push(current);
+    }
+    if (left-- <= 0 && lists.length > 3 && w.random() < 0.04) { revisit = lists[w.int(lists.length - 2)]; left = 1 + w.int(4); }
+    if (w.random() < 0.1) continue;
+    for (const song of w.mix(left > 0 && w.random() < 0.7 ? revisit : current).slice(0, 8 + w.int(15))) w.play(song, day, 13);
+  }
+  return w.plays;
+}
+
+/** Stops listening for one to four months, several times a year, and picks up partly where it stopped. Names are Arabic and Japanese. */
+export function pauses({ seed = 30, days = 800 } = {}) {
+  const w = world(seed, days), names = ['فيروز', 'أم كلثوم', 'وردة', 'خالد', '宇多田ヒカル', '椎名林檎', 'くるり', '中島みゆき', 'スピッツ', '久石譲'];
+  const songs = Array.from({ length: 220 }, (_, n) => w.song(w.pick(names) + (n % 3 ? '' : ' ' + (n % 9)), (n % 2 ? 'أغنية ' : '曲 ') + n));
+  let phase = w.mix(songs).slice(0, 35), resume = 0, stop = 40 + w.int(60);
+  for (let day = 0; day < days; day++) {
+    if (day === stop) {
+      resume = day + 30 + w.int(90); stop = resume + 40 + w.int(70);
+      phase = w.mix(phase).slice(0, 12).concat(w.mix(songs).slice(0, 23)); // some of it is taken along
+    }
+    if (day < resume || w.random() < 0.2) continue;
+    for (let n = 0; n < 6 + w.int(16); n++) w.play(w.random() < 0.85 ? w.pick(phase) : w.pick(songs), day, 15);
+  }
+  return w.plays;
+}
+
+/** Hears a great deal, by hundreds of artists, and seldom the same song twice. A few dozen are kept and come round again. */
+export function wide({ seed = 31, days = 600 } = {}) {
+  const w = world(seed, days), kept = [];
+  let made = 0;
+  for (let day = 0; day < days; day++) {
+    if (w.random() < 0.05) continue;
+    for (let n = 0; n < 15 + w.int(40); n++) {
+      if (kept.length > 20 && w.random() < 0.2) { w.play(w.pick(w.random() < 0.5 ? kept.slice(-25) : kept), day, 9); continue; }
+      const song = w.song('Wide Artist ' + w.int(900), 'Wide ' + made++);
+      w.play(song, day, 9, w.random() < 0.3 ? 0.15 : 1);
+      if (w.random() < 0.012) kept.push(song);
+    }
+  }
+  return w.plays;
+}
+
 export const LISTENERS = { albums, loops, routines, explorer };
+/** Written after all settings of the first five had been chosen, and used only to check, never to choose. */
+export const CHECKERS = { shuffler, phases, family, occasional, monthly, pauses, wide };
