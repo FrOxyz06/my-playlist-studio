@@ -12,7 +12,7 @@ A new Playlist Studio, built around your own listening. Your history, genre labe
 - Start from songs, artists or genres, and mix several. Any song works, even one you have never played, and you can start with no history at all.
 - One slider from all your own songs to all new ones. It works without a Last.fm key or Spotify sign-in.
 - Lock, swap, move, remove and undo, all by keyboard too.
-- Your listening: artists over time, hours of the day, and a test of how well the app knows you.
+- In the same place: who you played over time, the hours you listen, and a test of how well the app knows you.
 - Points out music that was probably not you and leaves it out if you agree.
 - Taste cards: blend your taste with a friend's, without sharing your history.
 
