@@ -10,6 +10,7 @@ import { catalog, colorOf, online } from './state.js';
 /** Everything that waits for the app's own service to fetch a picture stands in this line: covers first, then pictures of artists. */
 export const pictures = createQueue(3);
 const BIG = 4000, LEADING = 20000; // milliseconds: how long small covers wait for the big ones, and how long one is looked for that leads a playlist
+export const CHOOSING = 3000; // how long a big place looks for the cover of an album, among several songs, before it takes any
 const TRIED = 4; // songs of a playlist that may lend it their cover
 
 /** A loaded picture, or null. */
@@ -47,10 +48,11 @@ const observer = new IntersectionObserver((entries) => {
 /**
  * A loaded picture for a song, or null. The quick source answers first. With `patient`, the connected Spotify and the slow
  * archive fill in what it lacks, one song at a time. Nothing is asked once it is no longer `wanted`.
- * `ahead` is for the leading cover of a page.
+ * `ahead` is for the leading cover of a page. `best` is for a big place where another song can stand in: it leaves out a cover that is only
+ * a single's, or may be a collection's. Finding none then says nothing about the song, which still has its usual cover.
  */
 const archiveLine = createQueue(1);
-export async function coverOf(track, wanted = () => true, patient = true, ahead = false) {
+export async function coverOf(track, wanted = () => true, patient = true, ahead = false, best = false) {
   if (isInvented(track)) return loadImage(drawnCover(track));
   const { artist, title, uri } = track;
   const artwork = (more) => (
@@ -58,7 +60,8 @@ export async function coverOf(track, wanted = () => true, patient = true, ahead 
   let late = false;
   if (!catalog.hasCover(track)) {
     if (!online.on()) return null;
-    const quick = await artwork(uri ? { uri } : {});
+    const quick = await artwork({ ...(uri && { uri }), ...(best && { best: 1 }) });
+    if (best) return quick === LATE ? null : quick;
     late = quick === LATE; // it has one, or may have. The slow archive is for songs without
     if ((quick && !late) || !patient || !wanted()) return late ? null : quick;
   }
@@ -83,15 +86,30 @@ export async function insist(here, ask, missed) {
   }
   return null;
 }
-/** The first song of a playlist that has a cover, with that cover: { track, image }, or null. */
-export async function leadingCover(tracks, still, ahead) {
-  const end = Date.now() + LEADING, wanted = () => still() && Date.now() < end;
-  for (const patient of [false, true]) for (const track of tracks.slice(0, TRIED)) {
-    const image = await coverOf(track, wanted, patient, ahead);
-    if (!wanted()) return null;
-    if (image) return { track, image };
+const leaders = new Map(); // playlist, by its first songs → the song whose cover was found best for its head
+const headOf = (tracks) => tracks.slice(0, TRIED).map((t) => t.key).join('\n');
+/** The song that leads a playlist since its page was opened, so its small picture can be the same. */
+export const leaderOf = (tracks) => leaders.get(headOf(tracks));
+/**
+ * The first song of a playlist that has a cover, with that cover: { track, image }, or null. For its head (`best`) a cover of an album
+ * is looked for first, for part of the time, so that no head stays empty that has any cover.
+ */
+export async function leadingCover(tracks, still, { ahead = false, best = false } = {}) {
+  const until = (ms, from = Date.now()) => () => still() && Date.now() < from + ms, first = tracks.slice(0, TRIED), led = leaderOf(tracks);
+  const seek = async (songs, wanted, patient, choosy) => {
+    for (const track of songs) {
+      const image = await coverOf(track, wanted, patient, ahead, choosy);
+      if (!wanted()) return null;
+      if (image) return { track, image };
+    }
+    return null;
+  };
+  if (best && !led && first.length > 1) {
+    const found = await seek(first, until(CHOOSING), false, true);
+    if (found) { leaders.set(headOf(tracks), found.track); return found; }
   }
-  return null;
+  const songs = led ? [led, ...first.filter((t) => t.key !== led.key)] : first, wanted = until(LEADING);
+  return await seek(songs, wanted, false) || seek(songs, wanted, true);
 }
 
 /** Puts a picture in its place, whole. One that is not square simply ends sooner, without strips beside it. */
@@ -111,10 +129,10 @@ export function once() {
     return !same;
   };
 }
-/** The first cover among some songs that `isNew` accepts, or null. */
-export async function newCover(tracks, isNew, wanted, patient = false, tried = TRIED) {
+/** The first cover among some songs that `isNew` accepts, or null. `best` as for `coverOf`. */
+export async function newCover(tracks, isNew, wanted, patient = false, tried = TRIED, best = false) {
   for (const track of tracks.slice(0, tried)) {
-    const image = await coverOf(track, wanted, patient);
+    const image = await coverOf(track, wanted, patient, false, best);
     if (!wanted()) return null;
     if (image && isNew(image)) return image;
   }
@@ -178,16 +196,18 @@ export function mosaics(lists, { anyLead = false } = {}) {
     for (const t of small) used.add(artistKey(t.artist));
 
     const lead = bands(tracks[0]), inTile = once(); // no cover twice in one playlist, whatever happens
-    const fill = async (box, songs, patient, repeat = false) => {
-      const image = await newCover(songs, (cover) => (repeat || isNew(cover)) && inTile(cover), () => box.isConnected, patient,
-        repeat ? songs.length : TRIED);
+    const fill = async (box, songs, patient, repeat = false, best = false) => {
+      const end = best ? Date.now() + CHOOSING : Infinity;
+      const image = await newCover(songs, (cover) => (repeat || isNew(cover)) && inTile(cover), () => box.isConnected && Date.now() < end, patient,
+        repeat ? songs.length : TRIED, best);
       if (image) place(box, image);
       return !!image;
     };
     whenSeen(lead, () => {
       const own = tracks.filter((t) => artistKey(t.artist) === by);
       if (anyLead) own.splice(1, Infinity, ...others);
-      const quick = fill(lead, own);
+      const albums = own.length > 1 ? fill(lead, own, false, false, true) : Promise.resolve(false); // their covers go before those of singles
+      const quick = albums.then((found) => found || fill(lead, own));
       big.push(Promise.race([quick, new Promise((r) => { setTimeout(r, BIG); })]));
       // Then the cover its own page leads with.
       quick.then((found) => found || insist(() => lead.isConnected, async () => await fill(lead, own, true) || fill(lead, tracks, false, true))).then(() => lead.classList.remove('waiting'));

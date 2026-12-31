@@ -680,10 +680,11 @@ app.whenReady().then(async () => {
     await click('Artists and genres'); await until(() => document.querySelector('.people.many .person'), 'artists again');
     await run(() => [...document.querySelectorAll('.people.many .person')].find((p) => /Artist 5/.test(p.textContent)).click()); await until(() => /Photo by Jo Doe, CC BY 4.0, from Wikimedia Commons, cropped/.test(document.querySelector('.credit')?.textContent), 'credit'); assert.equal(await run(() => document.querySelector('.credit a').href), 'https://commons.wikimedia.org/wiki/File:X.jpg');
     await click('Home'); await sleep(800); const asked = await run(() => window.photoAsked);
+    await click('Settings'); // a page without pictures: on Home this would measure how long its own covers take, which go first
     assert.deepEqual(await run(async () => { // their photo cannot be had at first, and is found when another place asks later
       const { face } = await import('/src/ui/face.js'), stubbed = window.fetch, clock = window.setTimeout, main = document.getElementById('main');
       const who = { key: 'late', name: 'Late', best: { key: 'late', artist: 'Late', title: 'Late song' } }, sleep = (ms) => new Promise((r) => clock(r, ms)), look = () => boxes.map((b) => b.classList.contains('photo'));
-      let ready = false, refused = 0; const settle = async (enough) => { for (let i = 0; i < 300 && !enough(); i++) await sleep(50); await sleep(100); return look(); }, boxes = [face(who, { size: '40px' }), face(who, { size: '40px' }), face(who, { size: '40px' })];
+      let ready = false, refused = 0; const settle = async (enough) => { for (let i = 0; i < 80 && !enough(); i++) await sleep(50); await sleep(100); return look(); }, boxes = [face(who, { size: '40px' }), face(who, { size: '40px' }), face(who, { size: '40px' })];
       window.fetch = (url, ...rest) => (!String(url).startsWith('/api/artist-photo') ? stubbed(url, ...rest) : Promise.resolve(ready ? Response.json({ image: '/api/artwork?artist=Artist+5&title=Song+5', source: 'commons' }) : (refused++, new Response('', { status: 503 }))));
       window.setTimeout = (f, ms, ...rest) => clock(f, [5000, 20000, 300000].includes(ms) ? 20 : ms, ...rest);
       try {
@@ -692,6 +693,23 @@ app.whenReady().then(async () => {
         main.prepend(boxes[1]); return [before, after, await settle(() => look()[1])];
       } finally { window.fetch = stubbed; window.setTimeout = clock; boxes.forEach((b) => b.remove()); }
     }), [[false, false, false], [true, false, true], [true, true, true]], 'one artist, one picture, also where it was a cover or comes back');
+    assert.deepEqual(await run(async () => { // big places take the cover of an album first, and any cover rather than none. The service here is a stand-in
+      const { leadingCover, mosaics, playlistArt } = await import('/src/ui/covers.js'), { online } = await import('/src/ui/state.js'), Real = window.Image, asked = [], main = document.getElementById('main'), result = [online.on()];
+      window.Image = function () {
+        const image = new Real(), src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+        Object.defineProperty(image, 'src', { get() { return src.get.call(this); }, set(address) { const q = new URL(address, location.href).searchParams, title = q.get('title') || '', best = q.get('best') === '1'; asked.push(title + (best ? '*' : '')); src.set.call(this, best && /^Poor/.test(title) ? '/no-such-picture' : '/assets/icon.svg?' + title); } });
+        return image;
+      };
+      const list = (...titles) => titles.map((title) => ({ key: title, title, artist: 'Standin' })), here = () => true, take = () => asked.splice(0).join(), lead = async (tracks, options) => (await leadingCover(tracks, here, options)).track.title + ': ' + take();
+      try {
+        const mixed = list('Poor 1', 'Good 1', 'Good 2'), poor = list('Poor 2', 'Poor 3');
+        result.push(await lead(mixed, {}), await lead(mixed, { best: true }), await lead(mixed, {}), await lead(poor, { best: true }), await lead(list('Good 3', 'Good 4'), { best: true }));
+        const [tile] = mosaics([list('Poor 4', 'Good 5')]), small = playlistArt(list('Poor 5', 'Good 6')); main.prepend(tile, small);
+        for (let i = 0; i < 60 && (asked.length < 4 || !small.querySelector('img')); i++) await new Promise((r) => setTimeout(r, 50));
+        result.push(decodeURIComponent(tile.firstElementChild.querySelector('img').src.split('?')[1]), decodeURIComponent(small.querySelector('img').src.split('?')[1]), asked.includes('Poor 5*')); tile.remove(); small.remove(); return result;
+      } finally { window.Image = Real; }
+    }), [true, 'Poor 1: Poor 1', 'Good 1: Poor 1*,Good 1*', 'Good 1: Good 1', 'Poor 2: Poor 2*,Poor 3*,Poor 2', 'Good 3: Good 3*', 'Good 5', 'Poor 5', false]);
+    await click('Home'); await until(() => document.querySelector('.person'), 'Home');
  assert.equal(new Set(asked).size, asked.length, 'nobody is asked for twice');
     await run(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); const i = document.querySelector('.palette input'); i.value = 'artist 5'; i.dispatchEvent(new Event('input')); }); await until(() => document.querySelector('.palette .result .face.photo img'), 'their picture in search'); await key('Escape');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await until(() => document.querySelector('.person') && !document.querySelector('main img'), 'no pictures once offline'); await click('Make a playlist'); await until(() => document.querySelector('.track') && !document.querySelector('.loading'), 'the playlist again');

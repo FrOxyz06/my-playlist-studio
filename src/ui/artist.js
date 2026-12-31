@@ -96,7 +96,7 @@ function ending(name) {
 const onSpotify = (name) => h('a', { class: 'button', href: `https://open.spotify.com/search/${encodeURIComponent(name)}/artists`,
   target: '_blank', rel: 'noopener noreferrer' }, icon('open', 16), h('span', {}, 'Open in Spotify'));
 function header(a, { facts: text, credit }, genres, actions) {
-  const picture = face(a, { size: 'var(--portrait)', onPhoto: (photo) => {
+  const picture = face(a, { size: 'var(--portrait)', large: true, onPhoto: (photo) => {
     fill(credit, creditOf(photo));
     if (photo.source === 'spotify' && isWeb(photo.page)) frame.replaceChildren(h('a', { href: photo.page, target: '_blank',
       rel: 'noopener noreferrer', title: a.name + ' on Spotify', 'aria-label': a.name + ' on Spotify' }, picture));

@@ -38,7 +38,7 @@ export function sleeve(colorOf, onTone) {
       }
       const nothing = () => { if (wanted()) place(null, null, plain); }; // the cover of the list before must not stay
       setTimeout(() => { if (root.classList.contains('waiting')) nothing(); }, CALM);
-      const found = await insist(wanted, () => leadingCover(tracks, wanted, true), nothing);
+      const found = await insist(wanted, () => leadingCover(tracks, wanted, { ahead: true, best: true }), nothing);
       if (found && wanted()) place(found.track, found.image, plain);
     },
   };
