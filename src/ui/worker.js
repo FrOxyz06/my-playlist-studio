@@ -79,6 +79,12 @@ const describeTaste = (group) => ({
 /** Songs kept out by a second "Less like this". */
 const refused = () => ({ artists: [], songs: Object.keys(taste.songs).filter((key) => taste.songs[key] <= REFUSED).map((key) => (
   { key, artist: known(key)?.artist || key.split('|')[0], name: songName(key) })) });
+/** After a thumb: Home and the next start must not go on with a song that is refused by now. */
+function nowRefused() {
+  shelves = {};
+  remembered();
+  return refused();
+}
 /** Adds to what was said about a song and its artist, and returns how much each really changed, so that can be taken back. */
 function say(key, act, { song, artist }) {
   const add = (list, name, value) => {
@@ -357,7 +363,7 @@ const actions = {
     if (value > 0) delete taste.shown[track.key];
     if (value < 0 && track.title) taste.names[track.key] = track.title + ' by ' + track.artist;
     try { await saveTaste(); } catch (error) { say(track.key, act, { song: -by.song, artist: -by.artist }); throw error; } // not kept, so not said
-    return { said: { key: track.key, act, by }, refused: refused() };
+    return { said: { key: track.key, act, by }, refused: nowRefused() };
   },
   /** Takes back one press, exactly as it counted, or with `key` alone every thumb down of that song. */
   async takeBack({ key, act, by }) {
@@ -367,7 +373,7 @@ const actions = {
       if (artist) say(key, (engine || bare()).acts.key(artist), { song: -song, artist: -song / 3 });
     }
     await saveTaste();
-    return refused();
+    return nowRefused();
   },
   async taste({ group, type, key, name, on }) {
     const list = taste[group][type].filter((k) => k !== key);

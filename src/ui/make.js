@@ -560,7 +560,8 @@ function rowMenu(track, anchor) {
     const { said, refused } = await ask('feedback', { track, value });
     know(refused);
     if (value > 0 || !refused.songs.some((t) => t.key === track.key)) return toast(text);
-    toast(`“${track.title}” stays out of new playlists from now on.`, { label: 'Undo', run: () => noted(async () => {
+    toast(`“${track.title}” stays out of new playlists from now on.`, placeOf(track, playlist) >= 0 && current() === playlist
+      && { label: 'Remove here too', run: here(removeTrack) }, { label: 'Undo', run: () => noted(async () => {
       know(await ask('takeBack', said));
       toast('Taken back.');
     }) });
