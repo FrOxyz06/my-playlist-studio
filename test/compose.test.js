@@ -433,6 +433,13 @@ test('Lately and Favorites from the same artist stay different', () => {
   const recent = (flavor) => compose(e, { seeds: from('Mine'), flavor }).tracks.filter((t) => t.artist.startsWith('Now')).length;
   assert.ok(recent('lately') >= recent('favorites') + 3, `${recent('lately')} and ${recent('favorites')}`);
 });
+test('two and three chosen artists get five songs each, and more than three share fifteen', () => {
+  const names = ['Ann', 'Ben', 'Cid', 'Dee', 'Eve'], e = build(names.flatMap((name, i) => heard(name, 8, 1 + i * 3)).concat(heard('Other', 12)));
+  for (const [chosen, wanted] of [[1, [8]], [2, [5, 5]], [3, [5, 5, 5]], [5, [3, 3, 3, 3, 3]]]) {
+    const r = compose(e, { seeds: from(...names.slice(0, chosen)) });
+    assert.deepEqual(names.slice(0, chosen).map((name) => countOf(r, name)), wanted); assert.equal(r.tracks.length, 25);
+  }
+});
 test('replacing a song in a playlist from an artist offers mostly others', () => {
   const e = build(heard('Mine', 20).concat(heard('Other', 12))), recipe = { seeds: from('Mine') }, { tracks } = compose(e, recipe);
   for (const index of [0, 5, 12, 20]) {
@@ -463,6 +470,27 @@ test('a thumb speaks for other songs by the artist, a first thumb down only for 
   const e = build([['Loved', 'One', 2], ['Loved', 'One', 4], ['Loved', 'One', 6], ['Next', 'Song', 2, 20], ['Next', 'Song', 4, 20]]);
   const best = (artists) => compose({ ...e, feedback: { songs: {}, artists, shown: {} }, tuning: { spread: 0 } }, { length: 1 }).tracks[0].artist;
   assert.equal(best({}), 'Loved'); assert.equal(best({ loved: -1 / 3 }), 'Loved'); assert.equal(best({ loved: -4 / 3 }), 'Next');
+});
+test('a thumb down on a song never raises it, and after two it is gone while there are others', () => {
+  const e = build(heard('Mine', 5).concat(heard('Other', 12))), key = songKey('Mine', 'Known 2'), others = songKey('Mine', 'Known 3');
+  const list = (engine, down, options) => compose({ ...engine, feedback: { songs: { [key]: -down, [others]: -1 }, artists: { mine: -(down + 1) / 3 }, shown: {} } }, options).tracks.map((t) => t.key);
+  for (const order of ['flow', 'shuffle', 'ranked']) for (let salt = 1; salt <= 8; salt++) {
+    const options = { seeds: from('Mine'), order, salt }, once = list(e, 1, options);
+    assert.ok(once.indexOf(key) >= once.length - 2, `${order} ${salt}: place ${once.indexOf(key) + 1} of ${once.length} after one`);
+    const twice = list(e, 2, options);
+    assert.ok(!twice.includes(key), `${order} ${salt}: place ${twice.indexOf(key) + 1} after two`); assert.equal(twice.length, 25);
+    assert.equal(twice.filter((k) => k.startsWith(artistKey('Mine'))).length, 4, 'the others by the artist stay');
+  }
+  assert.equal(list(e, 2, { seeds: from('Mine'), onlySeeds: true }).length, 4, 'a shorter list rather than that song');
+  // New songs too, and replacements.
+  const pool = unheard({ Mine: 3, ...near(40) }), gone = pool[0].key, thumbs = { songs: { [gone]: -2 }, artists: {}, shown: {} };
+  assert.ok(!compose({ ...build([]), feedback: thumbs }, { seeds: from('Mine'), newness: 1 }, pool).tracks.some((t) => t.key === gone));
+  const down = { ...e, feedback: { songs: { [key]: -2 }, artists: {}, shown: {} } }, recipe = { seeds: from('Mine') }, { tracks } = compose(down, recipe);
+  for (let i = 0; i < tracks.length; i++) assert.ok(!alternatives(down, recipe, tracks, i).some((t) => t.key === key));
+  // Nothing else to play, and songs the listener keeps, are another matter.
+  assert.deepEqual(list(build([['Mine', 'Known 2', 3]]), 2), [key]);
+  const kept = compose(down, { ...recipe, locked: [{ index: 3, track: { key, title: 'Known 2', artist: 'Mine' } }] }).tracks;
+  assert.equal(kept[3].key, key);
 });
 test('many old thumbs do not drown everything else', () => {
   const pool = [['A', 0.1], ['B', 1]].map(([x, score]) => ({ artist: x, title: 'New', act: artistKey(x), key: songKey(x, 'New'), score, because: ['Song'] }));
