@@ -7,44 +7,48 @@ import { DAY } from './profile.js';
 export const FADES = [14, 42, 100, 182, Infinity]; // days until a play counts for about a third
 const MONTH = 28 * DAY, MONTHS_BACK = 6, LEAST = 60 * DAY;
 const PICKS = 50, PER_ARTIST = 3; // songs each way of counting may name per month
-const CONFIDENCE = 25; // how quickly the ways that were right take over from the start
-const OPEN = 0.1; // the say of every other way, so that it can prove itself
-const REPEAT = 0.25; // what a second play on the same day counts, so that one night of repeats does not make a favorite
+const CONFIDENCE = 25; // how quickly the ways that were right take over from the usual mix
+const OPEN = 0.1; // the say of a way outside the usual mix, so that it can prove itself
 
-// The ways of counting: plays at each speed, then `stillGoing`. All start from the simplest rule that does well for nearly everybody, plays
-// that fade over six weeks. The others take over only where a listener's own months say so.
-const START = [0, 1, 0, 0, 0, 0];
-const ALLOWED = {
-  favorites: () => true,
-  lately: (gap) => gap <= 60,
-  forgotten: (gap, days) => gap > 60 && days > 1, // a song heard on one day is not a forgotten one
+// The ways of counting: every play at each speed, then days with a play at each speed, then `stillGoing`.
+// `usual` is the mix that counts before there are past months to learn from, and what they are weighed against. It counts days, so that
+// one night of repeats does not make a favorite. A forgotten song needs two days, and one that went quiet lately returns more often.
+const KINDS = {
+  favorites: { allowed: () => true, usual: [0, 0, 0, 0, 0, 0, 3, 0, 1, 0, 1] },
+  lately: { allowed: (gap) => gap <= 60, usual: [0, 0, 0, 0, 0, 1, 3, 0, 0, 0, 1] },
+  forgotten: { allowed: (gap, days) => gap > 60 && days > 1, usual: [0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0] },
 };
 
 /** Running counts per song. Reading them is right after `settle`, which lets time pass for every song. */
 function counter(count) {
-  const plays = FADES.map(() => new Float64Array(count)), steady = new Float64Array(count);
+  const columns = () => FADES.map(() => new Float64Array(count));
+  const plays = columns(), days = columns(), steady = new Float64Array(count);
   const first = new Float64Array(count), last = new Float64Array(count), faded = new Float64Array(count), today = new Float64Array(count);
   const heard = new Uint32Array(count); // on how many days
   const fade = (s, now) => {
     const gap = (now - faded[s]) / DAY;
     faded[s] = now;
     if (gap <= 0) return;
-    for (let k = 0; k < FADES.length - 1; k++) plays[k][s] *= Math.exp(-gap / FADES[k]); // the last speed never fades
+    for (let k = 0; k < FADES.length - 1; k++) { // the last speed never fades
+      const left = Math.exp(-gap / FADES[k]);
+      plays[k][s] *= left; days[k][s] *= left;
+    }
   };
   return {
-    ways: [...plays, steady], last, heard,
+    ways: [...plays, ...days, steady], last, heard,
     add(s, date, value) {
       fade(s, date);
       const day = Math.floor(date / DAY), fresh = day !== today[s];
-      for (const speed of plays) speed[s] += fresh ? value : REPEAT * value;
+      for (let k = 0; k < FADES.length; k++) { plays[k][s] += value; if (fresh) days[k][s] += value; }
       today[s] = day; first[s] ||= date; last[s] = date;
       if (fresh) heard[s]++;
     },
     settle(now) {
+      const often = days.at(-1);
       for (let s = 0; s < count; s++) {
         if (!last[s]) continue;
         fade(s, now);
-        steady[s] = stillGoing(heard[s], (last[s] - first[s]) / DAY, (now - first[s]) / DAY);
+        steady[s] = stillGoing(often[s], (last[s] - first[s]) / DAY, (now - first[s]) / DAY);
       }
     },
   };
@@ -88,7 +92,7 @@ export function habitsOf(library, signals, profile) {
 
 function learnHabits(library, signals, profile) {
   const { now, end, count, artistOf } = profile, { song, date } = library, counts = counter(count), { ways, last, heard } = counts;
-  const allowedAt = (kind, at) => (s) => last[s] > 0 && ALLOWED[kind]((at - last[s]) / DAY, heard[s]);
+  const allowedAt = (kind, at) => (s) => last[s] > 0 && KINDS[kind].allowed((at - last[s]) / DAY, heard[s]);
   const months = [];
   for (let k = MONTHS_BACK; k > 0; k--) {
     const at = now - k * MONTH;
@@ -98,7 +102,7 @@ function learnHabits(library, signals, profile) {
   let next = 0;
   const look = (month) => {
     counts.settle(month.at);
-    for (const kind of Object.keys(ALLOWED)) month.picks[kind] = ways.map((score) => best(score, allowedAt(kind, month.at), artistOf, PICKS));
+    for (const kind of Object.keys(KINDS)) month.picks[kind] = ways.map((score) => best(score, allowedAt(kind, month.at), artistOf, PICKS));
   };
   for (let i = 0; i < end; i++) {
     while (next < months.length && date[i] >= months[next].at) look(months[next++]);
@@ -110,7 +114,7 @@ function learnHabits(library, signals, profile) {
   while (next < months.length) look(months[next++]);
   counts.settle(now);
 
-  return Object.fromEntries(Object.keys(ALLOWED).map((kind) => {
+  return Object.fromEntries(Object.keys(KINDS).map((kind) => {
     const weights = trust(months, kind), allowed = allowedAt(kind, now), score = new Float64Array(count);
     ways.forEach((way, k) => {
       if (weights[k] < 0.01) return;
@@ -122,14 +126,14 @@ function learnHabits(library, signals, profile) {
 }
 
 /**
- * How far to trust each way of counting: its place at the start, times how often the songs it named were played in the month after.
+ * How far to trust each way of counting: its place in the usual mix, times how often the songs it named were played in the month after.
  * Months that cannot tell the ways apart therefore change nothing.
  */
 function trust(months, kind) {
-  const sum = (list) => list.reduce((a, b) => a + b, 0);
+  const { usual } = KINDS[kind], sum = (list) => list.reduce((a, b) => a + b, 0);
   const share = (list) => { const total = sum(list); return list.map((x) => x / total); };
-  if (!months.length) return START;
-  const right = START.map((_, k) => {
+  if (!months.length) return share(usual);
+  const right = usual.map((_, k) => {
     let hits = 0, named = 0;
     for (const { picks, played } of months) picks[kind][k].forEach((s, rank) => {
       const weight = rank < 25 ? 2 : 1; // the length of an ordinary playlist
@@ -138,6 +142,6 @@ function trust(months, kind) {
     });
     return named ? hits / named : 0;
   });
-  const top = Math.max(...right);
-  return share(right.map((r, k) => (START[k] + OPEN) * Math.exp((CONFIDENCE * (r - top)) / Math.max(0.1, top))));
+  const top = Math.max(...right), start = share(usual);
+  return share(right.map((r, k) => (start[k] + OPEN) * Math.exp((CONFIDENCE * (r - top)) / Math.max(0.1, top))));
 }
