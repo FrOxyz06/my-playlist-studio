@@ -137,13 +137,15 @@ function seedRelevance(engine, seeds) {
 
 // How far a thumb speaks for the artist's other songs. Known songs have their own plays to speak for them, new ones have nothing else.
 // Set with bench/thumbs.js. Letting it speak for similar songs as well was tried there and made lists worse for most tastes.
-const OF_ARTIST = { known: 0.6, fresh: 1.2 };
+const OF_ARTIST = { known: 0.6, fresh: 1.2 }, MOST = 1.5;
+/** What is stored per artist is a third per thumb. A first thumb down is about its own song only, and many thumbs end at a limit. */
+const saidOfArtist = (stored = 0) => Math.max(-MOST, Math.min(MOST, stored < 0 ? Math.min(0, stored + 1 / 3) : stored));
 
 /** Learned adjustments: explicit choices count, and repeatedly shown songs that were never kept fade for a while. */
 function feedbackWeight(feedback, key, artist, now, byArtist) {
   if (!feedback) return 1;
   const within = (x) => Math.max(-4, Math.min(4, x || 0)), shown = feedback.shown?.[key];
-  let weight = Math.exp(0.35 * within(feedback.songs?.[key]) + byArtist * within(feedback.artists?.[artist]));
+  let weight = Math.exp(0.35 * within(feedback.songs?.[key]) + byArtist * saidOfArtist(feedback.artists?.[artist]));
   if (shown) weight *= 0.85 ** (shown.count * Math.exp(-Math.max(0, now - shown.at) / (14 * DAY)));
   return weight;
 }
@@ -179,10 +181,18 @@ function recall(candidates, avoid, length, keyOf) {
   return candidates;
 }
 
+/** `total` songs shared between artists as evenly as can be, none with more than `most`. */
+function shareOut(artists, total, most) {
+  return new Map([...artists].map((a, i) => [a, Math.min(most, Math.floor(total / artists.size) + (i < total % artists.size ? 1 : 0))]));
+}
+
 /**
  * Build a playlist. `engine` is { library, signals, profile, neighbors, index, genres, feedback, never }.
- * `pool` holds unheard candidates from discover.js. Returns { tracks, notes }. A note { kind: 'few-own', names, wanted, got } says that a
- * playlist from artists holds fewer of their songs than it should.
+ * `pool` holds unheard candidates from discover.js. Returns { tracks, notes }.
+ *
+ * A playlist from artists holds fewer of their songs than it should when there is a note { kind: 'few-own', artists, from, … }. `artists`
+ * lists who falls short, as { name, wanted, got }; `names`, `wanted` and `got` sum that up. `from` says where their songs could have come
+ * from in this recipe: 'history', 'new' (only new music: nothing else was asked for, or the history holds no more of them) or 'both'.
  */
 export function compose(engine, options = {}, pool = []) {
   const recipe = { ...DEFAULT_RECIPE, ...options }, { profile, library, feedback } = engine;
@@ -258,31 +268,71 @@ export function compose(engine, options = {}, pool = []) {
   const perStart = new Map(), startLimit = recipe.seeds.some((s) => s.type !== 'genre') ? Infinity : Math.ceil(wantNew / 4);
   let limited = true;
   const crowded = (track) => limited && track.via && (perStart.get(track.via) || 0) >= startLimit;
-  // An artist someone picked should lead the playlist, not merely influence it: two songs in five are theirs. New ones join in when new
-  // music was asked for, and more of them when the history holds too few.
-  const ownGoal = only ? open : chosenArtists.size ? Math.ceil(open * LEAD) : 0, ownKnown = familiar.filter((c) => c.own);
-  const ownNew = Math.min(wantNew, Math.max(Math.round(ownGoal * recipe.newness), ownGoal - ownKnown.length));
-  const picks = rotate(fresh.filter((c) => chosenArtists.has(actOf(c.track))), ownNew, unheard, Infinity);
-  picks.push(...rotate(ofKnown.filter((c) => !c.done), Math.max(0, wantKnown - picks.filter((c) => c.track.knownArtist).length), unheard, cap));
+  // An artist someone picked should lead the playlist, not merely influence it: two songs in five are theirs, those kept in the list
+  // included. Several artists share these places, and take turns. New songs join in when new music was asked for, and more of them when
+  // the history holds too few. "Most songs by one artist", when set, wins over that share for known and new songs alike, unless only one
+  // artist was chosen: then it is about the others. A list of nothing but chosen artists has no such limit.
+  const own = chooseOwn(), picks = own.fresh;
+  const wantOld = Math.min(wantKnown, wantNew - picks.filter((c) => !c.track.knownArtist).length); // places left for artists they know
+  picks.push(...rotate(ofKnown.filter((c) => !c.done), Math.max(0, wantOld - picks.filter((c) => c.track.knownArtist).length), unheard, cap));
   const strangers = fresh.filter((c) => !c.track.knownArtist);
   for (const limit of [1, Math.min(cap, 2)]) picks.push(...rotate(strangers, wantNew - picks.length, unheard, limit));
   limited = false;
   picks.push(...rotate(fresh.filter((c) => !c.done), wantNew - picks.length, unheard, Math.min(cap, 2)));
   const gotNew = picks.length, byKnown = picks.filter((c) => c.track.knownArtist).length;
-  if (gotNew && profile.count && promised >= 0.5 && wantKnown > byKnown + 1) notes.push({ kind: 'few-known', wanted: wantKnown, got: byKnown });
-  const isOwn = (c) => (c.track ? chosenArtists.has(actOf(c.track)) : c.own);
-  if (ownGoal) picks.push(...rotate(ownKnown, Math.min(open - gotNew, ownGoal - picks.filter(isOwn).length), known, Infinity));
-  const gotOwn = picks.filter(isOwn).length;
-  if (gotOwn < ownGoal && !only && !recipe.beside) {
-    notes.push({ kind: 'few-own', names: recipe.seeds.filter((s) => s.type === 'artist').map((s) => s.name), wanted: ownGoal, got: gotOwn });
-  }
+  if (gotNew && profile.count && promised >= 0.5 && wantOld > byKnown + 1) notes.push({ kind: 'few-known', wanted: wantOld, got: byKnown });
+  picks.push(...own.familiar());
   if (ownShare && !recipe.beside) picks.push(...rotate(familiar.filter((c) => c.songArtist && !c.done), Math.min(open - picks.length, Math.round((open - gotNew) * ownShare)), known, cap, true));
   if (!only) picks.push(...rotate(familiar.filter((c) => !c.done), open - picks.length, known, cap));
+  own.tell();
   if (wantNew > gotNew) notes.push({ kind: 'few-new', wanted: wantNew, got: gotNew });
   if (!only && picks.length < open && !familiar.length && fresh.length) picks.push(...rotate(fresh.filter((c) => !c.done), open - picks.length, unheard, cap));
   if (picks.length < open) notes.push({ kind: 'short', wanted: length, got: length - open + picks.length, capped: familiar.some((c) => !c.done) });
   const repeats = picks.filter((c) => c.again).length;
   if (repeats) notes.push({ kind: 'repeats', count: repeats, total: picks.length });
+
+  /** The songs by chosen artists: the new ones at once, then `familiar()` for the known ones, then `tell()` when somebody falls short. */
+  function chooseOwn() {
+    if (!chosenArtists.size) return { fresh: [], familiar: () => [], tell() {} };
+    const most = chosenArtists.size > 1 && !only && cap !== DEFAULT_RECIPE.perArtist ? cap : Infinity, has = (a) => perArtist.get(a) || 0;
+    const there = () => [...chosenArtists].reduce((sum, a) => sum + has(a), 0);
+    const goal = Math.min(Math.ceil((length + (recipe.beside?.length || 0)) * (only ? 1 : LEAD)), there() + open);
+    const share = shareOut(chosenArtists, goal, most), byArtist = (list, keyOf) => Map.groupBy(list, keyOf);
+    const heard = byArtist(familiar.filter((c) => c.own), (c) => profile.artists[profile.artistOf[c.s]].key);
+    const unknown = byArtist(fresh.filter((c) => chosenArtists.has(actOf(c.track))), (c) => actOf(c.track));
+    /** One song at a time, for whoever has the fewest and may have more. */
+    const inTurns = (songs, room, trackOf, wants) => {
+      const out = [], done = new Set();
+      while (out.length < room) {
+        const next = [...chosenArtists].filter((a) => !done.has(a) && has(a) < most && wants(a)).sort((a, b) => has(a) - has(b))[0];
+        if (next === undefined) break;
+        const found = rotate(songs.get(next) || [], 1, trackOf, Infinity);
+        if (found.length) out.push(...found); else done.add(next);
+      }
+      return out;
+    };
+    const left = new Map([...share].map(([a, wanted]) => [a, Math.max(0, wanted - has(a))])), start = new Map([...chosenArtists].map((a) => [a, has(a)]));
+    const newOnes = (a) => Math.max(Math.round(left.get(a) * recipe.newness), left.get(a) - (heard.get(a)?.length || 0));
+    const picked = inTurns(unknown, wantNew, unheard, (a) => has(a) - start.get(a) < newOnes(a));
+    // What is still missing when all their known songs are in comes from new ones too, whoever has them.
+    const lacking = goal - there() - [...heard.values()].reduce((sum, list) => sum + list.length, 0);
+    picked.push(...inTurns(unknown, Math.min(lacking, wantNew - picked.length), unheard, () => true));
+    return {
+      fresh: picked,
+      familiar() {
+        const room = () => open - picks.length, first = inTurns(heard, room(), known, (a) => has(a) < share.get(a));
+        return [...first, ...inTurns(heard, Math.min(room() - first.length, goal - there()), known, () => true)];
+      },
+      tell() {
+        const artists = recipe.seeds.filter((seed) => seed.type === 'artist').map(({ name }) => ({ name, wanted: share.get(artistKey(name)), got: has(artistKey(name)) }))
+          .filter((a) => a.got < a.wanted);
+        if (!artists.length || only || recipe.beside) return;
+        const sum = (field) => artists.reduce((total, a) => total + a[field], 0);
+        notes.push({ kind: 'few-own', artists, names: artists.map((a) => a.name), wanted: sum('wanted'), got: sum('got'),
+          from: !wantNew ? 'history' : wantNew === open || !artists.some((a) => heard.has(artistKey(a.name))) ? 'new' : 'both' });
+      },
+    };
+  }
 
   function take(candidates, amount, trackOf, limit) {
     const chosen = [], list = candidates.sort((a, b) => b.score - a.score);
@@ -386,16 +436,21 @@ export function sequence(engine, slots, tracks, order, random = Math.random, ope
 
 /** Alternatives for one position: same recipe, judged by how well they sit between the two neighbours. */
 export function alternatives(engine, options, tracks, index, pool = [], amount = 5) {
-  const target = tracks[index], others = tracks.filter((_, i) => i !== index);
+  const target = tracks[index], rest = tracks.filter((_, i) => i !== index);
   const find = (beside) => compose(engine, {
     ...options, length: Math.min(200, amount * 4), locked: [], salt: (options.salt || 1) + index + 101, beside,
     newness: target?.isNew ? 1 : 0, order: 'ranked', exclude: [...(options.exclude || []), ...tracks.map((t) => t.key)],
   }, pool).tracks;
   // The rest of the playlist counts towards the limit per artist, unless that leaves nothing to offer.
-  let result = find(others);
+  let result = find(rest);
   if (!result.length) result = find([]);
   const near = [tracks[index - 1], tracks[index + 1]].filter(Boolean).map((t) => engine.index.get(t.key)).filter((s) => s !== undefined);
-  return result
+  const ranked = result
     .map((track, rank) => { const s = engine.index.get(track.key); return { track, value: (s === undefined ? 0 : near.reduce((sum, n) => sum + similarity(engine.neighbors, n, s), 0)) - rank * 0.03 }; })
-    .sort((a, b) => b.value - a.value).slice(0, amount).map((x) => x.track);
+    .sort((a, b) => b.value - a.value).map((x) => x.track);
+  // Chosen artists have their share of the list already, so they get no more than that share of the offers while there are others.
+  const chosen = new Set((options.seeds || []).filter((s) => s.type === 'artist').map((s) => artistKey(s.name)));
+  const isOwn = (track) => chosen.has(track.act ?? engine.acts.key(track.artist)), own = ranked.filter(isOwn), others = ranked.filter((t) => !isOwn(t));
+  const few = Math.max(Math.floor(amount * LEAD), amount - others.length), offered = new Set([...own.slice(0, few), ...others.slice(0, amount - Math.min(few, own.length))]);
+  return ranked.filter((track) => offered.has(track));
 }

@@ -353,22 +353,84 @@ test('a new song is never explained by one the listener has not played or chosen
     tracks: [{ artist: 'Ciara', title: 'Goodies' }] }]);
   assert.deepEqual(t.because, ['Beyoncé']);
 });
+/** Unheard songs: `by` says how many per artist. */
+const unheard = (by) => Object.entries(by).flatMap(([artist, n]) => Array.from({ length: n }, (_, i) => ({ artist, title: 'New ' + i, act: artistKey(artist),
+  key: songKey(artist, 'New ' + i), score: 1 - i / 100, because: [] })));
+const near = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => ['Near ' + i, 1]));
+const from = (...names) => names.map((name) => ({ type: 'artist', name })), countOf = (r, name) => r.tracks.filter((t) => t.artist === name).length;
+const fewOwn = (r) => r.notes.find((n) => n.kind === 'few-own');
+/** `n` songs by an artist, each played on some days, always followed by songs of others. */
+const heard = (artist, n, start = 1) => Array.from({ length: n }, (_, i) => [0, 9, 18].flatMap((more) => [[artist, 'Known ' + i, start + i + more, i],
+  ['Friend ' + (i % 12), 'Song ' + more, start + i + more, i + 4], ['Friend ' + ((i + 5) % 12), 'Song ' + (i % 4), start + i + more, i + 8]])).flat();
+
 test('a playlist from an artist has several songs by them, new ones where the history holds too few, and says when it cannot', () => {
-  const pool = [...Array.from({ length: 10 }, (_, i) => ['Portishead', 'Own ' + i]), ...Array.from({ length: 40 }, (_, i) => ['Near ' + i, 'Song'])]
-    .map(([artist, title], i) => ({ artist, title, act: artistKey(artist), key: songKey(artist, title), score: 1 - i / 100, because: i < 10 ? [] : ['Own 1'] }));
-  const seeds = [{ type: 'artist', name: 'Portishead' }], own = (r) => r.tracks.filter((t) => t.artist === 'Portishead').length;
-  const said = (r) => r.notes.find((n) => n.kind === 'few-own'), empty = build([]);
-  const all = compose(empty, { seeds, newness: 1 }, pool);
-  assert.equal(own(all), 10, 'no history'); assert.equal(all.tracks.length, 25); assert.equal(said(all), undefined);
+  const seeds = from('Portishead'), empty = build([]), all = compose(empty, { seeds, newness: 1 }, unheard({ Portishead: 10, ...near(40) }));
+  assert.equal(countOf(all, 'Portishead'), 10, 'no history'); assert.equal(all.tracks.length, 25); assert.equal(fewOwn(all), undefined);
   assert.equal(all.tracks.find((t) => t.artist === 'Portishead').reason.text, 'More by Portishead');
-  assert.deepEqual(said(compose(empty, { seeds, newness: 1 }, pool.slice(8))), { kind: 'few-own', names: ['Portishead'], wanted: 10, got: 2 });
-  // One song by them, always played with thirty others.
-  const plays = Array.from({ length: 30 }, (_, i) => [['Portishead', 'Glory Box', i + 1], ['Friend ' + i, 'Song', i + 1, 4], ['Friend ' + ((i + 1) % 30), 'Song', i + 1, 8]]).flat();
-  const e = build(plays), few = compose(e, { seeds });
-  assert.equal(own(few), 1); assert.deepEqual(said(few), { kind: 'few-own', names: ['Portishead'], wanted: 10, got: 1 });
-  assert.equal(own(compose(e, { seeds, newness: 0.5 }, pool)), 10, 'one they know and nine new ones');
-  assert.equal(said(compose(e, { seeds, onlySeeds: true })), undefined, 'a list of only their songs has its own note');
-  assert.equal(said(compose(e, {})), undefined);
+  const row = (got) => ({ artists: [{ name: 'Portishead', wanted: 10, got }], names: ['Portishead'], wanted: 10, got });
+  assert.deepEqual(fewOwn(compose(empty, { seeds, newness: 1 }, unheard({ Portishead: 2, ...near(40) }))), { kind: 'few-own', ...row(2), from: 'new' });
+  const e = build(heard('Portishead', 1).concat(heard('Other', 12)));
+  assert.deepEqual(fewOwn(compose(e, { seeds })), { kind: 'few-own', ...row(1), from: 'history' });
+  assert.deepEqual(fewOwn(compose(e, { seeds, newness: 0.5 }, unheard({ Portishead: 3, ...near(40) }))), { kind: 'few-own', ...row(4), from: 'both' });
+  const strange = compose(build(heard('Other', 12)), { seeds, newness: 0.5 }, unheard({ Portishead: 3, ...near(40) }));
+  assert.deepEqual(fewOwn(strange), { kind: 'few-own', ...row(3), from: 'new' }, 'never played, so the history is not to blame');
+  assert.equal(countOf(compose(e, { seeds, newness: 0.5 }, unheard({ Portishead: 10, ...near(40) })), 'Portishead'), 10, 'one they know and nine new ones');
+  assert.equal(fewOwn(compose(e, { seeds, onlySeeds: true })), undefined, 'a list of only their songs has its own note');
+  assert.equal(fewOwn(compose(e, {})), undefined);
+});
+test('a playlist from an artist never holds more new songs than were asked for', () => {
+  const e = build(heard('Mine', 12).concat(Array.from({ length: 30 }, (_, i) => ['Known ' + i, 'Song', i + 1]))), known = unheard(Object.fromEntries(Array.from({ length: 30 }, (_, i) => ['Known ' + i, 1])));
+  const pool = unheard({ Stranger: 10, ...near(40) }).concat(known.map((t) => ({ ...t, knownArtist: true })));
+  for (const [newness, most] of [[0.25, 6], [0.5, 13], [0.75, 19], [1, 25]]) for (const adventure of [0.15, 0.5, 0.9]) {
+    // The second artist is one they know, so there are known songs for the other places.
+    const { tracks, notes } = compose(e, { seeds: from('Stranger', 'Mine'), newness, adventure }, pool), found = tracks.filter((t) => t.isNew).length;
+    assert.ok(found <= most, `${found} new songs at ${newness}`); assert.ok(tracks.length <= 25);
+    assert.equal(notes.find((n) => n.kind === 'few-known'), undefined, 'the places taken by the chosen artist are no shortage');
+    if (newness === 1) assert.equal(countOf(compose(e, { seeds: from('Stranger'), newness, adventure }, pool), 'Stranger'), 10, 'none falls off the end');
+  }
+});
+test('songs by a chosen artist that are kept in the list count for their share', () => {
+  const e = build(heard('Mine', 14).concat(heard('Other', 12))), seeds = from('Mine'), first = compose(e, { seeds }).tracks;
+  const locked = first.map((track, index) => ({ track, index })).filter(({ track }) => track.artist === 'Mine');
+  assert.equal(locked.length, 10);
+  const again = compose(e, { seeds, locked, salt: 2 });
+  assert.equal(fewOwn(again), undefined); assert.equal(countOf(again, 'Mine'), 10);
+  const some = compose(build(heard('Mine', 5).concat(heard('Other', 12))), { seeds, locked: locked.slice(0, 3) });
+  assert.equal(fewOwn(some)?.got, countOf(some, 'Mine')); assert.equal(fewOwn(some)?.wanted, 10);
+});
+test('several chosen artists each get their share, and each is counted', () => {
+  const e = build(heard('Often', 20).concat(heard('Seldom', 6, 60), heard('Other', 12))), seeds = from('Often', 'Seldom'), both = compose(e, { seeds });
+  assert.deepEqual([countOf(both, 'Often'), countOf(both, 'Seldom')], [5, 5]); assert.equal(fewOwn(both), undefined);
+  const few = compose(e, { seeds: from('Often', 'Nobody') });
+  assert.equal(countOf(few, 'Often'), 10, 'what one cannot give, the other may');
+  assert.deepEqual(fewOwn(few), { kind: 'few-own', artists: [{ name: 'Nobody', wanted: 5, got: 0 }], names: ['Nobody'], wanted: 5, got: 0, from: 'history' });
+  const mixed = compose(e, { seeds: from('Often', 'Nobody'), newness: 0.5 }, unheard({ Often: 10, Nobody: 10, ...near(40) }));
+  assert.deepEqual([countOf(mixed, 'Often'), countOf(mixed, 'Nobody')], [5, 5]);
+  // A limit the listener set wins, for known and for new songs. With one artist chosen it is about the others.
+  for (const options of [{ newness: 0 }, { newness: 0.5 }, { newness: 1 }]) {
+    const r = compose(e, { seeds: from('Often', 'Nobody'), perArtist: 2, ...options }, unheard({ Often: 10, Nobody: 10, ...near(40) }));
+    assert.ok(countOf(r, 'Often') <= 2 && countOf(r, 'Nobody') <= 2, JSON.stringify(options));
+    assert.ok(!fewOwn(r)?.artists.some((a) => a.wanted > 2));
+  }
+  assert.equal(countOf(compose(e, { seeds: from('Often'), perArtist: 2 }), 'Often'), 10);
+});
+test('Lately and Favorites from the same artist stay different', () => {
+  // Played with one group of artists for most of a year, and with another one in the last ten days.
+  const beside = (name, days, start) => Array.from({ length: days }, (_, i) => [['Mine', 'Song ' + (i % 12), start + i, 0], [name + (i % 14), 'One', start + i, 4],
+    [name + ((i + 1) % 14), 'One', start + i, 8]]).flat();
+  const e = build(beside('Before ', 200, 30).concat(beside('Now ', 10, 1)));
+  const recent = (flavor) => compose(e, { seeds: from('Mine'), flavor }).tracks.filter((t) => t.artist.startsWith('Now')).length;
+  assert.ok(recent('lately') >= recent('favorites') + 3, `${recent('lately')} and ${recent('favorites')}`);
+});
+test('replacing a song in a playlist from an artist offers mostly others', () => {
+  const e = build(heard('Mine', 20).concat(heard('Other', 12))), recipe = { seeds: from('Mine') }, { tracks } = compose(e, recipe);
+  for (const index of [0, 5, 12, 20]) {
+    const offers = alternatives(e, recipe, tracks, index);
+    assert.ok(offers.filter((t) => t.artist === 'Mine').length <= 2, offers.map((t) => t.artist).join()); assert.equal(offers.length, 5);
+  }
+  const only = { ...recipe, onlySeeds: true, length: 8 }, list = compose(e, only).tracks;
+  const same = alternatives(e, only, list, 2);
+  assert.equal(same.length, 5); assert.ok(same.every((t) => t.artist === 'Mine'));
 });
 test('the others in a playlist from an artist are close to them, not simply favorites', () => {
   // This made-up listener goes from scene to scene, and the names say which scene an artist belongs to.
@@ -380,8 +442,19 @@ test('the others in a playlist from an artist are close to them, not simply favo
   const share = shares.reduce((a, b) => a + b, 0) / shares.length;
   assert.ok(share > 0.7, String(share));
 });
-test('a thumb speaks for other songs by the artist, most of all for new ones', () => {
-  const pool = ['A', 'B'].map((x) => ({ artist: x, title: 'New', act: artistKey(x), key: songKey(x, 'New'), score: x === 'A' ? 1 : 0.8, because: ['Song'] }));
-  const first = (artists) => compose({ ...build([]), feedback: { songs: {}, artists, shown: {} } }, { newness: 1, length: 1, order: 'ranked' }, pool).tracks[0].artist;
-  assert.equal(first({}), 'A'); assert.equal(first({ a: -1 / 3 }), 'B', 'one thumb down');
+test('a thumb speaks for other songs by the artist, a first thumb down only for its own song', () => {
+  const pool = [['A', 1], ['B', 0.8]].map(([x, score]) => ({ artist: x, title: 'New', act: artistKey(x), key: songKey(x, 'New'), score, because: ['Song'] }));
+  const top = (artists, score = 1) => compose({ ...build([]), feedback: { songs: {}, artists, shown: {} } }, { newness: 1, length: 1, order: 'ranked' },
+    pool.map((t) => (t.artist === 'A' ? { ...t, score } : t))).tracks[0].artist;
+  assert.equal(top({}), 'A'); assert.equal(top({ a: -1 / 3 }), 'A', 'one thumb down'); assert.equal(top({ a: -2 / 3 }), 'B', 'two');
+  assert.equal(top({ b: 1 / 3 }), 'B', 'one thumb up');
+  // Known songs: the artist's other songs keep their place after one thumb down and lose it after more.
+  const e = build([['Loved', 'One', 2], ['Loved', 'One', 4], ['Loved', 'One', 6], ['Next', 'Song', 2, 20], ['Next', 'Song', 4, 20]]);
+  const best = (artists) => compose({ ...e, feedback: { songs: {}, artists, shown: {} }, tuning: { spread: 0 } }, { length: 1 }).tracks[0].artist;
+  assert.equal(best({}), 'Loved'); assert.equal(best({ loved: -1 / 3 }), 'Loved'); assert.equal(best({ loved: -4 / 3 }), 'Next');
+});
+test('many old thumbs do not drown everything else', () => {
+  const pool = [['A', 0.1], ['B', 1]].map(([x, score]) => ({ artist: x, title: 'New', act: artistKey(x), key: songKey(x, 'New'), score, because: ['Song'] }));
+  const { tracks } = compose({ ...build([]), feedback: { songs: {}, artists: { a: 4 }, shown: {} } }, { newness: 1, length: 1, order: 'ranked' }, pool);
+  assert.equal(tracks[0].artist, 'B', 'a song ten times as fitting still wins');
 });
