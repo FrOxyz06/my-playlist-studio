@@ -159,11 +159,11 @@ export function createSongs({ begin, polite, json, patiently, cached, known, tog
       if (other) return other;
       if (song?.album && song.release) {
         // Nothing on the record, or the same with and without its name: Spotify's list does not know the record, and its first song may
-        // be on any collection, also when it is the only one.
+        // be on any collection. Its only one mostly is on the record, and quick, so that will do for a small place.
         const [on, any] = await Promise.all([song.album, ''].map((name) => spotifyIds([artist, plainTitle(title), name])))
           .catch(() => { sure = false; return []; });
         own = album && on?.length > 0 && on.join() !== any?.join();
-        if (any && (album ? !own : any.length > 1 && on?.join() === any.join())) {
+        if (any && (any.length > 1 ? on?.join() === any.join() || (album && !own) : album && !on?.length)) {
           // The original is known and only its picture is late. Better none now than a collection's: the page asks again. But when the
           // archive will not give it for a long time, Spotify's card stands in, and the archive is asked again another day.
           const late = stillLate(), image = await within(ARCHIVE_PATIENCE, archived(song.release).catch((error) => error), late);
