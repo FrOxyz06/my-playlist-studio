@@ -14,7 +14,7 @@ let follow = null; // hears of accounts changed elsewhere, for the page on scree
 
 /** One page of settings. `id` is the section to start at. */
 export function renderSettings(main, { id, returning, importFiles, go }) {
-  const parts = SECTIONS.filter(([name]) => state.summary.ready || (name === 'delete' ? state.playlists.length || state.draft : name !== 'taste')).map(([name, title, make]) => {
+  const parts = SECTIONS.filter(([name]) => state.summary.ready || (name === 'taste' ? putAside().length : name === 'delete' ? state.playlists.length || state.draft : true)).map(([name, title, make]) => {
     const body = h('div', { class: 'setting-list' }), node = h('section', { dataset: { name } }, h('h2', { tabIndex: -1 }, title), body);
     return { name, title, node, draw: () => make(body, { importFiles, go }) };
   });
@@ -191,16 +191,22 @@ function history(node, { importFiles }) {
     button(summary.ready && !summary.sample ? 'Import more' : 'Import history',
       async () => importFiles(await pickFile('.json,.zip', { multiple: true })), { glyph: 'upload' })));
 }
+/** Everything the person does not want suggested, in lists. */
+const putAside = () => [['Never suggest these songs', 'never', 'songs'], ['Never suggest these artists', 'never', 'artists'],
+  ['Kept out by a second “Less like this”', 'refused', 'songs'],
+  ['Songs left out of your taste', 'muted', 'songs'], ['Artists left out of your taste', 'muted', 'artists']]
+  .map(([title, group, type]) => ({ title, group, type, items: state.summary[group]?.[type] || [] })).filter((g) => g.items.length);
 function taste(node) {
-  const groups = [['Never suggest these songs', 'never', 'songs'], ['Never suggest these artists', 'never', 'artists'],
-    ['Songs left out of your taste', 'muted', 'songs'], ['Artists left out of your taste', 'muted', 'artists']]
-    .map(([title, group, type]) => ({ title, group, type, items: state.summary[group][type] })).filter((g) => g.items.length);
-  const back = async ({ group, type }, key) => { setSummary(await ask('taste', { group, type, key, on: false })); taste(node); };
+  const groups = putAside();
+  const back = async ({ group, type }, key) => {
+    setSummary(group === 'refused' ? { ...state.summary, refused: await ask('takeBack', { key }) } : await ask('taste', { group, type, key, on: false }));
+    taste(node);
+  };
   fill(node,
     groups.map((g) => h('div', {}, h('h3', {}, g.title), h('ul', { class: 'list' }, g.items.map((t) => h('li', {},
       h('span', {}, g.type === 'artists' ? artistName(t) : t.name), button('Bring back', () => back(g, t.key))))))),
     !groups.length && h('p', { class: 'hint' }, 'Songs and artists you never want suggested are listed here. Choose them from any song’s menu.'),
-    setting('Taste card', 'Up to 300 favorite songs in a file, to blend with a friend. No dates, counts or times.',
+    state.summary.ready && setting('Taste card', 'Up to 300 favorite songs in a file, to blend with a friend. No dates, counts or times.',
       button('Export taste card', async () => {
         try { download('My taste', '.playlist.json', await ask('tasteCard', { name: spotify.profile()?.display_name || 'A friend' }),
           'application/json'); }

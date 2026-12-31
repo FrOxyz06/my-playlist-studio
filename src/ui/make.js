@@ -553,7 +553,16 @@ async function swap(track, anchor) {
 function rowMenu(track, anchor) {
   const playlist = current(), i = placeOf(track, playlist), here = (run) => act(track, run, playlist);
   if (i < 0) return;
-  const say = async (value, text) => { const now = await ask('feedback', { track, value }); toast(text(now)); };
+  const know = (refused) => { state.summary = { ...state.summary, refused }; };
+  const say = async (value, text) => {
+    const { said, refused } = await ask('feedback', { track, value });
+    know(refused);
+    if (value > 0 || !refused.songs.some((t) => t.key === track.key)) return toast(text);
+    toast(`“${track.title}” stays out of new playlists from now on.`, { label: 'Undo', run: async () => {
+      know(await ask('takeBack', said));
+      toast('Taken back.');
+    } });
+  };
   const never = async (type, key, name) => {
     const summary = await ask('taste', { group: 'never', type, key, name, on: true });
     state.summary = { ...state.summary, never: summary.never };
@@ -565,8 +574,8 @@ function rowMenu(track, anchor) {
     { label: 'Go to ' + track.artist, glyph: 'artist', run: () => visit(track) },
     { label: 'Open in Spotify', glyph: 'open', run: () => open(spotifyUrl(track), '_blank', 'noopener') },
     '-',
-    { label: 'More like this', glyph: 'plus', run: () => say(1, () => 'Noted. Future playlists will lean this way.') },
-    { label: 'Less like this', glyph: 'less', run: () => say(-1, (now) => (now < -1 ? `Fewer songs by ${track.artist} from now on.` : 'Noted. This will come up less.')) },
+    { label: 'More like this', glyph: 'plus', run: () => say(1, 'Noted. Future playlists will lean this way.') },
+    { label: 'Less like this', glyph: 'less', run: () => say(-1, 'Noted. This will come up less.') },
     '-',
     { label: 'Move up', hint: 'Alt Up', disabled: !i, run: here((at) => move(at, at - 1)) },
     { label: 'Move down', hint: 'Alt Down', disabled: i === playlist.tracks.length - 1, run: here((at) => move(at, at + 1)) },
