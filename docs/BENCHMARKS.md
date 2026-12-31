@@ -232,6 +232,7 @@ From the first version of 2.0 to now. One number means there is nothing to compa
 
 | | Dream pop, metal | Jazz, rap | French, North African |
 | --- | --- | --- | --- |
+| Hidden artists that are in any of the lists, the most anyone could find | 97% | 100% | **38%** |
 | Hidden artists found, *mostly artists you've never played* | 73.5% to 78.5% | 73.5% to 91% | 29% to 34% |
 | The same by the simple rule | 70.5% | 90% | 24% |
 | The same, naming the most popular songs in the world | 0% | 0% | 0% |
@@ -257,6 +258,9 @@ From the first version of 2.0 to now. One number means there is nothing to compa
 | Worldwide hits, *mostly never played* | 9% | **5%** | 8% | **0%** |
 | Worldwide hits, *a mix of both* | 7% | **2%** | 3% | **0%** |
 
+- **For French and North African music the lists are the limit, not the order.** 2.0 finds 34% of the hidden artists where 38% can be found at all. Ten of the 20 artists are in no list of the other 19 songs. For Gims that is a matter of names: the lists call the artist Maître Gims. The lists are also short: half of them have fewer than 15 songs, where metal and dream pop have 100. Changing the order cannot help here. More or longer lists could.
+- **For music in Spanish the order loses some too.** 60% can be found and 42% are. Mon Laferte comes first in the list of one song, but artists far down several long lists of rock in Spanish count for more.
+- **Counting songs from short lists for more was tried and left out.** It was chosen on French and North African music, dream pop, metal and mixes of them, where someone with two kinds of taste got back 15% instead of 8% of the smaller one. On people not used for choosing (music in Spanish, jazz, rap and three mixes) all six then found fewer artists, by 0.8 to 3.1 points. A tighter limit per starting song, and asking up to 16 lists instead of 8, did not help either.
 - **The first list may not have this help yet.** ListenBrainz took about 17 seconds to say where 40 artists are from. The app waits 4 seconds at most, and uses the answer for the next list. When the service refuses, the order stays as it was.
 - Of the 20 French and North African songs, 16 have a list. Gims, Saad Lamjarred, ElGrandeToto and Hoba Hoba Spirit have none. The app tries up to 16 favorites, and says so when most have nothing to offer.
 - Genres cannot keep the hits out. Those of Stromae are dance-pop and electropop, the same as for Ava Max.
