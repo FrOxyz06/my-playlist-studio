@@ -25,10 +25,10 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Second rating | Done. Its ten most useful changes set the order of work |
 | Fixes from the second use by the tester, from the rating and from two reviews | In at `553a939` |
 | Playlists from an artist, thumbs up and down | In, reviewed. Measured on made-up listeners only |
-| Windows installer | Built from `a424083`, 6 of 6 checks on the program inside, version 2.0.0 seen in its Settings. Installing and updating not tested |
-| Full test | `a424083`: 379 of 379 unit tests and 76 of 76 app checks, with simulated services. One check failed first and was itself wrong: it took a placeholder for the list |
+| Windows installer | Built from `5fa41f4`, 6 of 6 checks on the program inside. Installing and updating not tested |
+| Full test | `5fa41f4`: 392 of 392 unit tests and 76 of 76 app checks, with simulated services |
 | Third rating | Done at `a424083`. Its faults set the order of work |
-| Faults from the third rating: failures taken for "none", odd covers, long gray places, large libraries, discovery outside English-language music | Running |
+| Faults from the third rating: failures taken for "none", odd covers, long gray places, album search, a pause ordered by Wikidata | In at `5fa41f4`, covered by the full test. Its speed with the real services is NOT TESTED as a whole. The lookups alone, live at `0a62cc0` with no pause met: Home 12.4 s, second start 4.9 s. Not rated again. Still open: a few odd covers, weak discovery outside English-language music, the code work the rating names |
 
 ## Decisions of this round
 
