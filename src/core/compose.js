@@ -31,8 +31,8 @@ const TUNING = {
   // From artists: closeness counts most, or the biggest favorites fill the list whoever was chosen.
   artist: { discount: 0.08, spread: 0.05, liking: 0.25 },
 };
-// The part of a playlist that is by the chosen artists: with one or two of them, and with more. So two or three get five of 25 songs each.
-const LEAD = 0.4, LEAD_OF_MANY = 0.6;
+/** The part of a playlist, and of the offers for one place in it, that is by the chosen artists. So two or three get five of 25 songs each. */
+const leadShare = (artists) => (artists > 2 ? 0.6 : 0.4);
 
 /** How many of the new songs should be by artists already in the history, for each choice of "New music comes from". */
 export function knownShare(adventure = 0.5) {
@@ -306,7 +306,7 @@ export function compose(engine, options = {}, pool = []) {
     if (!chosenArtists.size) return { fresh: [], familiar: () => [], tell() {} };
     const most = chosenArtists.size > 1 && !only && cap !== DEFAULT_RECIPE.perArtist ? cap : Infinity, has = (a) => perArtist.get(a) || 0;
     const there = () => [...chosenArtists].reduce((sum, a) => sum + has(a), 0);
-    const goal = Math.min(Math.ceil((length + (recipe.beside?.length || 0)) * (only ? 1 : chosenArtists.size > 2 ? LEAD_OF_MANY : LEAD)), there() + open);
+    const goal = Math.min(Math.ceil((length + (recipe.beside?.length || 0)) * (only ? 1 : leadShare(chosenArtists.size))), there() + open);
     const share = shareOut(chosenArtists, goal, most), byArtist = (list, keyOf) => Map.groupBy(list, keyOf);
     const heard = byArtist(familiar.filter((c) => c.own), (c) => profile.artists[profile.artistOf[c.s]].key);
     const unknown = byArtist(fresh.filter((c) => chosenArtists.has(actOf(c.track))), (c) => actOf(c.track));
@@ -464,6 +464,6 @@ export function alternatives(engine, options, tracks, index, pool = [], amount =
   // Chosen artists have their share of the list already, so they get no more than that share of the offers while there are others.
   const chosen = new Set((options.seeds || []).filter((s) => s.type === 'artist').map((s) => artistKey(s.name)));
   const isOwn = (track) => chosen.has(track.act ?? engine.acts.key(track.artist)), own = ranked.filter(isOwn), others = ranked.filter((t) => !isOwn(t));
-  const few = Math.max(Math.floor(amount * LEAD), amount - others.length), offered = new Set([...own.slice(0, few), ...others.slice(0, amount - Math.min(few, own.length))]);
+  const few = Math.max(Math.floor(amount * leadShare(chosen.size)), amount - others.length), offered = new Set([...own.slice(0, few), ...others.slice(0, amount - Math.min(few, own.length))]);
   return ranked.filter((track) => offered.has(track));
 }
