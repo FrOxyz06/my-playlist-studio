@@ -724,8 +724,35 @@ app.whenReady().then(async () => {
       };
       await online.answer(true);
     });
+    // The bad order, made on purpose: small places have the covers before the slow big ones, the archive never answers, and neither does the search for albums. On Settings, where nothing else asks for covers.
+    await click('Settings'); await until(() => document.querySelector('main h1')?.textContent === 'Settings', 'Settings');
+    assert.deepEqual(await run(async () => {
+      const { mosaics } = await import('/src/ui/covers.js'), Real = window.Image, clock = window.setTimeout, main = document.getElementById('main'), held = [], known = new Set(), color = document.createElement('canvas').getContext('2d'); color.canvas.width = color.canvas.height = 8;
+      const drawn = (look) => { color.fillStyle = look; color.fillRect(0, 0, 8, 8); return color.canvas.toDataURL(); };
+      window.setTimeout = (task, ms, ...rest) => clock(task, ms === 4000 ? 40 : ms, ...rest); // small places wait for big ones no longer than this
+      window.Image = function () {
+        const image = new Real(), src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+        Object.defineProperty(image, 'src', { get() { return src.get.call(this); }, set(address) {
+          const q = new URL(address, location.href).searchParams, [look, kind] = (q.get('title') || '').split(' '), best = q.has('best');
+          if (!q.get('artist')?.startsWith('Standin')) return src.set.call(this, address);
+          const answer = (none) => { src.set.call(this, none ? 'data:,' : drawn(look)); };
+          if (q.has('from') || (best && kind === 'stuck')) held.push(() => answer(true)); else if (best) answer(true); else if (kind === 'slow' && !known.has(address)) held.push(() => { known.add(address); answer(); }); else answer();
+        } });
+        return image;
+      };
+      let n = 0; const list = (...titles) => titles.map((title) => ({ key: 'standin ' + ++n, title, artist: 'Standin ' + (title.includes(' ') ? 'lead ' + titles[0] : n) }));
+      const looks = (tile) => [...tile.children].map((box) => { const image = box.querySelector('img'); if (!image) return ''; color.drawImage(image, 0, 0); return [...color.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((v) => Math.round(v / 255)).join(''); });
+      const filled = async (tile, from, to = 4) => { for (let i = 0; i < 120 && !looks(tile).slice(from, to).every(Boolean); i++) await new Promise((r) => clock(r, 50)); return looks(tile); };
+      const result = [], show = (...lists) => { const tiles = mosaics(lists); main.prepend(...tiles); return tiles; };
+      try {
+        const [one, other] = show(list('red slow', 'red other', 'lime', 'blue', 'cyan'), list('yellow', 'red', 'magenta', 'black')); // the other playlist was first
+        await filled(one, 1); const before = await filled(other, 1, 2); result.push(looks(one)[0], before[1]); held.splice(0).forEach((go) => go()); result.push((await filled(one, 0))[0], looks(other)[1]); one.remove(); other.remove();
+        const [same] = show(list('red slow', 'red other', 'red', 'lime', 'blue', 'cyan')); // a small place of the same playlist was first
+        await filled(same, 1); held.splice(0).forEach((go) => go()); await filled(same, 0); await new Promise((r) => clock(r, 100)); result.push(await filled(same, 0)); same.remove();
+        const [stuck] = show(list('red stuck', 'lime stuck', 'blue', 'cyan', 'yellow')); result.push((await filled(stuck, 0, 1))[0]); stuck.remove(); return result;
+      } finally { window.Image = Real; window.setTimeout = clock; held.splice(0).forEach((go) => go(true)); }
+    }), ['', '100', '100', '100', ['100', '011', '010', '001'], '100'], 'a small place that was first leaves no big one empty, and no cover is twice in one playlist');
     await click('Home'); await within(200, () => document.querySelectorAll('.tiles .mosaic > :first-child img').length >= 6, 'the big covers').catch(async (error) => {
-      // This failed once and nobody knows why, so it says what it saw.
       const seen = await run(() => [...[...document.querySelectorAll('.mosaic')].map((m) => [...m.children].map((c) => +c.classList.contains('filled')).join('')), ...performance.getEntriesByType('resource').filter((r) => r.name.includes('/api/artwork')).slice(-12).map((r) => r.responseStatus + ' ' + Math.round(r.duration) + ' ms ' + r.name.split('?')[1])]);
       throw new Error(error.message + '\n' + seen.join('\n'));
     }); await within(600, () => !document.querySelector('.mosaic:has(> .filled:first-child) .art:not(.filled)'), 'no place left plain: ten covers are enough'); await sleep(300);
