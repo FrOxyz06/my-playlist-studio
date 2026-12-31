@@ -132,7 +132,7 @@ progress::-webkit-progress-value { background: var(--accent); transition: width 
 
 main { position: relative; overflow: auto; background: var(--surface); border-top-left-radius: var(--radius-l); scrollbar-gutter: stable; container: main / inline-size; }
 main:focus { outline: 0; }
-/* The colour at the top of a page runs on behind the scrollbar: main paints it there, as tall as the page says, and slides it along. */
+/* The colour at the top of a page runs on behind the scrollbar: main paints it there, as tall as the page says. `reach` moves it along with the page. */
 @property --strip { syntax: '<color>'; inherits: false; initial-value: transparent; }
 main:has(.backdrop, .pane):not(:has(.welcome)) { --strip: oklch(from var(--top) var(--under) min(c, var(--deep)) h);
   background: linear-gradient(in srgb, var(--strip) var(--full, 100%), var(--surface)) 0 0 / 100% var(--tall, 0) repeat-x var(--surface); }
@@ -140,10 +140,6 @@ main:has(.home) { --full: 52%; }
 main:has(.studio) { --under: var(--tint-l); --deep: var(--tint-c); }
 main.turning { transition: --strip 600ms; }
 main.turning:has(.studio) { transition-duration: 400ms; }
-@supports (animation-timeline: scroll()) {
-  main:has(.backdrop, .pane) { animation: slide linear both; animation-timeline: scroll(self block); animation-range: 0 var(--gone, 0px); }
-}
-@keyframes slide { to { background-position: 0 calc(-1 * var(--gone, 0px)); } }
 .page { max-width: 1240px; margin: 0 auto; padding: 0 var(--gutter) 72px; }
 .page.wide { max-width: var(--page); }
 

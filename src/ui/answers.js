@@ -27,8 +27,8 @@ const inside = (word, text) => words(fold(text)).some((w) => mistakes(word, w, s
 export function resembling(query, found) {
   const typed = words(fold(query)), letters = typed.join('').length, joined = squash(query);
   const whole = (name) => mistakes(joined, squash(name), slips(joined.length)) <= slips(joined.length);
-  const fits = ({ title, artist }) => !/[a-z]/.test(fold(title + artist)) || [title, artist, title + artist, artist + title].some(whole)
-    || 2 * typed.filter((word) => inside(word, title + ' ' + artist)).join('').length >= letters;
+  const fits = ({ title, artist, album = '' }) => !/[a-z]/.test(fold(title + artist)) || [title, artist, album, title + artist, artist + title].some(whole)
+    || 2 * typed.filter((word) => inside(word, [title, artist, album].join(' '))).join('').length >= letters;
   return /[^\x00-\x7f]/.test(typed.join('')) || found.some(fits) ? found : [];
 }
 /**
