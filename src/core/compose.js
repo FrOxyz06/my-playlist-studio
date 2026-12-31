@@ -277,10 +277,11 @@ export function compose(engine, options = {}, pool = []) {
   const perStart = new Map(), startLimit = recipe.seeds.some((s) => s.type !== 'genre') ? Infinity : Math.ceil(wantNew / 4);
   let limited = true;
   const crowded = (track) => limited && track.via && (perStart.get(track.via) || 0) >= startLimit;
-  // An artist someone picked should lead the playlist, not merely influence it: two songs in five are theirs, three in five
-  // when there are more than two of them, those kept in the list included. Several artists share these places, and take turns. New songs join in when new music was asked for, and more of them when
-  // the history holds too few. "Most songs by one artist", when set, wins over that share for known and new songs alike, unless only one
-  // artist was chosen: then it is about the others. A list of nothing but chosen artists has no such limit.
+  // An artist someone picked should lead the playlist, not merely influence it: two songs in five are theirs, three in five when there
+  // are more than two of them, those kept in the list included. Several artists share these places, and take turns. New songs join in
+  // when new music was asked for, and more of them when the history holds too few. "Most songs by one artist", when set, wins over that
+  // share for known and new songs alike, unless only one artist was chosen: then it is about the others. A list of nothing but chosen
+  // artists has no such limit.
   const own = chooseOwn(), picks = own.fresh;
   const wantOld = Math.min(wantKnown, wantNew - picks.filter((c) => !c.track.knownArtist).length); // places left for artists they know
   picks.push(...rotate(ofKnown.filter((c) => !c.done), Math.max(0, wantOld - picks.filter((c) => c.track.knownArtist).length), unheard, cap));
