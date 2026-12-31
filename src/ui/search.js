@@ -98,7 +98,7 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
 }
 
 const from = (seed) => startWith({ seeds: [seed] });
-const songResult = (t, run) => ({ title: t.title, detail: t.artist, plays: t.plays, near: t.near, famous: t.famous, picture: () => art(t, { wait: 400 }), run });
+const songResult = (t, run) => ({ title: t.title, detail: t.onAlbum ? `${t.artist}, ${t.album}` : t.artist, plays: t.plays, near: t.near, famous: t.famous, picture: () => art(t, { wait: 400 }), run });
 const result = (item, id, choose) => h('div', { class: 'result', role: 'option', id, onClick: () => choose(item) },
   item.picture?.() || icon(item.glyph), h('span', {}, h('b', {}, item.title), item.detail && h('small', {}, item.detail)),
   item.plays ? h('em', { class: 'figures' }, plural(item.plays, 'play')) : item.keys ? h('kbd', {}, item.keys) : h('span', {}));

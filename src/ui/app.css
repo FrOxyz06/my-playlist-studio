@@ -504,6 +504,8 @@ a.button { color: inherit; text-decoration: none; }
 .album .art { display: block; width: 100%; height: auto; aspect-ratio: 1; }
 .album b, .album small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .album b { margin-top: 10px; font-weight: 600; }
+.album b { white-space: normal; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.artist-more .to-come .album b { min-height: 2.5em; }
 .album small { color: var(--ink-3); font-size: 13px; }
 .album:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .albums.few .album { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 18px; align-items: center; }
@@ -528,6 +530,7 @@ a.button { color: inherit; text-decoration: none; }
 /* Artists and genres */
 .genre-page > section, .genre-page > div > section { margin-top: 48px; }
 .genre-page > .artist-body > section { margin-top: 0; }
+.genre-page .stacked .rank { display: grid; grid-template: repeat(var(--half), auto) / repeat(2, minmax(0, 1fr)); grid-auto-flow: column; column-gap: 56px; }
 .genre-page > .page-head { align-items: center; }
 .genre-page .empty { padding: 32px 0 0; }
 .genre-rows { list-style: none; padding: 0; margin-top: 12px; }

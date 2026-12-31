@@ -654,7 +654,20 @@ app.whenReady().then(async () => {
     await run(async () => { await (await import('/src/ui/route.js')).go('artist', 'artist6'); }); await until(() => document.querySelector('.portrait a img'), 'the picture leads to Spotify'); assert.deepEqual(await run(() => [document.querySelector('.portrait a').href, document.querySelector('.credit').textContent]), ['https://open.spotify.com/artist/six', 'Picture from Spotify.']);
     await click('Artists and genres'); await until(() => document.querySelector('.people.many .person'), 'artists again');
     await run(() => [...document.querySelectorAll('.people.many .person')].find((p) => /Artist 5/.test(p.textContent)).click()); await until(() => /Photo by Jo Doe, CC BY 4.0, from Wikimedia Commons, cropped/.test(document.querySelector('.credit')?.textContent), 'credit'); assert.equal(await run(() => document.querySelector('.credit a').href), 'https://commons.wikimedia.org/wiki/File:X.jpg');
-    await click('Home'); await sleep(800); const asked = await run(() => window.photoAsked); assert.equal(new Set(asked).size, asked.length, 'nobody is asked for twice');
+    await click('Home'); await sleep(800); const asked = await run(() => window.photoAsked);
+    assert.deepEqual(await run(async () => { // their photo cannot be had at first, and is found when another place asks later
+      const { face } = await import('/src/ui/face.js'), stubbed = window.fetch, clock = window.setTimeout, main = document.getElementById('main');
+      const who = { key: 'late', name: 'Late', best: { key: 'late', artist: 'Late', title: 'Late song' } }, sleep = (ms) => new Promise((r) => clock(r, ms)), look = () => boxes.map((b) => b.classList.contains('photo'));
+      let ready = false; const boxes = [face(who, { size: '40px' }), face(who, { size: '40px' }), face(who, { size: '40px' })];
+      window.fetch = (url, ...rest) => (!String(url).startsWith('/api/artist-photo') ? stubbed(url, ...rest) : Promise.resolve(ready ? Response.json({ image: '/api/artwork?artist=Artist+5&title=Song+5', source: 'commons' }) : new Response('', { status: 503 })));
+      window.setTimeout = (f, ms, ...rest) => clock(f, ms >= 5000 ? 20 : ms, ...rest);
+      try {
+        main.prepend(boxes[0], boxes[1]); await sleep(900); boxes[1].remove(); const before = look();
+        ready = true; main.prepend(boxes[2]); await sleep(900); const after = look();
+        main.prepend(boxes[1]); await sleep(900); return [before, after, look()];
+      } finally { window.fetch = stubbed; window.setTimeout = clock; boxes.forEach((b) => b.remove()); }
+    }), [[false, false, false], [true, false, true], [true, true, true]], 'one artist, one picture, also where it was a cover or comes back');
+ assert.equal(new Set(asked).size, asked.length, 'nobody is asked for twice');
     await run(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); const i = document.querySelector('.palette input'); i.value = 'artist 5'; i.dispatchEvent(new Event('input')); }); await until(() => document.querySelector('.palette .result .face.photo img'), 'their picture in search'); await key('Escape');
     await run(async () => (await import('/src/ui/state.js')).online.set(false)); await until(() => document.querySelector('.person') && !document.querySelector('main img'), 'no pictures once offline'); await click('Make a playlist'); await until(() => document.querySelector('.track') && !document.querySelector('.loading'), 'the playlist again');
   });
@@ -843,7 +856,7 @@ app.whenReady().then(async () => {
     facts = held = true;
     try {
       await run(async () => { await (await import('/src/ui/state.js')).online.answer(true); }); await open('artist2'); await until(() => document.querySelectorAll('.plays li').length === 4, 'their own songs at once'); await open('artist3');
-      await within(300, () => document.querySelector('.artist-links a') && document.querySelector('.alike'), 'what is known already'); assert.deepEqual(await parts(), ['Similar artists', 'About Artist 3'], 'and nothing about the one before');
+      await within(300, () => document.querySelector('.artist-links a') && document.querySelector('.alike'), 'what is known already'); assert.deepEqual(await parts(), ['Albums', 'Similar artists', 'About Artist 3'], 'one order from the start, and nothing about the one before'); assert.ok(await run(() => document.querySelector('.artist-more section').matches('.to-come')), 'the albums are still looked for');
       const seen = await run(() => ({ text: document.querySelector('.artist-about p').textContent, tags: document.querySelectorAll('.artist-about b').length, source: document.querySelector('.artist-about .hint').textContent, links: [...document.querySelectorAll('.artist-more section a')].map((a) => a.href), people: [...document.querySelectorAll('.alike .person')].map((p) => p.innerText.split('\n').filter(Boolean)) }));
       assert.match(seen.text, /^A singer <b>from<\/b> somewhere/); assert.equal(seen.tags, 0, 'a text stays a text'); assert.equal(seen.source, 'From Wikipedia, shortened. CC BY-SA 4.0');
       assert.deepEqual(seen.links, ['https://en.wikipedia.org/wiki/The_Artist', 'https://creativecommons.org/licenses/by-sa/4.0/', 'https://www.the-artist.com/', 'https://www.instagram.com/theartist/']); assert.match(await run(() => document.querySelector('.artist-links').innerText), /Website \(the-artist\.com\)/); assert.deepEqual(seen.people, [['Artist 1', '120 plays'], ['Newcomer 0']]);

@@ -20,6 +20,7 @@ const FORGET = 5 * 60000; // when a failed question may be asked again. "There i
  * 2. Otherwise the cover of their most played song, whole.
  * 3. Otherwise bands in their colour. Never a letter.
  * Someone from outside the history has no song, only the `id` a service knows them by, so for them it is 1 or 3.
+ * A photo that arrives later replaces the cover wherever that artist is shown.
  * `onPhoto` hears where the photo comes from. `isNew` may refuse a cover; then one of `artist.more` is tried (see `once`).
  */
 export function face(artist, { size, onPhoto, isNew = () => true } = {}) {
@@ -34,9 +35,14 @@ async function load(box, artist, onPhoto, isNew) {
   const wanted = () => box.isConnected, asked = online.photos() && !(artist.best && isInvented(artist.best)) ? photoOf(artist, wanted) : null;
   const show = (image, kind) => { box.className = 'face ' + kind; place(box, image); };
   const quick = asked && await Promise.race([asked, new Promise((r) => setTimeout(r, PATIENCE))]);
-  const instead = !quick && artist.best && coverFor(artist, isNew, wanted).then((cover) => { if (cover && !box.classList.contains('photo')) show(cover, 'cover'); });
+  const instead = !quick && artist.best && !box.classList.contains('cover') && coverFor(artist, isNew, wanted).then((cover) => { if (cover && !box.classList.contains('photo')) show(cover, 'cover'); });
   const about = await asked, image = about && await pictures(() => loadImage(about.image), wanted);
-  if (!image || !wanted()) return instead;
+  if (!image || !wanted()) {
+    again.set(box, () => load(box, artist, onPhoto, isNew));
+    if (!box.isConnected) whenSeen(box, again.get(box)); // a kept part of a page, which may come back
+    else if (asked) without.set(artist.key, [...without.get(artist.key) || [], new WeakRef(box)]);
+    return instead;
+  }
   // Spotify wants its pictures whole. In a tall photo the face is nearer the top.
   const tall = image.naturalHeight > image.naturalWidth * 1.15;
   show(image, about.source === 'spotify' ? 'photo whole' : tall ? 'photo tall' : 'photo');
@@ -44,6 +50,15 @@ async function load(box, artist, onPhoto, isNew) {
 }
 const coverFor = ({ best, more = [] }, isNew, wanted) => insist(wanted, async () =>
   await newCover([best, ...more], isNew, wanted) || newCover([best], isNew, wanted, true));
+
+const without = new Map(); // artist → the places that show them without a photo, as far as they still exist
+/** One artist, one picture: a photo found at a later try goes to every place that shows them. */
+function tellOthers(key) {
+  const places = without.get(key) || [];
+  without.delete(key);
+  for (const place of places) { const box = place.deref(); if (box) whenSeen(box, again.get(box)); }
+}
+const again = new WeakMap(); // place → how to look for its photo once more
 
 const photos = new Map(), questions = createQueue(AT_ONCE);
 /** What the app's own service knows about a photo: { image, author, licence, licenceUrl, page, source }, or null. One question per artist. */
@@ -56,7 +71,9 @@ function photoOf({ key, name, best, id }, wanted) {
     photo.answer = find(best ? { artist: best.artist, title: best.title } : { artist: name, id }, () => online.photos() && photo.wanted.some((w) => w())).then((found) => {
       if (found === LEFT) photos.delete(key);
       if (found === FAILED) setTimeout(() => photos.delete(key), FORGET);
-      return String(found?.image).startsWith('/api/') ? found : null;
+      if (!String(found?.image).startsWith('/api/')) return null;
+      tellOthers(key);
+      return found;
     });
   }
   return photo.answer;

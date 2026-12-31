@@ -22,10 +22,8 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
   if (!online.agreed()) return;
   const shown = {}, slots = {}, here = () => node.isConnected && online.agreed();
   let data = known.get(key);
-  // On a short page the text would arrive in view before the rest. Places kept free give every artist's page the same order.
-  if (node.getBoundingClientRect().top < innerHeight) {
-    for (const part of ['albums', 'similar']) if (!data || data.pending.includes(part)) node.insertBefore(slots[part] = toCome(part), credit);
-  }
+  // The text often arrives before the rest. Places kept free give every artist's page the same order.
+  for (const part of ['albums', 'similar']) if (!data || data.pending.includes(part)) node.insertBefore(slots[part] = toCome(part), credit);
   if (data) draw();
   const end = Date.now() + PATIENCE;
   for (let i = 0; Date.now() < end && (!data || data.again); i++) {
@@ -63,7 +61,7 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
     if (part === 'albums') source.textContent = ' Album covers from the Cover Art Archive.';
     shown[part] = section;
     if (slots[part]) {
-      section.style.minHeight = slots[part].offsetHeight + 'px';
+      if (slots[part].getBoundingClientRect().top < innerHeight) section.style.minHeight = slots[part].offsetHeight + 'px';
       slots[part].replaceWith(section);
       return delete slots[part];
     }

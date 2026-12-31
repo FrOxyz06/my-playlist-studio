@@ -111,6 +111,7 @@ export async function renderGenres(main, name, returning) {
 
 const PLACES = [[1360, 9], [1200, 7], [0, 6]]; // how many people a row holds, by the width of the page
 const LINES = 3; // songs under each other
+const LONG = 12; // artists on a genre's page before the songs go above them, so no half of it is empty
 const FEW = 4; // so few people of one genre get large pictures
 
 /** A row for each leading genre. How a row is filled depends on its width, so it is drawn again when that changes. */
@@ -160,17 +161,19 @@ async function renderGenre(main, name) {
   const own = g.artists.slice(0, g.main), also = g.artists.slice(g.main), filed = (own.length ? number(also.length) + ' also' : plural(also.length, 'artist')) + ' filed under it';
   const group = (title, artists) => artists.length > 0 && h('section', {}, h('h2', {}, title), h('div', { class: 'people ' + (artists.length <= FEW ? 'large' : 'many') },
     artists.map((a) => artistLink(a, { detail: plural(a.plays, 'play') }))));
+  const long = g.artists.length > LONG, half = Math.ceil(g.songs.length / 2);
+  const songs = h('section', {}, h('h2', {}, 'Most played songs'), h('ol', { class: 'rank', vars: { '--half': half } }, g.songs.map((t, i) => h('li', {},
+    h('span', { class: 'figures' }, i + 1), listen(t), h('div', {}, h('b', {}, t.title), h('small', {}, artistName(t))),
+    h('span', { class: 'figures' }, number(t.plays))))));
   fill(main, h('div', { class: 'genre-page', vars: { '--tone': colorOf(g.artists[0].key) } },
     h('header', { class: 'genre-head' }, backdrop(colorOf(g.artists[0].key)),
       h('div', { class: 'genre-in' },  h('h1', {}, genreTitle(name)), h('p', {},
         `${percent(g.share)} of what you play: ${[own.length && plural(own.length, 'artist'), also.length && filed].filter(Boolean).join(', and ')}`),
         h('div', { class: 'actions' }, button('Make a playlist', () => make(name), { kind: 'primary' }),
           button('All genres', () => go('genres'))))),
-    h('div', { class: 'page wide artist-body' },
+    h('div', { class: 'page wide artist-body' + (long ? ' stacked' : '') }, long && songs,
       h('div', { class: 'groups' }, group('Artists', own), group((own.length ? 'Also filed under ' : 'Filed under ') + genreTitle(name), also)),
-      h('section', {}, h('h2', {}, 'Most played songs'), h('ol', { class: 'rank' }, g.songs.map((t, i) => h('li', {},
-        h('span', { class: 'figures' }, i + 1), listen(t), h('div', {}, h('b', {}, t.title), h('small', {}, artistName(t))),
-          h('span', { class: 'figures' }, number(t.plays)))))))));
+      !long && songs)));
 }
 
 async function save() {

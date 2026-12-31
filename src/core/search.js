@@ -7,16 +7,20 @@ const FEW = 3; // with fewer exact answers than this, near misses are offered as
 
 /**
  * Search songs and artists the way people type: any word order, prefixes and small mistakes allowed, loved ones first.
+ * Songs of an album that fits follow the ones that fit by themselves, marked `onAlbum`.
  * Answers that only fit with a mistake are marked `near`. Use `arrange` to show songs and artists in one list.
  */
 export function searchLibrary(engine, query, limit = 8) {
   const asked = plain(query), terms = words(asked), joined = squash(asked), { profile, library } = engine;
   if (!joined) return { songs: [], artists: [] };
   engine.songSearch ??= index(library.tracks.map((t) => [t.title, t.artist]));
+  engine.albumSearch ??= index(library.tracks.map((t) => (t.album ? [t.album, t.artist] : [])));
   engine.artistSearch ??= index(profile.artists.map((a) => [a.name]));
   const songs = exact(engine.songSearch, terms, joined), artists = exact(engine.artistSearch, terms, joined);
   const byLove = (loved) => (a, b) => loved(b) - loved(a), songLove = byLove((s) => profile.loved[s]), artistLove = byLove((a) => profile.artists[a].loved);
   songs.sort(songLove); artists.sort(artistLove);
+  const known = new Set(songs), onAlbum = new Set(exact(engine.albumSearch, terms, joined).filter((s) => !known.has(s)).sort(songLove));
+  songs.push(...onAlbum);
   const sure = { songs: songs.length, artists: artists.length };
   if (songs.length + artists.length < FEW) {
     songs.push(...near(engine.songSearch, terms, songs, songLove));
@@ -24,7 +28,7 @@ export function searchLibrary(engine, query, limit = 8) {
   }
   const mark = (i, exactOnes) => (i >= exactOnes ? { near: true } : null);
   return {
-    songs: songs.slice(0, limit).map((s, i) => ({ ...library.tracks[s], plays: profile.counted[s], ...mark(i, sure.songs) })),
+    songs: songs.slice(0, limit).map((s, i) => ({ ...library.tracks[s], plays: profile.counted[s], ...(onAlbum.has(s) && { onAlbum: true }), ...mark(i, sure.songs) })),
     artists: artists.slice(0, 4).map((a, i) => {
       const { key, name, counted } = profile.artists[a];
       return { key, name, plays: counted, ...mark(i, sure.artists) };

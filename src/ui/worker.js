@@ -342,6 +342,7 @@ const actions = {
     taste.artists[artist] = clamp((taste.artists[artist] || 0) + value / 3);
     if (value > 0) delete taste.shown[track.key];
     await saveTaste();
+    return taste.songs[track.key];
   },
   async taste({ group, type, key, name, on }) {
     const list = taste[group][type].filter((k) => k !== key);
