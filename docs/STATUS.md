@@ -24,6 +24,7 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Settings, search, *Your listening* and *Make* after the design specification | Approved, merged |
 | Second rating | Done. Its ten most useful changes set the order of work |
 | Fixes from the second use by the tester, and from the rating | Running |
+| Playlists from an artist, thumbs up and down | In, reviewed. Measured on made-up listeners only |
 | Windows installer | Built, the program inside passes 6 of 6 checks. Installing and updating not tested |
 | Full test on the final code | Later, once |
 
