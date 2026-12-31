@@ -225,6 +225,8 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .sleeve { position: relative; width: var(--cover); height: var(--cover); }
 .sleeve-face { position: absolute; inset: 0; overflow: hidden; background: var(--c-rest); border-radius: 4px; box-shadow: 0 6px 20px rgb(0 0 0 / .3); }
 .sleeve img, .sleeve .stripes { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; object-fit: cover; }
+.sleeve.waiting .stripes { display: none; }
+.sleeve.waiting .sleeve-face { background: color-mix(in oklab, var(--ink) 8%, var(--pane)); box-shadow: none; }
 .sleeve img { animation: appear var(--move); }
 /* Only ever over the bands that stand in for a cover, never over a cover. */
 .sleeve-offer { position: absolute; inset: auto 0 16px; display: grid; justify-items: center; pointer-events: none; }
@@ -269,14 +271,19 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .track-number { color: var(--ink-3); text-align: right; font-stretch: 88%; font-variant-numeric: tabular-nums; }
 .track.locked .track-number { color: var(--ink); }
 .art { position: relative; width: 44px; height: 44px; border-radius: 4px; display: block; }
-/* Three bands in the artist's colour stand in for any picture that is not there. */
-.art, .face { --hue: var(--c, var(--c-rest)); background: linear-gradient(oklch(from var(--hue) var(--tint-l) min(c, .09) h) 38%, oklch(from var(--hue) calc(var(--tint-l) - .05) min(c, .09) h) 0 68%, oklch(from var(--hue) calc(var(--tint-l) - .1) min(c, .09) h) 0); }
+/* Without a picture: the artist's colour with a note, or a person. While one is looked for: a quiet empty place. */
+.art, .face { --hue: var(--c, var(--c-rest)); --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M9 18V6l10-2v12'/%3E%3Ccircle cx='6.5' cy='18' r='2.5'/%3E%3Ccircle cx='16.5' cy='16' r='2.5'/%3E%3C/svg%3E"); background: oklch(from var(--hue) var(--tint-l) min(c, .07) h); }
+.face { --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5'/%3E%3C/svg%3E"); }
+:is(.art, .face):not(.filled, .waiting)::after { content: ''; position: absolute; inset: 0; margin: auto; width: min(46%, 72px); aspect-ratio: 1; background: oklch(from var(--hue) calc(var(--tint-l) - .3) min(c, .08) h); mask: var(--sign) center / contain no-repeat; }
+:is(.art, .face).waiting:not(.filled) { background: color-mix(in oklab, var(--ink) 8%, transparent); }
+[data-theme=dark] :is(.art, .face):not(.filled, .waiting)::after { background: oklch(from var(--hue) calc(var(--tint-l) + .3) min(c, .08) h); }
 /* A picture is shown whole. One that is not square ends sooner, with its own corners and without strips beside it. */
 :is(.art, .face).filled { background: none; }
 :is(.art, .face) img { position: absolute; inset: 0; width: 100%; height: auto; margin: auto; border-radius: 4px; }
 :is(.art, .face) .upright { width: auto; height: 100%; }
 .track-main { min-width: 0; }
-.track-main b, .track-main span, .track-why { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track-main b, .track-main span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; }
 .track-main b { font-weight: 560; }
 .track-main span { color: var(--ink-2); font-size: 13px; }
 .track-main a { color: inherit; text-decoration: none; }
@@ -314,6 +321,7 @@ main:has(.welcome) { scrollbar-gutter: auto; }
 .welcome .lead { font-size: 17px; color: var(--ink-2); }
 .welcome .actions { margin-top: 8px; }
 .welcome .actions .button { min-height: 44px; }
+.go-on { padding: 8px; background: var(--raised); }
 .welcome-other { display: grid; gap: 12px; margin-top: 20px; padding-top: 24px; border-top: 1px solid var(--line); }
 .preview-frame { position: relative; min-width: 0; margin: 40px 0 -20px; }
 .preview { position: absolute; inset: 0 auto auto 0; width: 1180px; height: 1500px; overflow: hidden; zoom: .78; container: main / inline-size; border-radius: var(--radius-l) 0 0 0; background: var(--surface); box-shadow: var(--shadow); animation: appear 400ms; }
@@ -480,7 +488,6 @@ a.button { color: inherit; text-decoration: none; }
 .artist-more .credit:not(:has(:not(:empty))) { display: none; }
 .artist-more > section { animation: appear var(--move) backwards; }
 .artist-more section > h2 { margin-bottom: 14px; }
-.artist-more .to-come :is(.art, .face) { background: var(--raised); }
 .artist-more .to-come .face { display: block; width: 100%; aspect-ratio: 1; border-radius: 4px; }
 .artist-page .artist-body { padding-bottom: 44px; }
 .albums { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 24px 20px; }

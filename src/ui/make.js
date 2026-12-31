@@ -5,7 +5,7 @@ import { artistKey, fold, songKey } from '../core/text.js';
 import { button, clock, download, duration, h, icon, iconButton, keepFocus, menu, plural, popover, segmented, select, field, toast } from './kit.js';
 import { addPlaylist, ask, catalog, colorOf, keep, nameFor, newRecipe, online, periodName, periodSelect, recentStarts, removePlaylist, saveSoon, state } from './state.js';
 import { widen } from './advice.js';
-import { inOrder } from './answers.js';
+import { inOrder, performers } from './answers.js';
 import { art } from './covers.js';
 import { artistName, visit } from './face.js';
 import { askOnline } from './lookups.js';
@@ -229,7 +229,9 @@ function options(anchor) {
 export function everywhere(query, known, late, retry) {
   const source = catalog.source(), nothing = Promise.resolve({ found: [] });
   if (state.summary.sample || query.length < 2) return { result: nothing };
-  if (!source) return { result: nothing, offer: { glyph: 'search', title: 'Search all music for “' + query + '”', detail: 'Needs online lookups', run: () => askOnline(retry) } };
+  if (!source) return { result: nothing, offer: { glyph: 'search', title: 'Search all music for “' + query + '”', detail: 'Needs online lookups', run: () => askOnline(retry, retry) },
+    hint: online.asked() && (state.summary.ready ? 'Without lookups, the search covers the music you play.'
+      : 'Without lookups you can still import your history, open a shared playlist or try the sample.') };
   const title = source === 'spotify' ? 'On Spotify' : 'All music';
   return { title, waiting: source === 'spotify' ? 'Searching Spotify' : 'Searching all music', result: (async () => {
     await new Promise((r) => setTimeout(r, 350));
@@ -242,7 +244,7 @@ export function everywhere(query, known, late, retry) {
 let quiet = false; // true while focus returns to the field after a choice: the answer is on screen, so no list covers it
 export function startField(recipe = current().recipe, pick = null) {
   const id = 'start-list', known = state.summary.ready;
-  const input = h('input', { type: 'text', role: 'combobox', autocomplete: 'off', 'aria-expanded': 'false', 'aria-controls': id, 'aria-autocomplete': 'list', 'aria-label': known ? 'Start from a song, artist or genre' : 'Start from a song', placeholder: recipe.seeds.length ? 'Add another' : known ? 'Start from a song, artist or genre' : 'Any song you like' });
+  const input = h('input', { type: 'text', role: 'combobox', autocomplete: 'off', 'aria-expanded': 'false', 'aria-controls': id, 'aria-autocomplete': 'list', 'aria-label': known ? 'Start from a song, artist or genre' : 'Start from a song or an artist', placeholder: recipe.seeds.length ? 'Add another' : known ? 'Start from a song, artist or genre' : 'Any song or artist you like' });
   const results = h('div', { class: 'results', id, role: 'listbox', hidden: true, 'aria-label': 'Suggestions' });
   let items = [], active = -1, asked = 0, skip = 0;
   const close = () => { results.hidden = true; input.setAttribute('aria-expanded', 'false'); };
@@ -278,13 +280,14 @@ export function startField(recipe = current().recipe, pick = null) {
     if (late()) return;
     const genreItem = (g) => ({ glyph: 'tag', title: g, detail: 'Genre', seed: { type: 'genre', name: g } });
     const mine = ['', [...artists.slice(0, 3).map(artistItem), ...songs.slice(0, 6).map(songItem), ...genres.map(genreItem)]];
-    const more = everywhere(query, songs, late, () => input.focus());
-    const nothing = mine[1].length || more.offer ? '' : known ? 'Nothing in your history matches “' + query + '”.' : 'Keep typing the name of a song';
+    const more = everywhere(query, songs, late, () => { input.focus(); show(); });
+    const nothing = more.offer ? more.hint : mine[1].length ? '' : known ? 'Nothing in your history matches “' + query + '”.' : 'Keep typing the name of a song';
     draw([...inOrder(query, mine), ['', more.offer ? [more.offer] : []]], more.waiting || nothing);
     mark(items.length ? 0 : -1);
     const { found, problem } = await more.result;
     if (late() || more.offer || !more.waiting) return;
     const chosen = active > 0 && items[active]; // moved to on purpose, so it stays chosen where it lands
+    if (!known) mine[1].push(...performers(query, found).map(artistItem));
     draw(inOrder(query, mine, [more.title, found.map(songItem)]), problem || (mine[1].length || found.length ? '' : 'Nothing matches “' + query + '”.'));
     mark(items.length ? Math.max(0, items.indexOf(chosen)) : -1);
   }
@@ -414,13 +417,18 @@ function placeOf(track, playlist = current()) {
   return at >= 0 ? at : tracks.findIndex((t) => t.key === track.key);
 }
 const act = (track, run, playlist = current()) => () => { const at = placeOf(track, playlist); if (at >= 0) run(at); };
+/** The reason as a row has room for it: names without what stands in brackets, and one song instead of two long ones. */
+function reasonOf({ reason, because }) {
+  const short = (text) => text.replace(/\s*[([][^)\]]*[)\]]/g, ''), text = short(reason?.text || '');
+  return text.length > 60 && reason.kind === 'new' && because?.length > 1 ? 'Goes with ' + short(because[0]) : text;
+}
 /** `cover` is the picture this song already has on screen, so it does not load again. */
 function row(track, index, cover) {
-  const locked = !!track.locked;
+  const locked = !!track.locked, why = reasonOf(track);
   const node = h('li', { class: 'track' + (locked ? ' locked' : ''), dataset: { key: track.key }, tabIndex: index ? -1 : 0, draggable: true, 'aria-label': `${index + 1}. ${track.title} by ${track.artist}. ${track.reason?.text || ''}${locked ? '. Locked' : ''}` },
     toSpotify(track, 'track-number', h('span', {}, index + 1), icon('play')), cover || listen(track),
     h('div', { class: 'track-main' }, h('b', {}, titleLink(track)), h('span', {}, artistName(track, { tabIndex: -1 }))),
-    h('span', { class: 'track-why', title: track.reason?.text }, track.isNew && h('b', { class: 'track-new' }, 'New. '), track.reason?.text || ''),
+    h('span', { class: 'track-why', title: track.reason?.text }, track.isNew && why !== 'New to you' && h('b', { class: 'track-new' }, 'New. '), why),
     h('span', { class: 'track-length figures' }, track.durationMs ? clock(track.durationMs) : ''),
     h('div', { class: 'track-actions' },
       isDraft() && iconButton(locked ? 'Unlock' : 'Lock in place (L)', locked ? 'lock' : 'unlock', act(track, toggleLock), { class: 'icon-button later', 'aria-pressed': String(locked), tabIndex: -1 }),
@@ -581,7 +589,7 @@ const attempt = (task) => async () => { try { await task(); } catch (error) { to
 const pickSong = () => openSearch({ title: 'Add a song', songsOnly: true, pick: addTrack });
 const exports = (playlist) => [
   { label: 'Share with a friend', glyph: 'friend', run: attempt(() => { download(playlist.name, '.playlist.json', encodePlaylist(playlist.name, playlist.tracks), 'application/json'); toast('Saved a file you can send. It holds song names only, none of your history.'); }) },
-  { label: 'Export as spreadsheet', glyph: 'file', run: attempt(() => download(playlist.name, '.csv', '\ufeff' + toCsv(playlist.tracks), 'text/csv')) },
+  { label: 'Export as spreadsheet', glyph: 'file', hint: 'With play counts', run: attempt(() => download(playlist.name, '.csv', '\ufeff' + toCsv(playlist.tracks), 'text/csv')) },
   { label: 'Export song links', glyph: 'file', run: attempt(() => download(playlist.name, '.txt', toLinks(playlist.tracks), 'text/plain')) },
   { label: 'Copy as text', glyph: 'file', run: attempt(async () => { await navigator.clipboard.writeText(playlist.tracks.map((t, i) => `${i + 1}. ${t.title} by ${t.artist}`).join('\n')); toast('Copied.'); }) },
 ];

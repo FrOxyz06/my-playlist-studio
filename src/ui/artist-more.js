@@ -74,7 +74,7 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
 /** The place of a part that is still being looked for, as large as that part will be. */
 function toCome(part) {
   const box = part === 'albums' ? ['albums', ROW, 'album', 'art'] : ['people alike', online.photos() ? PEOPLE : 0, 'person', 'face'];
-  const [list, n, item, picture] = box, one = () => h('div', { class: item }, h('span', { class: picture }), h('b', {}, '\u00a0'), h('small', {}, '\u00a0'));
+  const [list, n, item, picture] = box, one = () => h('div', { class: item }, h('span', { class: picture + ' waiting' }), h('b', {}, '\u00a0'), h('small', {}, '\u00a0'));
   return h('section', { class: 'to-come', 'aria-busy': 'true' },
     part === 'albums' ? h('div', { class: 'shelf-head' }, h('h2', {}, 'Albums')) : h('h2', {}, 'Similar artists'),
     h('div', { class: list, 'aria-hidden': 'true', vars: { '--n': n || 1 } }, Array.from({ length: n }, one)));
@@ -108,7 +108,7 @@ function albums({ albums: list }, name, key) {
   }
   function nodeOf(a) { if (!nodes.has(a.id)) nodes.set(a.id, album(a)); return nodes.get(a.id); }
   function album({ id, title: called, year, image }) {
-    const cover = h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(key) } }), wanted = () => cover.isConnected;
+    const cover = h('span', { class: 'art waiting', 'aria-hidden': 'true', vars: { '--c': colorOf(key) } }), wanted = () => cover.isConnected;
     whenSeen(cover, async () => {
       // Those seen without "Show all" go first, also when they come back into the line.
       const ahead = list.slice(0, ROW).some((a) => a.id === id) ? 1 : 0;
@@ -116,6 +116,7 @@ function albums({ albums: list }, name, key) {
         const cover = await arriving(covers, loadPicture(image), { wanted, ahead });
         return cover === LATE ? null : cover;
       });
+      cover.classList.remove('waiting');
       if (found) place(cover, found);
     });
     return h('a', { class: 'album', href: `https://open.spotify.com/search/${encodeURIComponent(name + ' ' + called)}/albums`,

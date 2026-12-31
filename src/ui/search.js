@@ -61,7 +61,7 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
     if (mine !== run) return;
     const again = () => openSearch({ title, songsOnly, pick, query: input.value.trim() });
     const more = everywhere(query, found.songs, late, again);
-    draw(query, found, ['', more.offer ? [more.offer] : []], more.waiting, !!more.offer);
+    draw(query, found, ['', more.offer ? [more.offer] : []], more.waiting || more.hint, !!more.offer);
     mark(items.length ? 0 : -1);
     const { found: others, problem } = await more.result;
     if (mine !== run || !more.waiting) return;

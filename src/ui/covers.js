@@ -115,13 +115,14 @@ export async function newCover(tracks, isNew, wanted, patient = false, tried = T
 }
 
 /**
- * The small square of a song. Bands in the artist's colour stand in until a cover is there.
+ * The small square of a song. It is a quiet empty place (`waiting`) while a cover is looked for, and a note in the artist's colour without one.
  * `wait` is a pause in ms, `after` something to wait for, and `isNew` may refuse a cover (see `once`).
  * `ahead` is for the leading cover of a page, and `onTry` hears what each attempt found.
  */
 export function art(track, { wait = 0, after = null, isNew = () => true, ahead = false, onTry } = {}) {
   const box = h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(track) } }), here = () => box.isConnected;
   if (!mayShow(track)) { onTry?.(null); return box; }
+  box.classList.add('waiting');
   whenSeen(box, async () => {
     // A list that changes with every letter typed only asks for what is still there after a pause.
     if (wait && online.on() && !catalog.hasCover(track)) { await new Promise((r) => setTimeout(r, wait)); if (!here()) return; }
@@ -131,6 +132,7 @@ export function art(track, { wait = 0, after = null, isNew = () => true, ahead =
       onTry?.(found);
       return found;
     });
+    box.classList.remove('waiting');
     if (image && isNew(image)) place(box, image);
   });
   return box;
@@ -138,11 +140,14 @@ export function art(track, { wait = 0, after = null, isNew = () => true, ahead =
 /** The small square of a playlist: the same cover that leads its page. */
 export function playlistArt(tracks) {
   const box = h('span', { class: 'art', 'aria-hidden': 'true', vars: tracks.length ? { '--c': colorOf(tracks[0]) } : {} });
-  if (tracks.some(mayShow)) whenSeen(box,
-    async () => {
+  if (tracks.some(mayShow)) {
+    box.classList.add('waiting');
+    whenSeen(box, async () => {
       const here = () => box.isConnected, found = await insist(here, () => leadingCover(tracks, here));
+      box.classList.remove('waiting');
       if (found) place(box, found.image);
     });
+  }
   return box;
 }
 
@@ -157,7 +162,7 @@ export function firstByEach(tracks) {
  * The big one belongs to the first artist, unless `anyLead` lets others stand in, or no song by that artist has a cover.
  */
 export function mosaics(lists, { anyLead = false } = {}) {
-  const isNew = once(), big = [], bands = (t) => h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(t) } });
+  const isNew = once(), big = [], bands = (t) => h('span', { class: mayShow(t) ? 'art waiting' : 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(t) } });
   const used = new Set(lists.map(([lead]) => artistKey(lead.artist)));
   return lists.map((tracks) => {
     const by = artistKey(tracks[0].artist), others = firstByEach(tracks).filter((t) => artistKey(t.artist) !== by);
@@ -178,7 +183,7 @@ export function mosaics(lists, { anyLead = false } = {}) {
       const quick = fill(lead, own);
       big.push(Promise.race([quick, new Promise((r) => { setTimeout(r, BIG); })]));
       // Then the cover its own page leads with.
-      quick.then((found) => found || insist(() => lead.isConnected, async () => await fill(lead, own, true) || fill(lead, tracks, false, true)));
+      quick.then((found) => found || insist(() => lead.isConnected, async () => await fill(lead, own, true) || fill(lead, tracks, false, true))).then(() => lead.classList.remove('waiting'));
     });
     return h('span', { class: 'mosaic' }, lead, small.map((t) => {
       const box = bands(t);
@@ -189,6 +194,7 @@ export function mosaics(lists, { anyLead = false } = {}) {
         // Few artists have few covers. Better one that another playlist shows too than a plain block.
         await insist(() => box.isConnected, async () =>
           await fill(box, [t, ...spare]) || fill(box, [t, ...firstByEach(tracks).filter((x) => x !== t)], false, true));
+        box.classList.remove('waiting');
       });
       return box;
     }));

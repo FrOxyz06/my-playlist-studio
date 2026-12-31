@@ -1,16 +1,17 @@
 import { spotifyUrl } from '../core/share.js';
 import { backdrop } from './backdrop.js';
-import { art, coverOf, once, toneOf } from './covers.js';
+import { art, coverOf, once, playlistArt, toneOf } from './covers.js';
 import { artistLink } from './face.js';
 import { story, tiles } from './home.js';
 import { button, h, icon, link, plural, sheet, shelf } from './kit.js';
 import { startField, startWith } from './make.js';
+import { go } from './route.js';
 import { strata } from './strata.js';
 import { ask, colorOf, setColors, state } from './state.js';
 
 /** The first screen: one clear thing to do, two other ways in, and Home as it will look. */
 export function renderWelcome(main, { importHistory, trySample }) {
-  const window = h('div', { class: 'preview', inert: true, 'aria-hidden': 'true' });
+  const window = h('div', { class: 'preview', inert: true, 'aria-hidden': 'true' }), { draft } = state;
   main.replaceChildren(h('div', { class: 'welcome' },
     h('div', { class: 'welcome-text' },
       h('h1', {}, 'Playlists from the music you have lived with'),
@@ -18,7 +19,10 @@ export function renderWelcome(main, { importHistory, trySample }) {
       h('div', { class: 'actions' }, button('Choose your history file', importHistory, { kind: 'primary', glyph: 'upload' }),
         button('How to get it', howTo)),
       h('p', { class: 'hint' }, 'A ZIP or JSON file. You can also drop it anywhere in this window.'),
-      h('div', { class: 'welcome-other' }, h('h2', {}, 'No history? Start with a song'),
+      h('div', { class: 'welcome-other' },
+        draft?.tracks.length > 0 && h('button', { type: 'button', class: 'shelf-item go-on', onClick: () => go('make') }, playlistArt(draft.tracks),
+          h('span', {}, h('b', {}, 'Go on with “' + draft.name + '”'), h('small', {}, plural(draft.tracks.length, 'song')))),
+        h('h2', {}, 'No history? Start with a song or an artist'),
         startField({ seeds: [] }, (seed) => startWith({ seeds: [seed] })),
         h('div', {}, button('Try the sample', trySample, { glyph: 'play' })))),
     h('div', { class: 'preview-frame' }, window)));

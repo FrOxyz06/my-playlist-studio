@@ -1,6 +1,7 @@
 import { DEFAULT_RECIPE, MOMENTS } from '../core/compose.js';
 import { ownName } from '../core/shelf.js';
 import { artistKey, songKey } from '../core/text.js';
+import { resembling } from './answers.js';
 import { createSpotify } from './spotify.js';
 import { day, select } from './kit.js';
 
@@ -86,7 +87,7 @@ export const catalog = {
     let found;
     if (source === 'spotify') { found = await spotify.search(query); if (found.length) found[0] = { ...found[0], famous: true }; } // Spotify puts the best known first
     else { const r = await fetch('/api/search?' + new URLSearchParams({ q: query, what: 'typed' })), data = await r.json().catch(() => ({})); if (!r.ok) throw new Error(data.error || 'The music service could not be reached.'); found = data.songs; }
-    return found.map(({ cover, ...t }) => { const key = songKey(t.artist, t.title); if (cover) covers.set(key, Promise.resolve(cover)); return { ...t, key }; }).filter((t) => !seen.has(t.key) && seen.add(t.key)).slice(0, 8);
+    return resembling(query, found).map(({ cover, ...t }) => { const key = songKey(t.artist, t.title); if (cover) covers.set(key, Promise.resolve(cover)); return { ...t, key }; }).filter((t) => !seen.has(t.key) && seen.add(t.key)).slice(0, 8);
   },
   /** Is a cover already here from a search? Showing it costs no request. */
   hasCover: (track) => covers.has(track.key),
@@ -230,6 +231,6 @@ export async function keep(playlist) {
   const saved = { ...playlist, name, id: crypto.randomUUID(), created: Date.now(), stale: false, sample: !!state.summary.sample };
   await addPlaylist(saved);
   forgetSaves(['draft']); state.draft = null;
-  await ask('deletePlaylist', { id: 'draft' });
+  if (!saved.sample) await ask('deletePlaylist', { id: 'draft' }); // beside the sample, the one in storage is the person's own
   return saved;
 }

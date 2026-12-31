@@ -12,7 +12,9 @@ export const SENT = {
   photos: 'Artist names go to Wikimedia Commons and Spotify for this. Without it, artists are shown by the cover of a song.',
 };
 
-export function askOnline(then) {
+/** `then` runs after a yes, `otherwise` when the question was left in any other way. */
+export function askOnline(then, otherwise) {
+  let agreed = false;
   const gain = (glyph, text) => h('li', {}, icon(glyph, 20), h('span', {}, text));
   const s = sheet('Look things up online?', [
     h('ul', { class: 'gains' }, gain('image', 'Covers, and artists with photos and albums'), gain('search', 'All music, and songs you have never played'),
@@ -22,7 +24,8 @@ export function askOnline(then) {
       + 'Your plays and dates never leave this computer.'),
     h('div', { class: 'sheet-actions' },
       button('Stay offline', () => { online.set(false); s.close(); }),
-      button('Turn on lookups', async () => { await online.answer(true); s.close(); then?.(); }, { kind: 'primary' }))]);
+      button('Turn on lookups', async () => { agreed = true; await online.answer(true); s.close(); then?.(); }, { kind: 'primary' }))],
+  { onClose: () => { if (!agreed) otherwise?.(); } });
 }
 
 /** Asked once of people who said yes when less was sent. Until then, and after a no, only what they agreed to is asked for. */
