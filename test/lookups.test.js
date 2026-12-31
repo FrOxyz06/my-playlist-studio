@@ -186,6 +186,21 @@ test('search: a well-known song says so, and one nobody writes about says nothin
   assert.deepEqual(found.map((t) => [t.artist, t.famous]), [['Dolly Parton', true], ['Cake', undefined], ['Broon', undefined]]);
   assert.ok(found.slice(1).every((t) => !('famous' in t)));
 });
+test('search: near words are asked for only when that is another question, and beside the listener counts', async () => {
+  const world = (names, events = []) => sources(async ({ path: p, query, body }) => {
+    if (p === '/sparql' && !query.get('query').includes('mwapi')) return rows([]);
+    if (p === '/sparql') { events.push('fame'); if (events.length > 1) { await new Promise((r) => setTimeout(r, 400)); events.push('answered'); } return rows([]); }
+    if (p.includes('acr-lookup')) return lookup(body, Object.fromEntries(names.map(([t, a], i) => [a + '|' + t, { artist: mbid(i + 1), recording: mbid(i + 50) }])));
+    if (p.includes('similar-recordings')) { events.push('counts'); return []; }
+    return names.map(([recording_name, artist_credit_name]) => ({ recording_name, artist_credit_name }));
+  });
+  for (const query of ['abba', '紅蓮華']) {
+    const events = []; await world([[query, 'One'], [query, 'Two']], events).s.search(query);
+    assert.deepEqual(events, ['fame', 'counts'], query);
+  }
+  const events = []; await world([['Quiet Thing', 'One'], ['Quiet Thing', 'Two']], events).s.search('quiet thing');
+  assert.deepEqual(events, ['fame', 'fame', 'counts', 'answered']);
+});
 test('search: a famous song whose own entry is hardly heard still comes before its covers', () => {
   const t = (artist, fame, heard) => ({ title: 'Running Up That Hill', artist, fame, heard });
   assert.deepEqual(rank('running up that hill', [t('Placebo', 1, 3764), t('Within Temptation', 6, 586), t('Kate Bush', 26, 100)]).map((s) => s.artist)[0], 'Kate Bush');

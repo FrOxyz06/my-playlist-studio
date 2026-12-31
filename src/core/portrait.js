@@ -239,11 +239,11 @@ function genreShares(engine) {
  * with their main genre only, and the page of a genre starts with the same people.
  */
 export function genreMap(engine, { amount = 6, people = 9, songs = 12 } = {}) {
-  const { artists } = engine.profile, shares = genreShares(engine);
+  const { artists } = engine.profile, shares = genreShares(engine), led = shares.filter((g) => g.main.length);
   // One artist with one song is no picture of a genre, unless that is all there is.
   const thin = (g) => g.artists.length === 1 && ownSongs(engine, g.artists[0]).length === 1;
-  const allThin = shares.every(thin), weight = (g) => g.main.reduce((sum, a) => sum + artists[a].counted, 0);
-  const chosen = new Set(shares.filter((g) => g.main.length && (allThin || !thin(g))).sort((x, y) => weight(y) - weight(x)).slice(0, amount));
+  const allThin = led.every(thin), weight = (g) => g.main.reduce((sum, a) => sum + artists[a].counted, 0);
+  const chosen = new Set(led.filter((g) => allThin || !thin(g)).sort((x, y) => weight(y) - weight(x)).slice(0, amount));
   const others = shares.filter((g) => !chosen.has(g)).map((g) => g.name);
   const leading = shares.filter((g) => chosen.has(g)).map((g) => {
     const row = g.main.slice(0, people);

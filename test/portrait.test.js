@@ -70,6 +70,10 @@ test('an empty history gives empty pages, not errors', () => {
   assert.equal(genreStory(engine, 'jazz'), null);
   assert.deepEqual(everyArtist(engine), []);
 });
+test('genres of a very small history lead, also when a genre all share is nobody’s main one', () => {
+  const { leading, others } = genreMap(build([['A', 'One', 0], ['B', 'Two', 0, 9]], { a: ['jazz', 'vocal'], b: ['soul', 'vocal'] }));
+  assert.deepEqual([leading.map((g) => g.name).sort(), others], [['jazz', 'soul'], ['vocal']]);
+});
 test('one song is enough for every page', () => {
   const engine = build([['Solo', 'Only', 0]], { solo: ['Jazz'] }), page = home(engine, today()), a = artistStory(engine, 'solo');
   assert.equal(page.today.song.title, 'Only'); assert.equal(page.today.choices, 1); assert.deepEqual(page.today.beside, []);

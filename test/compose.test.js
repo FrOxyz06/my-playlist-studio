@@ -322,6 +322,17 @@ test('an artist played once is started from songs they are known for', async () 
   assert.deepEqual(stranger.map((t) => t.title), ['Good Days']);
   assert.deepEqual(await songsBy('Nobody', [], ask), [], 'a failed search is not an error');
 });
+test('an artist with one or two songs gets enough new ones, for one search at most', async () => {
+  const titles = (from, n) => Array.from({ length: n }, (_, i) => ({ artist: 'SZA', title: 'Known ' + (from + i) })), have = titles(0, 2).map((t) => ({ ...t, key: songKey(t.artist, t.title) }));
+  const run = async (near) => {
+    let searches = 0;
+    const similar = async (t) => (t.artist === 'SZA' ? [[{ artist: 'Other', title: 'Song' }]] : [near]);
+    const songs = await songsBy('SZA', have, { similar, search: async () => { searches++; return titles(0, 14); } });
+    return [songs.length, songs[0].title, searches];
+  };
+  assert.deepEqual(await run(titles(5, 2)), [10, 'Known 5', 1], 'what neighbours play comes first, the search fills up');
+  assert.deepEqual(await run(titles(5, 10)), [10, 'Known 5', 0], 'and is not needed when they name enough');
+});
 test('one starting song does not crowd out the others, unless it was chosen', () => {
   const e = build(Array.from({ length: 6 }, (_, i) => ['Known ' + i, 'Played', i + 1]));
   const lists = Array.from({ length: 6 }, (_, i) => ({ anchor: { artist: 'Known ' + i, title: 'Played', key: songKey('Known ' + i, 'Played'),

@@ -9,7 +9,9 @@ import { askWikidata, LIKENESS, RECORDS_BY, SPOTIFY_ID } from './wikidata.js';
 
 const PATIENCE = 2500; // milliseconds. What is not here by then is named, and arrives in the background
 const SOON = 2, TIMED_OUT = 5, LATER = 30; // seconds until it makes sense to ask again
-const LISTED = 1500, RECENT = 2; // milliseconds Wikidata's list is waited for, and years in which a record may be missing from it
+const LISTED = 2000; // milliseconds Wikidata's list is waited for. Less than PATIENCE, or a slow one would hold the albums up
+const RECENT = 2; // years in which a record may be missing from that list
+const WELL_KNOWN = 0.75; // of someone's albums Wikidata must know, before one it lacks says anything
 const SLOW = 30000; // milliseconds. MusicBrainz often needs longer for a list of albums than for anything else
 const CLOSE = 12, COMPARED = 49; // artists shown, and artists looked at to find them
 const FAINT = 0.1; // of the closest artist's score. Below this, "like this one" would be a guess
@@ -95,21 +97,24 @@ export function createPage({ begin, json, patiently, cached, together }, { whoSo
   const askSoon = together(async (ids) => {
     const rows = await askWikidata(json, RECORDS_BY([...new Set(ids)]), { lane: 'page' });
     return ids.map((mb) => recordsIn(rows.filter((r) => r.mb === mb))
-      .filter((r) => r.groups.length).map(({ name, year, kind, groups }) => ({ name, year: year < Infinity ? year : null, kind, groups })));
+      .filter((r) => r.groups.length).map(({ name, year, kind, studio, groups }) => (
+        { name, year: year < Infinity ? year : null, kind, studio, groups })));
   }, { most: 10, wait: 30 });
-  const known = (id) => cached('artist-records-known', id, () => askSoon(id));
+  const known = (id) => cached('artist-records-listed', id, () => askSoon(id));
   const albumsSoon = async (id) => shown(inOrder((await known(id)).filter((r) => r.kind === 'album' && r.year && !COLLECTION.test(r.name))
     .map((r) => ({ id: r.groups[0], title: r.name, date: String(r.year), kind: 'Album' }))));
   /**
    * MusicBrainz' list. `other` marks what is no studio album of theirs: soundtracks, mixtapes, and what MusicBrainz calls an album but
-   * Wikidata does not know at all, such as a film about them. That last one only for older records, by someone whose records it does know.
+   * Wikidata does not know at all, such as a film about them. That last one only for older records, by someone whose records it knows well.
+   * What Wikidata calls a studio album is one, also when MusicBrainz adds a type.
    */
   async function albums(id) {
     const [found, listed] = await Promise.all([albumsOf(id), within(LISTED, known(id).catch(() => []), [])]);
-    const groups = new Set(listed.flatMap((r) => r.groups)), plain = found.filter((a) => a.kind === 'Album' && !a.other);
-    const sure = plain.filter((a) => groups.has(a.id)).length >= plain.length / 2, before = new Date().getFullYear() - RECENT;
+    const groups = new Set(listed.flatMap((r) => r.groups)), studio = new Set(listed.filter((r) => r.studio).flatMap((r) => r.groups));
+    const plain = found.filter((a) => a.kind === 'Album' && !a.other);
+    const sure = plain.filter((a) => groups.has(a.id)).length >= plain.length * WELL_KNOWN, before = new Date().getFullYear() - RECENT;
     const unknown = (a) => sure && plain.includes(a) && !groups.has(a.id) && a.year && a.year < before;
-    const marked = found.map((a) => (unknown(a) ? { ...a, other: true } : a));
+    const marked = found.map(({ other, ...a }, i) => ((other && !studio.has(a.id)) || unknown(found[i]) ? { ...a, other: true } : a));
     // The page turns the list round, newest first, so what stands first here comes last there.
     return shown([...marked.filter((a) => a.other), ...marked.filter((a) => !a.other)]);
   }
