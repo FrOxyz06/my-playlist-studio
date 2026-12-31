@@ -446,6 +446,10 @@ test('replacing a song in a playlist from an artist offers mostly others', () =>
     const offers = alternatives(e, recipe, tracks, index);
     assert.ok(offers.filter((t) => t.artist === 'Mine').length <= 2, offers.map((t) => t.artist).join()); assert.equal(offers.length, 5);
   }
+  // Three artists have three songs in five of the list, and of the offers.
+  const trio = build(['Mine', 'Yours', 'Hers'].flatMap((name, i) => heard(name, 14, 1 + i * 3)).concat(heard('Other', 12))), three = { seeds: from('Mine', 'Yours', 'Hers') };
+  const some = alternatives(trio, three, compose(trio, three).tracks, 5).filter((t) => three.seeds.some((s) => s.name === t.artist));
+  assert.equal(some.length, 3);
   const only = { ...recipe, onlySeeds: true, length: 8 }, list = compose(e, only).tracks;
   const same = alternatives(e, only, list, 2);
   assert.equal(same.length, 5); assert.ok(same.every((t) => t.artist === 'Mine'));

@@ -25,13 +25,14 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Second rating | Done. Its ten most useful changes set the order of work |
 | Fixes from the second use by the tester, from the rating and from two reviews | In at `553a939` |
 | Playlists from an artist, thumbs up and down | In, reviewed. Measured on made-up listeners only |
-| Windows installer | Built again from `553a939`. Installing and updating not tested |
-| Full test | `553a939`: 372 of 372 unit tests, 76 of 76 app checks, with simulated services. The run before it, on `f890f32`, failed 5 of 76: two of them led to real faults, now fixed |
-| Third rating | After a short round of real use |
+| Windows installer | Built from `a424083`, 6 of 6 checks on the program inside, version 2.0.0 seen in its Settings. Installing and updating not tested |
+| Full test | `a424083`: 379 of 379 unit tests and 76 of 76 app checks, with simulated services. One check failed first and was itself wrong: it took a placeholder for the list |
+| Third rating | Done at `a424083`. Its faults set the order of work |
+| Faults from the third rating: failures taken for "none", odd covers, long gray places, large libraries, discovery outside English-language music | Running |
 
 ## Decisions of this round
 
-- Artist pictures come from Spotify's public card, found through Wikidata, then from Wikimedia Commons with credit. They are square, because Spotify does not allow cropping.
+- Artist pictures come from Spotify's public card, found through Wikidata, then from Wikimedia Commons with credit. Spotify's are shown whole, because it does not allow cropping.
 - People who already allowed lookups are asked once before song names go to Wikidata and artist names to Wikipedia. The window keeps which text they agreed to (`studio-terms`) and tells the local service.
 - ListenBrainz's popularity service is no longer used. It started refusing programs without an account.
 - The stack of coloured genre bands from the first prototype was rejected in favour of rows of pictures.
@@ -48,7 +49,7 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 
 ## Ratings
 
-By an independent reader who may not change anything. First rating, then the second one at `aed5518`. Nothing is above 9 yet.
+By an independent reader who may not change anything. First rating, then the second one at `aed5518`. The third, at `a424083`, raised five grades and lowered none: user experience 8, error handling 8, privacy 8, regressions 8, release readiness 6. Startup is at 9, nothing is above it.
 
 | | First → second |
 | --- | --- |
