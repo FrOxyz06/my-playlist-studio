@@ -80,30 +80,43 @@ function toCome(part) {
     h('div', { class: list, 'aria-hidden': 'true', vars: { '--n': n || 1 } }, Array.from({ length: n }, one)));
 }
 
-/** A quick list comes first, the complete one later. It takes over as long as that changes no size, or nobody sees it. */
-function albums({ albums: list }, name, key) {
+const ENOUGH = 3; // studio albums that make a row by themselves
+/**
+ * One row of studio albums and what they play, and everything else behind "Show all". With few of those, the rest fills the row.
+ * A quick list comes first, the complete one later. What is in sight by then stays where it is, and the rest waits behind "Show all".
+ */
+export function albums({ albums: list }, name, key) {
+  let row = [], open = false;
   const nodes = new Map(), grid = h('div', {}), title = h('h2'), all = button('', () => {
-    all.hidden = true;
-    fill(grid, list.map(nodeOf));
-    grid.children[ROW].focus();
+    const next = row.length;
+    all.hidden = open = true;
+    row = list;
+    draw();
+    grid.children[next].focus();
   }, { kind: 'quiet' });
   const section = h('section', {}, h('div', { class: 'shelf-head' }, title, all), grid);
   section.update = (now, unseen) => {
-    const size = grid.children.length;
-    if (!now || size > ROW || (!unseen && (size < ROW || now.length < ROW))) return; // once unfolded, it stays as it is
-    list = now;
+    if (!now || open) return; // once unfolded, it stays as it is
+    list = unseen ? now : [...row, ...now.filter((a) => !row.some((b) => b.id === a.id))];
+    if (unseen) choose();
     draw();
   };
+  choose();
   draw();
   return section;
 
+  function choose() {
+    const own = list.filter((a) => !a.other);
+    row = (own.length < ENOUGH ? list : own).slice(0, ROW);
+  }
+
   function draw() {
-    grid.className = list.length < 4 ? 'albums few' : 'albums';
-    grid.style.setProperty('--n', Math.min(list.length, ROW));
-    title.textContent = list[0].kind === 'EP' ? 'EPs' : 'Albums';
-    all.hidden = list.length <= ROW;
+    grid.className = row.length < 4 ? 'albums few' : 'albums';
+    grid.style.setProperty('--n', Math.min(row.length, ROW));
+    title.textContent = row[0].kind === 'EP' ? 'EPs' : 'Albums';
+    all.hidden = list.length <= row.length;
     all.lastChild.textContent = 'Show all ' + list.length;
-    const wanted = list.slice(0, ROW).map(nodeOf);
+    const wanted = row.map(nodeOf);
     if (wanted.length !== grid.children.length || wanted.some((node, i) => node !== grid.children[i])) fill(grid, wanted);
   }
   function nodeOf(a) { if (!nodes.has(a.id)) nodes.set(a.id, album(a)); return nodes.get(a.id); }

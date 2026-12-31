@@ -68,7 +68,7 @@ export async function renderGenres(main, name, returning) {
     const nodes = found.slice(0, view.shown).map((a) => {
       const node = people.get(a.key) || artistLink(a, { detail: ' ' });
       people.set(a.key, node);
-      node.lastChild.textContent = a.genres[0] ? genreTitle(a.genres[0]) : 'No genre yet';
+      node.lastChild.textContent = a.main ? genreTitle(a.main) : 'No genre yet';
       return node;
     });
     // Someone filtered out before their picture came starts again when they return.
@@ -157,15 +157,17 @@ async function renderGenre(main, name) {
   const g = await ask('genre', { name });
   if (main.dataset.view !== 'genres ' + name) return;
   if (!g) return gone('genres');
+  const own = g.artists.slice(0, g.main), also = g.artists.slice(g.main), filed = (own.length ? number(also.length) + ' also' : plural(also.length, 'artist')) + ' filed under it';
+  const group = (title, artists) => artists.length > 0 && h('section', {}, h('h2', {}, title), h('div', { class: 'people ' + (artists.length <= FEW ? 'large' : 'many') },
+    artists.map((a) => artistLink(a, { detail: plural(a.plays, 'play') }))));
   fill(main, h('div', { class: 'genre-page', vars: { '--tone': colorOf(g.artists[0].key) } },
     h('header', { class: 'genre-head' }, backdrop(colorOf(g.artists[0].key)),
       h('div', { class: 'genre-in' },  h('h1', {}, genreTitle(name)), h('p', {},
-        `${percent(g.share)} of what you play, by ${plural(g.artists.length, 'artist')}`),
+        `${percent(g.share)} of what you play: ${[own.length && plural(own.length, 'artist'), also.length && filed].filter(Boolean).join(', and ')}`),
         h('div', { class: 'actions' }, button('Make a playlist', () => make(name), { kind: 'primary' }),
           button('All genres', () => go('genres'))))),
     h('div', { class: 'page wide artist-body' },
-      h('section', {}, h('h2', {}, 'Artists'), h('div', { class: 'people ' + (g.artists.length <= FEW ? 'large' : 'many') },
-        g.artists.map((a) => artistLink(a, { detail: plural(a.plays, 'play') })))),
+      h('div', { class: 'groups' }, group('Artists', own), group((own.length ? 'Also filed under ' : 'Filed under ') + genreTitle(name), also)),
       h('section', {}, h('h2', {}, 'Most played songs'), h('ol', { class: 'rank' }, g.songs.map((t, i) => h('li', {},
         h('span', { class: 'figures' }, i + 1), listen(t), h('div', {}, h('b', {}, t.title), h('small', {}, artistName(t))),
           h('span', { class: 'figures' }, number(t.plays)))))))));

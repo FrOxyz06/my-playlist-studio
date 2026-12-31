@@ -104,7 +104,8 @@ function playedFirst(albums, artist) {
     plays.set(name, (plays.get(name) || 0) + profile.counted[s]);
   }
   const of = (a) => plays.get(same(a.title)) || (a.heard ? 1 : 0);
-  return albums.toReversed().sort((a, b) => of(b) - of(a)); // the others newest first
+  // The others newest first, then what is no studio album. What they play is theirs, whatever the databases call it.
+  return albums.toReversed().sort((a, b) => of(b) - of(a)).map(({ other, ...a }) => (other && !of(a) ? { ...a, other } : a));
 }
 /** Played artists that have no genre yet, most played first, each with their most played songs to tell who is meant. */
 function withoutGenres(amount, skip) {
@@ -375,7 +376,12 @@ const actions = {
     return today;
   },
   artist: ({ key }) => (engine ? artistStory(engine, key) : null),
-  genreMap: () => (engine ? genreMap(engine) : { leading: [], others: [] }),
+  /** `count` is of the artists whose main genre it is, who stand first on the genre's page. */
+  genreMap() {
+    if (!engine) return { leading: [], others: [] };
+    const { leading, others } = genreMap(engine), mains = everyArtist(engine).map((a) => a.main);
+    return { leading: leading.map((g) => ({ ...g, count: mains.filter((name) => name === g.name).length })), others };
+  },
   genre: ({ name }) => (engine ? genreStory(engine, name) : null),
   overview: ({ period }) => (engine ? overview(engine, period) : null),
   suspects: () => (engine ? suspects(engine) : []),

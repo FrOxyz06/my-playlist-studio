@@ -4,7 +4,7 @@ import { encodePlaylist, spotifyUrl, toCsv, toLinks } from '../core/share.js';
 import { artistKey, fold, songKey } from '../core/text.js';
 import { button, clock, download, duration, h, icon, iconButton, keepFocus, menu, plural, popover, segmented, select, field, toast } from './kit.js';
 import { addPlaylist, ask, catalog, colorOf, keep, nameFor, newRecipe, online, periodName, periodSelect, recentStarts, removePlaylist, saveSoon, state } from './state.js';
-import { widen } from './advice.js';
+import { fewOwn, widen } from './advice.js';
 import { inOrder, performers } from './answers.js';
 import { reach } from './backdrop.js';
 import { art } from './covers.js';
@@ -160,9 +160,8 @@ const note = (glyph, text, action) => h('div', { class: 'note' }, icon(glyph), h
 function describeNote(n) {
   if (n.kind === 'stranger') return note('search', 'You have not played “' + n.name + '”, so the rest are your own favorites. New music brings songs that go with it.', button('Add new music', () => update({ newness: 0.5 })));
   if (n.kind === 'few-own') {
-    const { newness } = current().recipe, who = new Intl.ListFormat('en', { type: 'disjunction' }).format(n.names);
-    return note('search', (n.got ? 'Only ' + (n.got === 1 ? 'one song' : n.got + ' songs') + ' by ' + who + ' fit here' : 'No song by ' + who + ' fits here') + ', so others fill the rest.',
-      newness || state.summary.sample ? null : button('Add new music', () => update({ newness: 0.5 })));
+    if (!n.artists?.length) return null;
+    return note('search', fewOwn(n), n.from === 'history' && !state.summary.sample && button('Add new music', () => update({ newness: 0.5 })));
   }
   if (!state.summary.ready && n.kind === 'few-new') return null;
   if (!state.summary.ready && n.kind === 'short') return online.on() ? note('search', 'Found ' + plural(n.got, 'song') + ' of ' + n.wanted + '. Add another starting song for more.') : null;

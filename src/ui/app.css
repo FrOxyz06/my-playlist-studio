@@ -531,6 +531,7 @@ a.button { color: inherit; text-decoration: none; }
 
 /* Artists and genres */
 .genre-page > section, .genre-page > div > section { margin-top: 48px; }
+.genre-page > .artist-body > section { margin-top: 0; }
 .genre-page > .page-head { align-items: center; }
 .genre-page .empty { padding: 32px 0 0; }
 .genre-rows { list-style: none; padding: 0; margin-top: 12px; }
@@ -559,6 +560,7 @@ a.button { color: inherit; text-decoration: none; }
 .list-tools .hint { margin-left: auto; }
 .list-tools .button[aria-pressed=true] { background: var(--ink); color: var(--surface); }
 .people + div { padding-top: 24px; }
+.groups { display: grid; align-content: start; gap: 32px; min-width: 0; }
 .genre-head { position: relative; --backdrop: 100%; }
 .genre-in { position: relative; max-width: var(--page); margin: 0 auto; padding: 32px var(--gutter); }
 .genre-head p { margin: 10px 0 20px; font-size: 15px; color: var(--ink-2); }
