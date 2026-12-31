@@ -40,7 +40,7 @@ async function load(box, artist, onPhoto, isNew) {
   if (!image || !wanted()) {
     again.set(box, () => load(box, artist, onPhoto, isNew));
     if (!box.isConnected) whenSeen(box, again.get(box)); // a kept part of a page, which may come back
-    else if (asked) without.set(artist.key, [...without.get(artist.key) || [], new WeakRef(box)]);
+    else if (asked) remember(artist.key, box);
     return instead;
   }
   // Spotify wants its pictures whole. In a tall photo the face is nearer the top.
@@ -52,6 +52,15 @@ const coverFor = ({ best, more = [] }, isNew, wanted) => insist(wanted, async ()
   await newCover([best, ...more], isNew, wanted) || newCover([best], isNew, wanted, true));
 
 const without = new Map(); // artist → the places that show them without a photo, as far as they still exist
+/** Places of a page that was left go: what is kept of it asks again by itself when it comes back. */
+function remember(key, box) {
+  const here = (without.get(key) || []).filter((place) => {
+    const old = place.deref();
+    if (old && !old.isConnected) whenSeen(old, again.get(old));
+    return old?.isConnected && old !== box;
+  });
+  without.set(key, [...here, new WeakRef(box)]);
+}
 /** One artist, one picture: a photo found at a later try goes to every place that shows them. */
 function tellOthers(key) {
   const places = without.get(key) || [];

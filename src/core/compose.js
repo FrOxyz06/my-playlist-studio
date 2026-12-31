@@ -143,7 +143,7 @@ const OF_ARTIST = { known: 0.6, fresh: 1.2 }, MOST = 1.5;
 const saidOfArtist = (stored = 0) => Math.max(-MOST, Math.min(MOST, stored < 0 ? Math.min(0, stored + 1 / 3) : stored));
 
 /** A second thumb down on the same song: it stays out, unless there is nothing else or the listener keeps it. */
-const REFUSED = -2;
+export const REFUSED = -2;
 
 /** Learned adjustments: explicit choices count, and repeatedly shown songs that were never kept fade for a while. */
 function feedbackWeight(feedback, key, artist, now, byArtist) {

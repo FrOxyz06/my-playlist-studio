@@ -1,5 +1,5 @@
 import { spotifyUrl } from '../core/share.js';
-import { tellApart } from '../core/shelf.js';
+import { tellApart } from './shelf-names.js';
 import { backdrop } from './backdrop.js';
 import { art, firstByEach, mosaics, once, toneOf } from './covers.js';
 import { artistLink, artistName } from './face.js';

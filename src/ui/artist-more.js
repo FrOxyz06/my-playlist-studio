@@ -9,6 +9,7 @@ import { ask, colorOf, desktop, lookupsReady, online } from './state.js';
 const ORDER = ['albums', 'similar', 'about'];
 const ROW = 6; // albums before "Show all"
 const PEOPLE = 8;
+const SLOW = 20000; // then a place says that it takes long
 const PATIENCE = 3 * 60000, REST = 30; // how long to go on asking while the page stays open, and seconds to wait after a failure
 const covers = createQueue(2); // a line of their own: these are the slowest pictures, and must not hold up the songs
 const known = new Map(); // answers of this session, so coming Back finds the page as it was left
@@ -25,6 +26,7 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
   // The text often arrives before the rest. Places kept free give every artist's page the same order.
   for (const part of ['albums', 'similar']) if (!data || data.pending.includes(part)) node.insertBefore(slots[part] = toCome(part), credit);
   if (data) draw();
+  setTimeout(() => { for (const part of Object.keys(slots)) say(part, 'Still looking. The free databases are slow to answer.'); }, SLOW);
   const end = Date.now() + PATIENCE;
   for (let i = 0; Date.now() < end && (!data || data.again); i++) {
     if (i) await new Promise((r) => setTimeout(r, (data?.again || REST) * 1000));
@@ -37,15 +39,18 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
     known.set(key, data = answer);
     draw();
   }
-  for (const part of Object.keys(slots)) release(part);
+  for (const part of Object.keys(slots)) release(part, 'No answer this time. Open the page again later.');
 
+  /** Words instead of empty pictures. The place stays as large, so nothing below it moves. */
+  function say(part, text) {
+    slots[part].style.minHeight = slots[part].offsetHeight + 'px';
+    slots[part].lastChild.replaceWith(h('p', { class: 'hint' }, text));
+  }
   /** A place nothing came for goes, unless that would move what someone is reading below it. */
-  function release(part) {
+  function release(part, text = 'None found.') {
     const slot = slots[part], below = slot.nextElementSibling;
+    if (!below || below === credit || slot.getBoundingClientRect().top > innerHeight) slot.remove(); else say(part, text);
     delete slots[part];
-    if (!below || below === credit || slot.getBoundingClientRect().top > innerHeight) return slot.remove();
-    slot.style.minHeight = slot.offsetHeight + 'px';
-    slot.lastChild.replaceWith(h('p', { class: 'hint' }, 'None found.'));
   }
   function draw() {
     const ready = { ...data, about: data.about || (!data.pending.includes('about') && elsewhere(data).length > 0) };

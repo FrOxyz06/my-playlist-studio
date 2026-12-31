@@ -1,5 +1,5 @@
 import { spotifyUrl } from '../core/share.js';
-import { insist, leadingCover, toneOf } from './covers.js';
+import { CALM, insist, leadingCover, toneOf } from './covers.js';
 import { h } from './kit.js';
 import { stripes } from './strata.js';
 
@@ -37,6 +37,7 @@ export function sleeve(colorOf, onTone) {
         onTone(state ? tones.get(tracks[0]?.key) || 'var(--c-rest)' : plain);
       }
       const nothing = () => { if (wanted()) place(null, null, plain); }; // the cover of the list before must not stay
+      setTimeout(() => { if (root.classList.contains('waiting')) nothing(); }, CALM);
       const found = await insist(wanted, () => leadingCover(tracks, wanted, true), nothing);
       if (found && wanted()) place(found.track, found.image, plain);
     },

@@ -1,5 +1,5 @@
 import { genreTitle } from '../core/portrait.js';
-import { tellApart } from '../core/shelf.js';
+import { tellApart } from './shelf-names.js';
 import { inOrder } from './answers.js';
 import { importHistory, openShared, shortcuts, switchTheme } from './app.js';
 import { art, playlistArt } from './covers.js';

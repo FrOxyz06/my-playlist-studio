@@ -2,7 +2,7 @@
 // or ranking thousands of songs never blocks a click.
 import { forgetOldDetails } from '../core/match.js';
 import { blend } from '../core/blend.js';
-import { alternatives, compose, resolveSong, wanted } from '../core/compose.js';
+import { REFUSED, alternatives, compose, resolveSong, wanted } from '../core/compose.js';
 import { anchors, collect, ENOUGH, mergeCandidates, songsBy } from '../core/discover.js';
 import { createEngine } from '../core/engine.js';
 import { fillGenres } from '../core/fill.js';
@@ -69,17 +69,16 @@ function genreList() {
   for (const artist of engine.profile.artists) if (artist.loved) for (const g of engine.genres[artist.key] || []) count.set(g.toLowerCase(), (count.get(g.toLowerCase()) || 0) + artist.loved);
   return [...count].sort((a, b) => b[1] - a[1]).slice(0, 60).map(([name]) => name);
 }
+const known = (key) => library.tracks[engine?.index.get(key)];
+const songName = (key) => { const t = known(key); return t ? t.title + ' by ' + t.artist : taste.names[key] || key; };
 const describeTaste = (group) => ({
-  songs: taste[group].songs.map((key) => { const t = library.tracks.find((x) => x.key === key); return { key, name: t ? t.title + ' by ' + t.artist : taste.names[key] || key }; }),
+  songs: taste[group].songs.map((key) => ({ key, name: songName(key) })),
   artists: taste[group].artists.map((key) => ({ key, name: engine?.profile.artists[engine.profile.artistIndex.get(key)]?.name || taste.names[key] || key })),
 });
 
-const REFUSED = -2; // as in core/compose.js: two thumbs down keep a song out of playlists
 /** Songs kept out by a second "Less like this". */
-const refused = () => ({ artists: [], songs: Object.keys(taste.songs).filter((key) => taste.songs[key] <= REFUSED).map((key) => {
-  const t = library.tracks.find((x) => x.key === key);
-  return { key, artist: t?.artist || key.split('|')[0], name: t ? t.title + ' by ' + t.artist : taste.names[key] || key };
-}) });
+const refused = () => ({ artists: [], songs: Object.keys(taste.songs).filter((key) => taste.songs[key] <= REFUSED).map((key) => (
+  { key, artist: known(key)?.artist || key.split('|')[0], name: songName(key) })) });
 /** Adds to what was said about a song and its artist, and returns how much each really changed, so that can be taken back. */
 function say(key, act, { song, artist }) {
   const add = (list, name, value) => {
@@ -357,7 +356,7 @@ const actions = {
     const act = track.act ?? (engine || bare()).acts.key(track.artist), by = say(track.key, act, { song: value, artist: value / 3 });
     if (value > 0) delete taste.shown[track.key];
     if (value < 0 && track.title) taste.names[track.key] = track.title + ' by ' + track.artist;
-    await saveTaste();
+    try { await saveTaste(); } catch (error) { say(track.key, act, { song: -by.song, artist: -by.artist }); throw error; } // not kept, so not said
     return { said: { key: track.key, act, by }, refused: refused() };
   },
   /** Takes back one press, exactly as it counted, or with `key` alone every thumb down of that song. */
