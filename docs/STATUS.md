@@ -23,10 +23,11 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Saving to Spotify and YouTube | Approved in the fourth check, merged. Rejected twice before for losing songs added by hand. Simulated accounts only |
 | Settings, search, *Your listening* and *Make* after the design specification | Approved, merged |
 | Second rating | Done. Its ten most useful changes set the order of work |
-| Fixes from the second use by the tester, and from the rating | Running |
+| Fixes from the second use by the tester, from the rating and from two reviews | In at `553a939` |
 | Playlists from an artist, thumbs up and down | In, reviewed. Measured on made-up listeners only |
-| Windows installer | Built, the program inside passes 6 of 6 checks. Installing and updating not tested |
-| Full test on the final code | Later, once |
+| Windows installer | Built again from `553a939`. Installing and updating not tested |
+| Full test | `553a939`: 372 of 372 unit tests, 76 of 76 app checks, with simulated services. The run before it, on `f890f32`, failed 5 of 76: two of them led to real faults, now fixed |
+| Third rating | After a short round of real use |
 
 ## Decisions of this round
 
@@ -56,7 +57,7 @@ By an independent reader who may not change anything. First rating, then the sec
 | **Engineering** | frontend 6 → 7, backend 7 → 8, architecture 8 → 8, code 6 → 7, maintainability 6 → 7, performance 8 → 8, memory 6 → 7, startup 8 → 9, reliability 6 → 7, security 8 → 8, privacy 8 → 7, scalability 6 → 7, tests 7 → 8, regressions 7 → 7 |
 | **Value** | advantage 6 → 7, usefulness 6 → 7, portfolio 7 → 8, release readiness 5 → 5. User satisfaction: unverified |
 
-Privacy fell because switching lookups off and on turned a "no" to the newer lookups into a yes. It is being fixed and nothing with this fault was released.
+Privacy fell because switching lookups off and on turned a "no" to the newer lookups into a yes. Fixed since then, with a check, and nothing with this fault was released.
 
 ## Waiting for the owner
 
