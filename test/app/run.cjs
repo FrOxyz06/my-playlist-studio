@@ -878,7 +878,7 @@ app.whenReady().then(async () => {
         return [say(few), say(made('a', 'b', 'c', 'd*')), was, after, say(seen)];
       }), ['abcd ', 'abc Show all 4', 'cab ', 'cab Show all 5', 'abcd Show all 5'], 'few studio albums are filled up, and what is in sight stays');
 
-      assert.equal(await run(() => document.querySelector('.artist-page').lastElementChild.lastElementChild.textContent.trim()), 'Album covers from the Cover Art Archive.', 'credits come last');
+      assert.equal(await run(() => document.querySelector('.artist-page').lastElementChild.lastElementChild.textContent.trim()), 'Album covers from Spotify and the Cover Art Archive.', 'credits come last');
       await until(() => { document.querySelector('.albums').scrollIntoView(); return document.querySelectorAll('.album .filled').length === 6; }, 'their covers'); await click('Show all 8'); assert.equal(await run(() => document.querySelectorAll('.album').length), 8);
       slowArchive = 2500; await run(async () => { // one that takes its time is there when it arrives, not at some later try
         const { arriving, createQueue } = await import('/src/ui/queue.js'), { loadPicture } = await import('/src/ui/covers.js'), from = performance.now();
