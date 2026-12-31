@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { fillGenres } from '../src/core/fill.js';
 import { createNet } from '../server/sources/net.js';
 import { leads, plainTitle } from '../server/sources/names.js';
+import { rank } from '../server/sources/search.js';
 import { folder, lookup, mbid, picture, rows, sources, spotifyId } from './stand-ins.js';
 
 /* What the app looks up, with stand-ins for every outside service. */
@@ -170,10 +171,17 @@ test('search: the well-known original first, one line per song, typing errors fo
   const typo = await world([song('Bohemian Rapsody', 'Dusty Cowshit'), song('Bohemian Rapsody', 'Queen')], () => [famous('Bohemian Rhapsody', 'Queen', 64)]).search('bohemian rapsody');
   assert.deepEqual([typo[0].title, typo[0].artist], ['Bohemian Rhapsody', 'Queen']);
   assert.equal(typo.filter((t) => t.artist === 'Queen').length, 1);
+  const obscure = await world([song('Bohemian Rapsody', 'Dusty Cowshit')], (q) => (/rhapsody|~/.test(q) ? [famous('Bohemian Rhapsody', 'Queen', 64)]
+    : [famous('Bohemian Rapsody', 'Nobody', 1)])).search('bohemian rapsody');
+  assert.equal(obscure[0].artist, 'Queen', 'an unknown song that is spelled as typed does not end the search');
   const second = await world([song('Blinding Lights', 'Pugma Ho!')], (q) => (/blinding lights/.test(q) ? [famous('Blinding Lights', 'The Weeknd', 60)] : [])).search('blinding lihgts');
   assert.equal(second[0].artist, 'The Weeknd');
   const duet = await world([], () => [famous('Umbrella', 'JAY-Z', 30, 5), famous('Umbrella', 'Rihanna', 30, 90)]).search('umbrella');
   assert.deepEqual(duet.map((t) => t.artist), ['Rihanna']);
+});
+test('search: a famous song whose own entry is hardly heard still comes before its covers', () => {
+  const t = (artist, fame, heard) => ({ title: 'Running Up That Hill', artist, fame, heard });
+  assert.deepEqual(rank('running up that hill', [t('Placebo', 1, 3764), t('Within Temptation', 6, 586), t('Kate Bush', 26, 100)]).map((s) => s.artist)[0], 'Kate Bush');
 });
 test('search: one service failing leaves the other, both failing is an error, and nothing typed reaches a query as code', async () => {
   const one = sources(({ path: p, query }) => { if (p !== '/sparql') throw new Error('down'); assert.ok(!/["\\]\s*\}|DROP|haswbstatement:P1\b/.test(query.get('query').split('mwapi:srsearch')[1].split('haswb')[0].slice(3))); return rows([{ item: 'q', title: 'Hurt', artist: 'Nine Inch Nails', fame: 20, weight: 1 }]); });

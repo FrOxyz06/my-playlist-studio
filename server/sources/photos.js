@@ -28,6 +28,7 @@ function widthOf(bytes) {
 /** Pictures of artists, each with where it is from and who made it. */
 export function createPhotos({ begin, polite, json, cached, together, file }, { card, picture }, { whoSoon, factsOf, moreOf }) {
   const cards = new Map(); // what Spotify said, for this session only
+  const numbers = new Map(); // artist id → Spotify's numbers, for artists another answer already told about
 
   /** Spotify's card of an artist, if the name on it is one of theirs. A wrong number must never show a wrong face. */
   async function spotifyFace(ids, names) {
@@ -73,6 +74,9 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
   async function find(artist, title, sure) {
     const id = sure || (await whoSoon(artist, [title], 'covers', soon));
     if (!id) return null;
+    // Similar artists arrive with their numbers, so a page full of them needs no question about each.
+    const known = numbers.has(id) && await spotifyFace(numbers.get(id), [artist]).catch(() => null);
+    if (known && (await picture('artist:' + known.id, known.image).then(widthOf, () => TINY)) >= TINY) return known;
     let failure = null;
     const facts = await factsOf(id, 'faces').catch((error) => { failure = error; return null; }), names = [artist, ...(facts?.names || [])];
     const face = await spotifyFace(facts?.spotify || [], names).catch((error) => { failure = error; return null; });
@@ -110,6 +114,11 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
   const key = (artist, title, source, id) => [source, artist, title, id].join('\n');
   return {
     spotifyFace,
+    /** Spotify's numbers of an artist, learned on the way. */
+    numbersOf(id, list) {
+      if (list?.length) numbers.set(id, list);
+      if (numbers.size > 2000) numbers.delete(numbers.keys().next().value);
+    },
     /** Who the picture is by and where it is: { image, author, licence, licenceUrl, page, source }, or null. `id` says who is meant without a song. */
     artistPhoto: begin(async (artist, title, id = '') => {
       const photo = await find(artist, title, id);
@@ -126,6 +135,6 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
       if (photo?.source !== source) return null;
       return source === 'spotify' ? picture('artist:' + photo.id, photo.image) : commonsImage(photo);
     }),
-    forgetPhotos: () => { cards.clear(); shown.clear(); },
+    forgetPhotos: () => { cards.clear(); numbers.clear(); shown.clear(); },
   };
 }

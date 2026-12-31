@@ -45,8 +45,8 @@ test('artist page: text with its licence, albums in order, close artists and off
   assert.deepEqual([page.id, page.name, page.pending, page.again], [PRINCE, 'Prince', [], null]);
   assert.deepEqual(page.about, { text: 'Prince was an American singer. He was great.', page: 'https://en.wikipedia.org/wiki/Prince_(musician)',
     source: 'Wikipedia', shortened: true, licence: 'CC BY-SA 4.0', licenceUrl: 'https://creativecommons.org/licenses/by-sa/4.0/' });
-  assert.deepEqual(page.albums.map((a) => [a.title, a.year]), [['For You', 1978], ['Purple Rain', 1984]], 'once each, and none without a date when others have one');
-  assert.equal(page.albums[0].image, '/api/album-cover?id=' + mbid(31));
+  assert.deepEqual(page.albums.map((a) => [a.title, a.year]), [['Purple Rain', 1984], ['For You', 1978]], 'the soundtrack before the studio albums, once each, and none without a date when others have one');
+  assert.equal(page.albums[1].image, '/api/album-cover?id=' + mbid(31));
   assert.deepEqual(page.similar.map((a) => a.name).sort(), ['Funk Band', 'Soloist', 'Stevie'],
     'nobody without a shared genre, no member of a band on the list, and nobody known only as a member');
   assert.deepEqual(page.links[0], { kind: 'website', label: 'Website (prince.com)', url: 'https://www.prince.com/' });
@@ -54,6 +54,29 @@ test('artist page: text with its licence, albums in order, close artists and off
   const before = count('');
   await s.artistPage('Prince', { titles: ['Kiss'] });
   assert.equal(count(''), before, 'all of it is remembered');
+});
+test('artist page: only studio albums stand in front; soundtracks and what nobody else knows as an album come last', async () => {
+  const known = (n, name, year) => by(n, name, year + '-01-01T00:00:00Z', 'Q208569'), old = new Date().getFullYear() - 5, now = new Date().getFullYear();
+  const list = [group(50, 'First', '1990'), group(51, 'Second', '1995'), group(52, 'Film', '2001', ['Soundtrack']), group(53, 'Street', '2002', ['Mixtape/Street']),
+    group(54, 'A video', String(old)), group(55, 'Just out', String(now)), group(56, 'On Stage', '1999', ['Live'])];
+  const albums = async (soon) => (await world({ albums: () => ({ 'release-groups': list }), soon }).s.artistPage('Prince', { titles: ['Kiss'] })).albums;
+  const told = await albums(() => rows([known(50, 'First', 1990), known(51, 'Second', 1995), by(52, 'Film', '2001-01-01T00:00:00Z', 'Q4176708')]));
+  assert.deepEqual(told.filter((a) => a.other).map((a) => a.title), ['Film', 'Street', 'A video'], 'the page turns the list round, so these come last there');
+  assert.deepEqual(told.map((a) => a.title), ['Film', 'Street', 'A video', 'First', 'Second', 'Just out']);
+  const unsure = await albums(() => rows([known(50, 'First', 1990)]));
+  assert.deepEqual(unsure.filter((a) => a.other).map((a) => a.title), ['Film', 'Street'], 'a list that knows few of them settles nothing');
+  const silent = await albums(() => new Response('{}', { status: 500 }));
+  assert.deepEqual(silent.filter((a) => a.other).map((a) => a.title), ['Film', 'Street']);
+});
+test('artist page: a similar artist is pictured without another question about them', async () => {
+  const { s, count } = world({ card: ({ query }) => ({ title: /artist\/(\w+)/.exec(query.get('url'))[1] === spotifyId('stevie') ? 'Stevie' : 'Prince',
+    thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' }),
+  likeness: () => rows([[PRINCE, 'genre', 'soul'], [mbid(12), 'genre', 'soul'], [mbid(12), 'spotify', spotifyId('stevie')]].map(([mb, what, value]) => ({ mb, what, value }))) });
+  const page = await s.artistPage('Prince', { titles: ['Kiss'] });
+  assert.deepEqual(page.similar, [{ id: mbid(12), name: 'Stevie' }]);
+  const asked = count('/sparql'), slow = count('musicbrainz.org');
+  assert.equal((await s.artistPhoto('Stevie', '', mbid(12))).source, 'spotify');
+  assert.deepEqual([count('/sparql'), count('musicbrainz.org')], [asked, slow]);
 });
 test('artist page: albums that hold the songs sent are marked, from what is known already', async () => {
   const record = (name, group) => ({ n: 0, mb: PRINCE, r: 'Q' + group, name, date: '1984-01-01', born: '1984-01-01', group: mbid(group) });
@@ -80,7 +103,7 @@ test('artist page: a slow or failing service costs only its own part, which is n
   assert.deepEqual(page.albums.map((a) => [a.title, a.year]), [['Only There', 1979], ['Purple Rain', 1984]], 'what Wikidata knows, until MusicBrainz answers');
   s.stop(); up = true;
   const next = await s.artistPage('Prince', { titles: ['Kiss'] });
-  assert.deepEqual([next.pending, next.about, next.albums.map((a) => a.title)], [[], null, ['For You', 'Purple Rain']], 'then its list alone');
+  assert.deepEqual([next.pending, next.about, next.albums.map((a) => a.title)], [[], null, ['Purple Rain', 'For You']], 'then its list alone');
 });
 test('artist page: a resting service says when to come back', async () => {
   const { s } = world({ similar: () => new Response('{}', { status: 429, headers: { 'Retry-After': '120' } }) });
