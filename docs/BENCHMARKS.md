@@ -170,7 +170,7 @@ Played later, after pressing 0 to 6 times, over all ten months of the sample (*F
 
 ## A playlist from an artist
 
-Two songs in five should be by the artist, the others by close ones. Several artists share those places. In the made-up listeners it is known which scene an artist belongs to.
+Two songs in five should be by the artist, the others by close ones. Two artists share those places. Three or more share three songs in five, so two or three artists get five songs each. In the made-up listeners it is known which scene an artist belongs to.
 
 | Others that are of the same scene | Before | Now |
 | --- | --- | --- |
@@ -181,6 +181,17 @@ Two songs in five should be by the artist, the others by close ones. Several art
 Overall favorites used to outweigh closeness. When the history holds too few songs by the artist and new music is on, new ones by the artist fill the gap. When there are still too few, the result says so. Songs the listener keeps in the list count. LIVE, without a history: Portishead gave 10 songs of their own out of 25, and 1 before.
 
 How often the others are played matters less here than elsewhere, so *Favorites* and *Lately* could end up the same. They do not: for a listener who spent most of a year with one group of artists and the last ten days with another, 3 of 15 songs are by the new group in *Favorites* and 7 in *Lately*. At full strength it is 2 and 5. In the made-up listeners the two lists share 95% (sample), 90% (explorer) and 72% (phases) of the other artists' songs, and 99%, 90% and 83% at full strength.
+
+Whether that share should grow with the number of artists was tried on four versions of the sample and the explorer, and checked on six others. *Close* means of the same scene as one of the chosen artists.
+
+| Others that are close, on the six others | 10 of 25 theirs | 15 of 25 | Difference per list |
+| --- | --- | --- | --- |
+| Three artists of one scene, sample | 26% | 36% | +9.8 ± 7 |
+| Three of different scenes, sample | 64% | 69% | +5.1 ± 9 |
+| Three of one scene, explorer | 84% | 86% | +2.0 ± 7 |
+| Three of different scenes, explorer | 71% | 89% | +17.8 ± 10 |
+
+Part of this is simple: fewer others means only the closest are left. The price is variety, 10 to 13 artists on a list instead of 14 to 17. For two artists the gain was clear in one of the four cases only, so they keep ten.
 
 ## Thumbs up and down
 
@@ -206,6 +217,7 @@ Made-up listeners whose taste is known rate up to five songs of a list and press
 | The most, up | +146% | +505% |
 | The most, down | -59% | -83% |
 
+- The song itself moves to the end after one thumb down, in any order. After a second it stays out of every list, unless there is nothing else or the listener keeps it.
 - One thumb down is about that song only, so it does not weaken an artist someone loves. The most is reached after five thumbs up or six down. Without a limit, twelve old thumbs up counted 121 times for new songs.
 - That caution has a price: before both rules the gains were +0.05 for new songs and +0.04 to +0.05 for known ones. Before thumbs spoke for the artist at all, they were 0.01 or less.
 - **The gain is real but small.** For someone whose taste has nothing to do with artists, known songs get slightly worse.
