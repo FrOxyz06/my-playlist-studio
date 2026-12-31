@@ -11,8 +11,9 @@ import { createSongs } from './sources/songs.js';
  * account; Last.fm joins in when the user adds a key. Every answer is cached on disk except Spotify's pictures and what someone typed,
  * every host is paced, and a failure is never taken for "nothing found".
  */
-export function createSources({ loadLastfmKey = async () => null, ...options }) {
-  const net = createNet(options), songs = createSongs(net), artists = createArtists(net, songs), photos = createPhotos(net, songs, artists);
+export function createSources({ loadLastfmKey = async () => null, keepAfter, ...options }) {
+  const net = createNet(options), songs = createSongs(net, { keepAfter });
+  const artists = createArtists(net, songs), photos = createPhotos(net, songs, artists);
   const { similar } = createDiscovery(net, { ...songs, loadLastfmKey }), { search } = createSearch(net, songs);
   const { artistPage } = createPage(net, artists, photos, songs);
   return {

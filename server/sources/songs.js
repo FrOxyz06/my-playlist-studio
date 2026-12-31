@@ -14,9 +14,11 @@ const ARCHIVE = 'coverartarchive.org';
 const ALBUM_PATIENCE = 3000, ARCHIVE_PATIENCE = 4000, RECORD_PATIENCE = 3000, HEAD_START = 1500;
 const IN_SIGHT = 24; // songs at the start of a list whose covers are on screen, at most
 const MOMENT = 10000; // milliseconds in which a cover that is not certain is not looked for again
+const PATIENT = 25000; // milliseconds. The archive sometimes needs more than ten seconds, and giving up starts it all over
+const KEPT = 40; // free copies fetched in one session, for the next start
 
 /** Which song is meant, which one it is on Spotify, and its cover. */
-export function createSongs({ begin, polite, json, patiently, cached, known, together, file }) {
+export function createSongs({ begin, polite, json, patiently, cached, known, together, file }, { keepAfter = 3000 } = {}) {
   const images = new Map(), firstRecordOf = createRecords({ patiently, cached, together });
 
   /** What the databases know about up to 50 songs. Covers on screen have a line of their own, ahead of background work. */
@@ -244,12 +246,12 @@ export function createSongs({ begin, polite, json, patiently, cached, known, tog
     return found ? fs.readFile(target).catch(() => null) : null;
   }
   /** The cover of an album, by the id MusicBrainz gives to all its editions together. In the background, unless a song on screen needs it. */
-  async function albumCover(id, lane = '') {
+  async function albumCover(id, lane = '', limit = undefined) {
     if (!MBID.test(id)) throw new Error('Not an id');
     const target = file('covers', 'album ' + id, '.jpg');
     try { return await fs.readFile(target); } catch { /* not cached yet */ }
     const bytes = await cached('album-cover', id, async () => {
-      const found = await archivePicture('release-group/' + id, lane);
+      const found = await archivePicture('release-group/' + id, lane, limit);
       if (!found) return null;
       await fs.mkdir(path.dirname(target), { recursive: true });
       await fs.writeFile(target, found);
@@ -257,21 +259,57 @@ export function createSongs({ begin, polite, json, patiently, cached, known, tog
     });
     return bytes ? fs.readFile(target).catch(() => null) : null;
   }
-  async function archivePicture(what, lane = 'covers') {
-    const response = await polite('https://' + ARCHIVE + '/' + what + '/front-250', { lane });
+  async function archivePicture(what, lane = 'covers', limit = undefined) {
+    const response = await polite('https://' + ARCHIVE + '/' + what + '/front-250', { lane, limit });
     if (response.status === 404) return null;
     if (!response.ok || !/^image\/(jpeg|png)/.test(response.headers.get('Content-Type') || '')) throw new Error('No image');
     return readBytes(response, 2_000_000);
   }
 
+  const cards = new Map(); // record → its name and numbers at Spotify, as the list of an artist's albums gave them
+  function cardsOf(group, name, ids) {
+    if (ids?.length) cards.set(group, { name, ids });
+    if (cards.size > 5000) cards.delete(cards.keys().next().value);
+  }
+  /** The cover of an album on an artist's page. Spotify's takes a moment, the archive's 2 to 20 seconds. */
+  async function albumArtwork(id) {
+    if (!MBID.test(id)) throw new Error('Not an id');
+    const { name, ids } = cards.get(id) || {}, what = ids && await onSpotify(squash(name), ids).catch(() => null);
+    return (what && await picture(what).catch(() => null)) || albumCover(id, 'page', PATIENT);
+  }
+
+  let keeping = Promise.resolve();
+  const kept = new Set();
+  /** Fetches the archive's picture of a record for the next start, because Spotify's may not be kept. One at a time, with pauses. */
+  function keep(group) {
+    if (kept.has(group) || kept.size >= KEPT) return;
+    kept.add(group);
+    keeping = keeping.then(() => new Promise((r) => { setTimeout(r, keepAfter).unref(); })).then(() => albumCover(group, '', PATIENT)).catch(() => {});
+  }
+  /** The picture for a cover that was chosen. For a record, its free copy is there at once if it was kept. */
+  async function pictureOf(artist, title, what) {
+    const [from, id] = what.split(':');
+    if (from === 'archive') return archived(id);
+    if (from === 'group') return albumCover(id, 'covers');
+    const record = from === 'album' && await known('first-record', artist + '\n' + plainTitle(title));
+    const group = record?.albums?.includes(id) && record.groups[0];
+    const copy = group && !images.has(what) && await fs.readFile(file('covers', 'album ' + group, '.jpg')).catch(() => null);
+    if (copy) return copy;
+    const bytes = await picture(what);
+    if (group && bytes) keep(group);
+    return bytes;
+  }
+
   return {
-    identify, alsoFiledAs, card, picture, recordsKnown,
+    identify, alsoFiledAs, card, picture, recordsKnown, cardsOf,
     /** Which song this is, for a search: what someone typed leaves no trace, so nothing is written down. */
     recognise: (artist, title) => lines.search([artist, plainTitle(title)]),
-    albumCover: begin((id) => albumCover(id, 'page')),
+    albumCover: begin(albumArtwork),
     spotifyUri: begin(spotifyUri),
     /** Finds out about a whole list at once, because its covers are then asked for only a few at a time. */
     prepare: begin((songs) => Promise.allSettled(songs.map(async ([artist, title], i) => {
+      // What is known from last time only has to be fetched, all of it at once.
+      if (i < IN_SIGHT) known('cover-of', artist + '\n' + title).then((what) => what && pictureOf(artist, title, what)).catch(() => {});
       const record = firstRecordOf(artist, title).catch(() => null);
       // The covers that take longest, those of records without an address at Spotify, are begun before their turn on the page.
       record.then((found) => found && !found.albums.length && i < IN_SIGHT && byRecord(artist, title)).catch(() => {});
@@ -283,8 +321,7 @@ export function createSongs({ begin, polite, json, patiently, cached, known, tog
     /** A cover as bytes, or null. Spotify's is quick and nearly always there. */
     artwork: begin(async (artist, title, uri) => {
       const what = isTrackUri(uri) ? uri.replace('spotify:', '') : await coverOf(artist, title);
-      const [from, id] = what?.split(':') || [];
-      return from === 'archive' ? archived(id) : from === 'group' ? albumCover(id, 'covers') : what ? picture(what) : null;
+      return what ? pictureOf(artist, title, what) : null;
     }),
     /** The same from the free archive, which has fewer and can take many seconds. Asked separately, so it holds nothing up. */
     archiveArtwork: begin(async (artist, title) => {
@@ -292,6 +329,6 @@ export function createSongs({ begin, polite, json, patiently, cached, known, tog
       const release = releases.find((id) => MBID.test(id || ''));
       return release ? archived(release) : null;
     }),
-    forget: () => images.clear(),
+    forget: () => { images.clear(); cards.clear(); kept.clear(); },
   };
 }

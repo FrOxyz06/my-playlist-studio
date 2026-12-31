@@ -26,10 +26,10 @@ export const FACTS = (ids) => `SELECT DISTINCT ?mb (?i AS ?item) ?what ?value WH
   UNION { VALUES (?what ?p ?ps) { ("website" p:P856 ps:P856) ("youtube" p:P2397 ps:P2397) ("instagram" p:P2003 ps:P2003) ("bandcamp" p:P3283 ps:P3283) }
     ?i ?p ?s. ?s ?ps ?value; a wikibase:BestRank. FILTER NOT EXISTS { ?s pq:P582 ?ended } }
   UNION { ?page schema:about ?i; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?value. BIND("wikipedia" AS ?what) } }`;
-/** For each artist: what they recorded, with its date and kinds, by the id MusicBrainz gives it. */
-export const RECORDS_BY = (ids) => `SELECT DISTINCT ?mb ?r ?name ?date ?type ?form ?group WHERE { hint:Query hint:optimizer "None".
+/** For each artist: what they recorded, with its date, its kinds and its number at Spotify, by the id MusicBrainz gives it. */
+export const RECORDS_BY = (ids) => `SELECT DISTINCT ?mb ?r ?name ?date ?type ?form ?group ?id WHERE { hint:Query hint:optimizer "None".
   VALUES ?mb { ${values(ids)} } ?p wdt:P434 ?mb. ?r wdt:P175 ?p. ?r wdt:P436 ?group. ?r wdt:P577 ?date. ?r rdfs:label ?name. ${ENGLISH('?name')}
-  OPTIONAL { ?r wdt:P31 ?type } OPTIONAL { ?r wdt:P7937 ?form } }`;
+  OPTIONAL { ?r wdt:P31 ?type } OPTIONAL { ?r wdt:P7937 ?form } OPTIONAL { ?r wdt:P2205 ?id } }`;
 /** For each artist: their records that are on Spotify. */
 export const ALBUMS = (ids) => `SELECT DISTINCT ?mb ?id ?name WHERE { VALUES ?mb { ${values(ids)} } ?a wdt:P434 ?mb.
   ?i wdt:P175 ?a; wdt:P2205 ?id; rdfs:label ?name. ${ENGLISH('?name')} }`;

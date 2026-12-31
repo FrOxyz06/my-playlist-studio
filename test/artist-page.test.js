@@ -103,6 +103,7 @@ test('artist page: a slow or failing service costs only its own part, which is n
   assert.deepEqual([...page.pending].sort(), ['about', 'albums']);
   assert.ok(page.again > 0); assert.equal(page.similar.length, 3);
   assert.deepEqual(page.albums.map((a) => [a.title, a.year]), [['Only There', 1979], ['Purple Rain', 1984]], 'what Wikidata knows, until MusicBrainz answers');
+  assert.deepEqual(page.albums.map((a) => !!a.other), [true, false], 'studio albums lead here too');
   s.stop(); up = true;
   const next = await s.artistPage('Prince', { titles: ['Kiss'] });
   assert.deepEqual([next.pending, next.about, next.albums.map((a) => a.title)], [[], null, ['For You', 'Purple Rain']], 'then its list alone');
@@ -148,6 +149,18 @@ test('artist page: album covers come from the archive once, and only for a real 
   assert.equal(await world({ cover: () => new Response('', { status: 404 }) }).s.albumCover(mbid(31)), null);
   await assert.rejects(s.albumCover('../x'));
 });
+test('artist page: an album whose number at Spotify came with the list has its cover from there, without waiting for the archive', async () => {
+  const title = { value: 'Purple Rain (Deluxe)' }, over = { card: () => ({ title: title.value, thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' }),
+    soon: () => rows([by(33, 'Purple Rain', '1984-06-25T00:00:00Z', 'Q208569', { id: spotifyId('rain') }), by(31, 'For You', '1978-04-07T00:00:00Z', 'Q208569')]),
+    rest: ({ host }) => (host.startsWith('image') ? picture('card') : []) };
+  const { s, count } = world(over);
+  await s.artistPage('Prince', { titles: ['Kiss'] });
+  assert.equal((await s.albumCover(mbid(33))).toString(), 'card'); assert.equal(count('coverartarchive.org'), 0);
+  assert.equal((await s.albumCover(mbid(31))).toString(), 'cover', 'one without a number');
+  title.value = 'Something else'; const other = world(over);
+  await other.s.artistPage('Prince', { titles: ['Kiss'] });
+  assert.equal((await other.s.albumCover(mbid(33))).toString(), 'cover', 'a card with another name is not it');
+});
 test('artist page: song covers and genres are not held up by it', async () => {
   const at = [], records = [], { s } = world({ song: ({ body }) => { at.push(body[0].recording_name); return []; },
     records: () => { records.push(at.length); return rows([]); } },
@@ -181,4 +194,13 @@ test('the text ends with a whole sentence', () => {
   const long = 'A band ( ; born 1970) from Paris. ' + 'They made another record that year. '.repeat(30), { text, shortened } = shorten(long);
   assert.ok(text.startsWith('A band (born 1970) from Paris. They')); assert.ok(text.endsWith('year.') && text.length <= 450); assert.equal(shortened, true);
   assert.equal(shorten('  '), null);
+});
+test('artist page: what is there is shown soon, and a slow list from Wikidata holds the albums up once, not at every question', async () => {
+  const slow = () => new Promise(() => {}), { s } = world({ soon: slow }), at = Date.now();
+  const first = await s.artistPage('Prince', { titles: ['Kiss'] });
+  assert.ok(Date.now() - at < 1900, 'took ' + (Date.now() - at)); assert.equal(first.again, 1); assert.ok(first.pending.includes('albums')); assert.equal(first.similar.length, 3);
+  let page = first;
+  while (page.pending.includes('albums') && Date.now() - at < 9000) page = await s.artistPage('Prince', { titles: ['Kiss'] });
+  assert.equal(page.albums.length, 2); assert.ok(Date.now() - at < 5500, 'took ' + (Date.now() - at));
+  s.stop();
 });
