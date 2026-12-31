@@ -22,7 +22,10 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Recommendations: guests, simple baselines, discovery test, fast reopening | Approved, merged. Artist countries come too late for the first list; being fixed in the lookups |
 | Saving to Spotify and YouTube | Approved in the fourth check, merged. Rejected twice before for losing songs added by hand. Simulated accounts only |
 | Settings, search, *Your listening* and *Make* after the design specification | Approved, merged |
-| Combining, full test, second rating | Later |
+| Second rating | Done. Its ten most useful changes set the order of work |
+| Fixes from the second use by the tester, and from the rating | Running |
+| Windows installer | Built, the program inside passes 6 of 6 checks. Installing and updating not tested |
+| Full test on the final code | Later, once |
 
 ## Decisions of this round
 
@@ -43,12 +46,16 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 
 ## Ratings
 
-| | Baseline |
+By an independent reader who may not change anything. First rating, then the second one at `aed5518`. Nothing is above 9 yet.
+
+| | First → second |
 | --- | --- |
-| **Design** | visual quality 7, professional appearance 7, originality 6, typography 8, color 7, layout 6, artwork 4, navigation 7, user experience 6, ease of use 6, motion 5, accessibility 7, responsive 7, consistency 7 |
-| **Function** | core 7, recommendation accuracy 6, personalization 7, discovery 5, generation 7, editing 8, matching 5, history 8, persistence 8, errors 5, completeness 6. Spotify, YouTube and Last.fm: unverified |
-| **Engineering** | frontend 6, backend 7, architecture 8, code 6, maintainability 6, performance 8, memory 6, startup 8, reliability 6, security 8, privacy 8, scalability 6, tests 7, regressions 7 |
-| **Value** | advantage 6, usefulness 6, portfolio 7, release readiness 5. User satisfaction: unverified |
+| **Design** | visual quality 7 → 8, professional appearance 7 → 8, originality 6 → 7, typography 8 → 8, color 7 → 8, layout 6 → 8, artwork 4 → 7, navigation 7 → 8, user experience 6 → 7, ease of use 6 → 7, motion 5 → 6, accessibility 7 → 8, responsive 7 → 8, consistency 7 → 8 |
+| **Function** | core 7 → 8, recommendation accuracy 6 → 7, personalization 7 → 7, discovery 5 → 6, generation 7 → 7, editing 8 → 8, matching 5 → 7, history 8 → 8, persistence 8 → 8, errors 5 → 7, completeness 6 → 7. Spotify, YouTube and Last.fm: unverified |
+| **Engineering** | frontend 6 → 7, backend 7 → 8, architecture 8 → 8, code 6 → 7, maintainability 6 → 7, performance 8 → 8, memory 6 → 7, startup 8 → 9, reliability 6 → 7, security 8 → 8, privacy 8 → 7, scalability 6 → 7, tests 7 → 8, regressions 7 → 7 |
+| **Value** | advantage 6 → 7, usefulness 6 → 7, portfolio 7 → 8, release readiness 5 → 5. User satisfaction: unverified |
+
+Privacy fell because switching lookups off and on turned a "no" to the newer lookups into a yes. It is being fixed and nothing with this fault was released.
 
 ## Waiting for the owner
 
