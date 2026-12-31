@@ -1,7 +1,8 @@
 // Many different listeners at once, with the spread between them.
 // Usage: node bench/many.js [folder] [--who=first|check] [--months=tuning|held|all] [--seeds=5] [--from=1]
 // With a folder: every folder inside it is one person, holding Spotify history files (StreamingHistory*.json). Nobody is named and no
-// song is printed. Without one: made-up listeners, each in several random versions. `check` are those never used for choosing settings.
+// song is printed. Without one: made-up listeners, each in several random versions. `check` are the seven
+// written after the settings had been chosen. They served one decision since: keep learning from past months.
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadFolder } from './data.js';

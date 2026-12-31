@@ -245,5 +245,5 @@ export function wide({ seed = 31, days = 600 } = {}) {
 }
 
 export const LISTENERS = { albums, loops, routines, explorer };
-/** Written after all settings of the first five had been chosen, and used only to check, never to choose. */
+/** Written after all settings had been chosen on the first five. They served one decision since: keep learning from past months. */
 export const CHECKERS = { shuffler, phases, family, occasional, monthly, pauses, wide };

@@ -103,6 +103,6 @@ Raise the version in `package.json` and `package-lock.json`, update `RELEASE_NOT
 
 ## Known limits
 
-- The recommender was measured on one real listener and on made-up ones. For some, simply counting plays is a few points better. Whether people like the new songs it suggests has not been measured.
+- The recommender was measured on one real listener and on twelve made-up ones. For most of them it is level with simply counting recent plays. For some, and for *Forgotten* on the real listener, counting is a few points better. Whether people like the new songs it suggests has not been measured.
 - Spotify no longer offers audio features to new apps, so "goes with" means *played together*, not *sounds alike*.
 - Encrypted ZIPs and ZIPs over 4 GB must be extracted first.
