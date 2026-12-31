@@ -4,6 +4,14 @@ import { ask, bus, online, state } from './state.js';
 
 /* The question whether anything may be looked up online, and the quiet search for genres that follows a yes. */
 
+/** Who gets what: what a yes always covered, what came later, and the photos. */
+export const SENT = {
+  always: 'Song and artist names, and what you type in a search, go to ListenBrainz, MusicBrainz, the Cover Art Archive and Spotify. '
+    + 'Artist names and searches also go to Wikidata. Your plays and dates never leave this computer.',
+  more: 'Song names also go to Wikidata, and artist names to Wikipedia.',
+  photos: 'Artist names go to Wikimedia Commons and Spotify for this. Without it, artists are shown by the cover of a song.',
+};
+
 export function askOnline(then) {
   const gain = (glyph, text) => h('li', {}, icon(glyph, 20), h('span', {}, text));
   const s = sheet('Look things up online?', [
@@ -14,7 +22,7 @@ export function askOnline(then) {
       + 'Your plays and dates never leave this computer.'),
     h('div', { class: 'sheet-actions' },
       button('Stay offline', () => { online.set(false); s.close(); }),
-      button('Turn on lookups', async () => { await online.set(true); s.close(); then?.(); }, { kind: 'primary' }))]);
+      button('Turn on lookups', async () => { await online.answer(true); s.close(); then?.(); }, { kind: 'primary' }))]);
 }
 
 /** Asked once of people who said yes when less was sent. Until then, and after a no, only what they agreed to is asked for. */

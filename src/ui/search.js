@@ -1,6 +1,6 @@
 import { genreTitle } from '../core/portrait.js';
-import { arrange } from '../core/search.js';
 import { tellApart } from '../core/shelf.js';
+import { inOrder } from './answers.js';
 import { importHistory, openShared, shortcuts, switchTheme } from './app.js';
 import { art, playlistArt } from './covers.js';
 import { face, visit } from './face.js';
@@ -96,20 +96,18 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
 }
 
 const from = (seed) => startWith({ seeds: [seed] });
-const songResult = (t, run) => ({ title: t.title, detail: t.artist, plays: t.plays, near: t.near, picture: () => art(t, { wait: 400 }), run });
+const songResult = (t, run) => ({ title: t.title, detail: t.artist, plays: t.plays, near: t.near, famous: t.famous, picture: () => art(t, { wait: 400 }), run });
 const result = (item, id, choose) => h('div', { class: 'result', role: 'option', id, onClick: () => choose(item) },
   item.picture?.() || icon(item.glyph), h('span', {}, h('b', {}, item.title), item.detail && h('small', {}, item.detail)),
   item.plays ? h('em', { class: 'figures' }, plural(item.plays, 'play')) : item.keys ? h('kbd', {}, item.keys) : h('span', {}));
 
 /**
- * The groups of what was found, then what a music service has. Answers that only fit with a typing mistake come after every exact one,
- * also after an exact one from outside. An offer to look online stays below everything found.
+ * The groups of what was found, and what a music service has, see answers.js. An offer to look online stays below everything found.
  */
 function placed(query, groups, outside, isOffer) {
-  const close = ['Close to what you typed', groups.flatMap(([, items]) => items.filter((x) => x.near))];
   const exact = groups.map(([name, items]) => [name, items.filter((x) => !x.near)]);
-  const outsideFits = !isOffer && arrange(query, close, outside).length > 2;
-  return [...exact, ...(outsideFits ? [outside, close] : [close, outside])];
+  const near = groups.flatMap(([, items]) => items.filter((x) => x.near));
+  return [...exact, ...(isOffer ? [...inOrder(query, ['', near]), outside] : inOrder(query, ['', near], outside))];
 }
 /** Everything that matches, in groups. A command someone is clearly typing the name of comes before the music. */
 function everything(query, { songs, artists, genres }, outside, isOffer) {

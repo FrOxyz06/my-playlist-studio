@@ -20,8 +20,12 @@ const known = new Map(); // answers of this session, so coming Back finds the pa
  */
 export async function tellMore(node, { key, name, id, best, top }, { spotify, credit, source }) {
   if (!online.agreed()) return;
-  const shown = {}, here = () => node.isConnected && online.agreed();
+  const shown = {}, slots = {}, here = () => node.isConnected && online.agreed();
   let data = known.get(key);
+  // On a short page the text would arrive in view before the rest. Places kept free give every artist's page the same order.
+  if (node.getBoundingClientRect().top < innerHeight) {
+    for (const part of ['albums', 'similar']) if (!data || data.pending.includes(part)) node.insertBefore(slots[part] = toCome(part), credit);
+  }
   if (data) draw();
   const end = Date.now() + PATIENCE;
   for (let i = 0; Date.now() < end && (!data || data.again); i++) {
@@ -29,15 +33,26 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
     await lookupsReady();
     if (!here()) return;
     const answer = await ask('aboutArtist', { name, id, titles: best && !top ? [best.title] : [] }).catch(() => undefined);
-    if (!here() || answer === null) return; // they left, or nobody can tell who is meant
+    if (!here()) return;
+    if (answer === null) break; // nobody can tell who is meant
     if (!answer) continue;
     known.set(key, data = answer);
     draw();
   }
+  for (const part of Object.keys(slots)) release(part);
 
+  /** A place nothing came for goes, unless that would move what someone is reading below it. */
+  function release(part) {
+    const slot = slots[part], below = slot.nextElementSibling;
+    delete slots[part];
+    if (!below || below === credit || slot.getBoundingClientRect().top > innerHeight) return slot.remove();
+    slot.style.minHeight = slot.offsetHeight + 'px';
+    slot.lastChild.replaceWith(h('p', { class: 'hint' }, 'None found.'));
+  }
   function draw() {
     const ready = { ...data, about: data.about || (!data.pending.includes('about') && elsewhere(data).length > 0) };
     for (const part of ORDER) if (ready[part] && !shown[part]) add(part, { albums, similar, about }[part](data, name, key));
+    for (const part of Object.keys(slots)) if (!data.pending.includes(part)) release(part);
     if (shown.albums) shown.albums.update(data.albums, shown.albums.getBoundingClientRect().top > innerHeight);
     const address = data.links?.find((l) => l.kind === 'spotify')?.url;
     if (address) spotify.href = address;
@@ -45,11 +60,24 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
   }
   /** In its usual place if that is still below the window, otherwise at the end: what someone is looking at never moves. */
   function add(part, section) {
-    const next = ORDER.slice(ORDER.indexOf(part) + 1).map((p) => shown[p]).find(Boolean);
-    node.insertBefore(section, next?.getBoundingClientRect().top > innerHeight ? next : credit);
     if (part === 'albums') source.textContent = ' Album covers from the Cover Art Archive.';
     shown[part] = section;
+    if (slots[part]) {
+      section.style.minHeight = slots[part].offsetHeight + 'px';
+      slots[part].replaceWith(section);
+      return delete slots[part];
+    }
+    const next = ORDER.slice(ORDER.indexOf(part) + 1).map((p) => shown[p]).find(Boolean);
+    node.insertBefore(section, next?.getBoundingClientRect().top > innerHeight ? next : credit);
   }
+}
+/** The place of a part that is still being looked for, as large as that part will be. */
+function toCome(part) {
+  const box = part === 'albums' ? ['albums', ROW, 'album', 'art'] : ['people alike', online.photos() ? PEOPLE : 0, 'person', 'face'];
+  const [list, n, item, picture] = box, one = () => h('div', { class: item }, h('span', { class: picture }), h('b', {}, '\u00a0'), h('small', {}, '\u00a0'));
+  return h('section', { class: 'to-come', 'aria-busy': 'true' },
+    part === 'albums' ? h('div', { class: 'shelf-head' }, h('h2', {}, 'Albums')) : h('h2', {}, 'Similar artists'),
+    h('div', { class: list, 'aria-hidden': 'true', vars: { '--n': n || 1 } }, Array.from({ length: n }, one)));
 }
 
 /** A quick list comes first, the complete one later. It takes over as long as that changes no size, or nobody sees it. */

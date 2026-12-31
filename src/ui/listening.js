@@ -1,5 +1,5 @@
 import { artistLink, artistName, visit } from './face.js';
-import { once } from './covers.js';
+import { once, whenSeen } from './covers.js';
 import { button, day, empty, fill, h, keepFocus, number, plural, shelf, toast } from './kit.js';
 import { askOnline } from './lookups.js';
 import { listen, startWith, titleLink } from './make.js';
@@ -107,7 +107,8 @@ async function suspects(slot) {
   slot.append(section);
 }
 
-/** The same test the project uses, run on this listener's own data, bad months included. */
+let tested = null; // the last self test, and the plays it was for
+/** The same test the project uses, run on this listener's own data, bad months included. It runs once the place is in sight. */
 function honesty() {
   const out = h('div', { class: 'check' }), sum = (list, f) => list.reduce((a, m) => a + f(m), 0);
   const rows = (list) => list.map((m) => h('div', { class: 'check-row' },
@@ -121,16 +122,18 @@ function honesty() {
     return `${Math.round((100 * sum(list, (m) => m.hits)) / n)}% were played again within four weeks. `
       + `A random song you know: ${Math.round((100 * sum(list, (m) => m.chance)) / list.length)}%.`;
   };
-  const go = button('Run the test', async () => {
-    go.disabled = true; go.lastChild.textContent = 'Testing on your past months';
+  const test = async () => {
+    fill(out, h('p', { class: 'hint', role: 'status' }, 'Testing on your past months'));
     try {
-      const { favorites, forgotten } = await ask('backtest');
+      const { plays } = state.summary;
+      if (tested?.plays !== plays) tested = { plays, ...(await ask('backtest')) };
+      const { favorites, forgotten } = tested;
       if (!favorites.length) fill(out, h('p', { class: 'hint' }, 'This needs at least a few months of history.'));
       else fill(out, h('h3', {}, 'Favorites'), h('p', { class: 'hint' }, say(favorites)), rows(favorites),
         h('h3', {}, 'Forgotten favorites'), h('p', { class: 'hint' }, say(forgotten)), rows(forgotten.filter((m) => m.length)));
-      go.remove();
-    } catch (error) { go.disabled = false; go.lastChild.textContent = 'Run the test'; toast(error.message); }
-  });
+    } catch (error) { fill(out, h('p', { class: 'hint' }, error.message), button('Try again', test)); }
+  };
+  whenSeen(out, test);
   return h('section', { class: 'block' }, h('h2', {}, 'How well does it know you?'),
-    h('p', { class: 'hint' }, 'Playlist Studio goes back in time, makes a playlist from what it knew then, and counts how many of those songs you went on to play.'), out, go);
+    h('p', { class: 'hint' }, 'Playlist Studio went back in time, made playlists from what it knew then, and counted how many of those songs you went on to play.'), out);
 }

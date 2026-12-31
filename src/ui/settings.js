@@ -3,6 +3,7 @@ import { artistName } from './face.js';
 import {
   button, confirmSheet, day, download, field, fill, h, icon, iconButton, link, menu, number, pickFile, plural, segmented, sheet, toast, toggle,
 } from './kit.js';
+import { SENT } from './lookups.js';
 import { problem } from './send-parts.js';
 import { chooseClient, connectButton, setupSteps, youtube, youtubeSignIn } from './send.js';
 import { ask, bus, changed, desktop, forgetSaves, forgetSent, online, recentStarts, setSummary, spotify, state, working } from './state.js';
@@ -154,20 +155,15 @@ const callLastfm = async (method, body) => {
 function lookups(node) {
   const allowed = localStorage.getItem('studio-online') === 'on';
   const draw = () => fill(node,
-    toggle('Find new music, covers, artist photos and genres', 'Free, and without an account.', allowed,
+    toggle('Find new music, covers and genres', 'Free, and without an account. ' + SENT.always, allowed,
       (v) => { online.set(v); lookups(node); }),
-    allowed && toggle('Show artist photos', 'Without this, artists are shown by the cover of a song.',
+    online.on() && toggle('Sooner covers, albums, similar artists and a short text', SENT.more, online.agreed(),
+      (v) => { online.answer(v); lookups(node); }),
+    allowed && toggle('Show artist photos', SENT.photos,
       localStorage.getItem('studio-photos') === 'on', (v) => online.setPhotos(v)),
-    online.on() && !online.agreed() && setting('Sooner covers, and more about artists',
-      'For this, song and artist names also go to Wikidata, and artist names to Wikipedia.',
-      button('Allow', async () => { await online.answer(true); lookups(node); })),
     setting(['Last.fm', lastfm && h('span', { class: 'state on' }, 'On')],
       'A second opinion on which songs belong together, with a free key.',
-      lastfm ? button('Remove key', () => callLastfm('DELETE').then(draw, fail)) : button('Add a key', () => lastfmKey(draw))),
-    h('details', {}, h('summary', {}, 'What is sent, and to whom'), h('p', { class: 'hint' }, 'Song and artist names, and what you type in a '
-      + 'search, go to ListenBrainz, MusicBrainz, the Cover Art Archive and Wikidata. Artist names also go to Wikipedia, for the short text on their page. '
-      + 'Spotify is asked for covers and pictures of artists, and Wikimedia Commons for photos. '
-      + 'Your plays and dates never leave this computer.')));
+      lastfm ? button('Remove key', () => callLastfm('DELETE').then(draw, fail)) : button('Add a key', () => lastfmKey(draw))));
   draw();
   callLastfm('GET').then(() => { if (lastfm) draw(); }, () => {});
 }

@@ -42,17 +42,16 @@ export async function working(task) { state.busy++; try { return await task(); }
 // Online lookups are off until chosen. They send song and artist names, never plays or dates.
 /** Which text a yes belongs to, as in server/sources/consent.js. 2 added: song names to Wikidata, artist names to Wikipedia. Change it whenever more is sent, or to others. */
 const TERMS = '2';
-export const online = { asked: () => localStorage.getItem('studio-online') !== null, on: () => localStorage.getItem('studio-online') === 'on' && !state.summary.sample, async set(value) {
+export const online = { asked: () => localStorage.getItem('studio-online') !== null, on: () => localStorage.getItem('studio-online') === 'on' && !state.summary.sample, /** Off, or on again with what was agreed to before. Only `answer` agrees to more. */ async set(value) {
   localStorage.setItem('studio-online', value ? 'on' : 'off');
-  // Every question about lookups names all of it, artist photos too. A choice made about the photos alone stays.
-  if (value) agree();
   await online.apply();
   changed('online');
 }, /** Did the yes cover everything that is sent today? Someone who agreed to less keeps what they agreed to, and is asked once. */
 agreed: () => online.on() && localStorage.getItem('studio-terms') === TERMS,
 mustAsk: () => online.on() && ![TERMS, 'not ' + TERMS].includes(localStorage.getItem('studio-terms')),
+/** To a question that named everything sent today, artist photos too. A choice made about the photos alone stays. A yes turns lookups on. */
 async answer(yes) {
-  if (yes) agree(); else { localStorage.setItem('studio-terms', 'not ' + TERMS); if (!online.photosAsked()) localStorage.setItem('studio-photos', 'off'); }
+  if (yes) { localStorage.setItem('studio-online', 'on'); agree(); } else { localStorage.setItem('studio-terms', 'not ' + TERMS); if (!online.photosAsked()) localStorage.setItem('studio-photos', 'off'); }
   await online.apply();
   changed('online');
 },
@@ -85,7 +84,7 @@ export const catalog = {
     const source = catalog.source(), seen = new Set(known.map((t) => t.key));
     if (!source) return [];
     let found;
-    if (source === 'spotify') found = await spotify.search(query);
+    if (source === 'spotify') { found = await spotify.search(query); if (found.length) found[0] = { ...found[0], famous: true }; } // Spotify puts the best known first
     else { const r = await fetch('/api/search?' + new URLSearchParams({ q: query, what: 'typed' })), data = await r.json().catch(() => ({})); if (!r.ok) throw new Error(data.error || 'The music service could not be reached.'); found = data.songs; }
     return found.map(({ cover, ...t }) => { const key = songKey(t.artist, t.title); if (cover) covers.set(key, Promise.resolve(cover)); return { ...t, key }; }).filter((t) => !seen.has(t.key) && seen.add(t.key)).slice(0, 8);
   },
