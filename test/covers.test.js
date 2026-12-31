@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { firstRecord } from '../server/sources/records.js';
-import { lookup, mbid, picture, rows, sources, spotifyId } from './stand-ins.js';
+import { folder, lookup, mbid, picture, rows, sources, spotifyId } from './stand-ins.js';
 
 /* Covers come from two sides at once: ListenBrainz knows the record of a song, and so does Wikidata. Neither may hold up the other. */
 
@@ -10,7 +10,7 @@ const on = (name, year, more = {}) => (
   { mb: A, r: 'Q' + name, name, date: year + '-05-01T00:00:00Z', born: '1980-01-01T00:00:00Z', id: spotifyId(name), ...more });
 const titles = new Map(['Parallel Lines', 'Other'].map((t) => [spotifyId(t), t]));
 /** `records` answers for Wikidata's records of songs, by title. `listens` answers for ListenBrainz. */
-const world = ({ records = {}, listens = never, albums = [], card = () => null, archive = () => new Response('', { status: 404 }) }) => sources((call) => {
+const world = ({ records = {}, listens = never, albums = [], card = () => null, archive = () => new Response('', { status: 404 }) }, options) => sources((call) => {
   const { host, path: p, body, query } = call, id = query.get('url')?.split('/').pop();
   if (host.startsWith('labs.')) return listens(call);
   if (host === 'coverartarchive.org') return archive(p);
@@ -21,7 +21,7 @@ const world = ({ records = {}, listens = never, albums = [], card = () => null, 
   if (typeof records === 'function') return records();
   if (!records) return new Response('{}', { status: 500 });
   return rows([...text.matchAll(/\((\d+) "[^"]*"@en "([^"]*)"@en\)/g)].flatMap(([, n, title]) => (records[title] || []).map((r) => ({ n, ...r }))));
-});
+}, options);
 const shown = async (s, title, artist = 'Blondie') => (await s.artwork(artist, title))?.toString();
 
 test('covers: with ListenBrainz silent, Wikidata names the record, for a whole page in one question', async () => {
@@ -101,6 +101,24 @@ test('covers: the picture of such a record is asked for as soon as the page is p
   const { s, count } = linked({}, { archive: () => picture('group') });
   await s.prepare([['Blondie', 'Kids']]); await new Promise((r) => setTimeout(r, 50)); assert.equal(count('coverartarchive.org'), 1);
   assert.equal(await shown(s, 'Kids'), 'group'); assert.equal(count('coverartarchive.org'), 1); assert.equal(count('musicbrainz.org'), 1);
+});
+test('covers: the free copy of a record is kept in the background, and is there at once at the next start', async () => {
+  const records = { Call: [on('Parallel Lines', 1980, { group: mbid(7) })] }, archive = () => picture('kept'), cacheDir = folder('kept');
+  const first = world({ records, archive }, { cacheDir, keepAfter: 20 });
+  assert.equal(await shown(first.s, 'Call'), spotifyId('Parallel Lines')); assert.equal(first.count('coverartarchive.org'), 0, 'not while someone waits');
+  await new Promise((r) => setTimeout(r, 200)); await shown(first.s, 'Call'); await new Promise((r) => setTimeout(r, 100));
+  assert.equal(first.count('coverartarchive.org'), 1);
+  const next = world({ records, archive }, { cacheDir });
+  await next.s.prepare([['Blondie', 'Call']]);
+  assert.equal(await shown(next.s, 'Call'), 'kept'); assert.equal(next.calls.length, 0, 'nobody is asked');
+});
+test('covers: a known cover from Spotify is fetched when the page is prepared, before its turn', async () => {
+  const records = { Call: [on('Parallel Lines', 1980)] }, cacheDir = folder('warm');
+  assert.ok(await shown(world({ records }, { cacheDir }).s, 'Call'));
+  const next = world({ records }, { cacheDir });
+  await next.s.prepare([['Blondie', 'Call']]); await new Promise((r) => setTimeout(r, 50));
+  const before = next.calls.length; assert.equal(before, 2, 'its card and its picture');
+  assert.equal(await shown(next.s, 'Call'), spotifyId('Parallel Lines')); assert.equal(next.calls.length, before);
 });
 test('covers: an archive that fails is a failure, not a cover under way', async () => {
   const listens = ({ path: p, body }) => (p.includes('acr-lookup') ? lookup(body, { 'Blondie|Call': { artist: A, release: 'Unknown' } })
