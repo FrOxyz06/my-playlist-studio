@@ -1,11 +1,12 @@
 import { spotifyMark } from './brand.js';
 import { artistName } from './face.js';
 import {
-  button, confirmSheet, day, download, field, fill, h, icon, iconButton, link, menu, number, pickFile, plural, segmented, sheet, toast, toggle,
+  button, confirmSheet, day, download, field, fill, h, icon, iconButton, keepFocus, link, menu, number, pickFile, plural, segmented, sheet, toast, toggle,
 } from './kit.js';
+import { SENT } from './lookups.js';
 import { problem } from './send-parts.js';
 import { chooseClient, connectButton, setupSteps, youtube, youtubeSignIn } from './send.js';
-import { ask, bus, changed, desktop, forgetSaves, forgetSent, online, recentStarts, setSummary, spotify, state, working } from './state.js';
+import { ask, bus, changed, desktop, forgetSaves, forgetSent, loadPlaylists, online, recentStarts, setSummary, spotify, state, working } from './state.js';
 
 const SECTIONS = [['accounts', 'Accounts', accounts], ['lookups', 'Online lookups', lookups], ['history', 'Your history', history],
   ['taste', 'Your taste', taste], ['appearance', 'Appearance', appearance], ['about', 'About', about], ['delete', 'Start over', removal]];
@@ -13,7 +14,7 @@ let follow = null; // hears of accounts changed elsewhere, for the page on scree
 
 /** One page of settings. `id` is the section to start at. */
 export function renderSettings(main, { id, returning, importFiles, go }) {
-  const parts = SECTIONS.filter(([name]) => state.summary.ready || !['taste', 'delete'].includes(name)).map(([name, title, make]) => {
+  const parts = SECTIONS.filter(([name]) => state.summary.ready || (name === 'delete' ? state.playlists.length || state.draft : name !== 'taste')).map(([name, title, make]) => {
     const body = h('div', { class: 'setting-list' }), node = h('section', { dataset: { name } }, h('h2', { tabIndex: -1 }, title), body);
     return { name, title, node, draw: () => make(body, { importFiles, go }) };
   });
@@ -153,21 +154,17 @@ const callLastfm = async (method, body) => {
 };
 function lookups(node) {
   const allowed = localStorage.getItem('studio-online') === 'on';
+  const again = () => keepFocus(() => node, () => lookups(node));
   const draw = () => fill(node,
-    toggle('Find new music, covers, artist photos and genres', 'Free, and without an account.', allowed,
-      (v) => { online.set(v); lookups(node); }),
-    allowed && toggle('Show artist photos', 'Without this, artists are shown by the cover of a song.',
+    toggle('Find new music, covers and genres', 'Free, and without an account. ' + SENT.always, allowed,
+      (v) => { online.set(v); again(); }),
+    online.on() && toggle('Sooner covers, albums, similar artists and a short text', SENT.more, online.agreed(),
+      (v) => { online.answerTerms(v); again(); }),
+    allowed && toggle('Show artist photos', SENT.photos,
       localStorage.getItem('studio-photos') === 'on', (v) => online.setPhotos(v)),
-    online.on() && !online.agreed() && setting('Sooner covers, and more about artists',
-      'For this, song and artist names also go to Wikidata, and artist names to Wikipedia.',
-      button('Allow', async () => { await online.answer(true); lookups(node); })),
     setting(['Last.fm', lastfm && h('span', { class: 'state on' }, 'On')],
-      'A second opinion on which songs belong together, with a free key.',
-      lastfm ? button('Remove key', () => callLastfm('DELETE').then(draw, fail)) : button('Add a key', () => lastfmKey(draw))),
-    h('details', {}, h('summary', {}, 'What is sent, and to whom'), h('p', { class: 'hint' }, 'Song and artist names, and what you type in a '
-      + 'search, go to ListenBrainz, MusicBrainz, the Cover Art Archive and Wikidata. Artist names also go to Wikipedia, for the short text on their page. '
-      + 'Spotify is asked for covers and pictures of artists, and Wikimedia Commons for photos. '
-      + 'Your plays and dates never leave this computer.')));
+      'A second opinion on which songs belong together, with a free key. With it, song and artist names also go to Last.fm.',
+      lastfm ? button('Remove key', () => callLastfm('DELETE').then(draw, fail)) : button('Add a key', () => lastfmKey(draw))));
   draw();
   callLastfm('GET').then(() => { if (lastfm) draw(); }, () => {});
 }
@@ -224,15 +221,28 @@ async function about(node) {
 }
 
 function removal(node, { go }) {
-  const { plays } = state.summary, kept = state.playlists.length;
+  const { plays, sample } = state.summary;
+  if (sample) {
+    const made = state.playlists.length, close = () => closeSample(go);
+    return fill(node, setting('This is the sample', 'Your own playlists and settings are kept, and come back when you close it.', button('Close the sample', () => (made
+      ? confirmSheet('Close the sample?', `The ${plural(made, 'playlist')} you kept in it will be gone. Your own playlists stay.`, 'Close the sample', close) : close()))));
+  }
   fill(node, setting('An empty app again', 'Your history, kept playlists, taste and saved lookups, removed from this computer.',
     button('Delete everything', () => confirmSheet('Delete your history and playlists?',
-      `This removes ${plural(plays, 'play')}, your ${plural(kept, 'kept playlist')}, all taste settings and saved lookups from this computer. `
+      `This removes ${plays ? plural(plays, 'play') + ', ' : ''}your ${plural(state.playlists.length, 'kept playlist')}, all taste settings and saved lookups from this computer. `
       + 'It cannot be undone. Playlists already on Spotify or YouTube stay there.', 'Delete everything', () => deleteEverything(go)),
         { kind: 'danger' })));
 }
+async function closeSample(go) {
+  if (state.busy) return toast('Finish the current import or save first.');
+  setSummary(await ask('leaveSample'));
+  state.draft = null; state.playlists = [];
+  await loadPlaylists();
+  go('home');
+}
 export async function deleteEverything(go) {
   if (state.busy) return toast('Finish the current import or save first.');
+  if (state.summary.sample) return closeSample(go);
   forgetSaves(); state.draft = null; recentStarts.clear();
   try {
     setSummary(await ask('clear'));

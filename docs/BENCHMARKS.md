@@ -288,7 +288,7 @@ These were measured without the final ordering and averaged over starting songs 
 
 The saved playlist now appears before the history has been read. The first change to it waits until that is done.
 
-Of the settled memory, about 95 MB is the page with the whole history. The rest is the app's frame: graphics 110 to 135 MB, the main process 73 MB, network 13 MB. After the test, memory stays higher for a while.
+Of the settled memory, about 95 MB is the page with the whole history. The rest is the app's frame: graphics 110 to 135 MB, the main process 73 MB, network 13 MB. After the test, memory stays higher for a while. Measured again on December 31 (one run, private memory of all processes, a reading about every second): 466 MB before, 634 MB at the highest reading, 378 MB within a minute. The test runs only when asked to, and its result is kept until more plays are imported.
 
 Import took 1.7 s in an earlier measurement and was not compared again under equal conditions. The longest pause of the window during it was 151 ms this time, not 27 ms.
 

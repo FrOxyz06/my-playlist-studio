@@ -1,6 +1,6 @@
 import { genreTitle } from '../core/portrait.js';
-import { arrange } from '../core/search.js';
 import { tellApart } from '../core/shelf.js';
+import { inOrder } from './answers.js';
 import { importHistory, openShared, shortcuts, switchTheme } from './app.js';
 import { art, playlistArt } from './covers.js';
 import { face, visit } from './face.js';
@@ -41,7 +41,7 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
   });
   const list = h('div', { class: 'palette-list', id: 'palette-list', role: 'listbox', 'aria-label': 'Results' });
   const dialog = h('dialog', { class: 'palette', 'aria-label': title }, h('div', { class: 'palette-field' }, icon('search'), input), list);
-  let items = [], active = 0, run = 0;
+  let items = [], active = 0, run = 0, wanted = false; // `wanted`: Enter was pressed while better answers may be on their way
 
   const mark = (n) => {
     active = n;
@@ -56,19 +56,21 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
   const choose = (item) => { dialog.close(); item.run(); };
 
   async function show() {
+    wanted = false;
     const mine = ++run, query = input.value.trim(), late = () => mine !== run || !dialog.open;
     const found = query && state.summary.ready ? await ask('search', { query }) : { songs: [], artists: [], genres: [] };
     if (mine !== run) return;
     const again = () => openSearch({ title, songsOnly, pick, query: input.value.trim() });
     const more = everywhere(query, found.songs, late, again);
-    draw(query, found, ['', more.offer ? [more.offer] : []], more.waiting, !!more.offer);
-    mark(items.length ? 0 : -1);
+    draw(query, found, ['', more.offer ? [more.offer] : []], more.waiting || more.hint, !!more.offer);
+    mark(more.waiting && (!items.length || items[0].near) ? -1 : items.length ? 0 : -1); // a guess is not marked before the rest is here
     const { found: others, problem } = await more.result;
     if (mine !== run || !more.waiting) return;
-    const chosen = active > 0 && items[active]; // moved to on purpose, so it stays chosen where it lands
+    const chosen = items[active]; // what is marked stays marked where it lands, so Enter never takes something else
     draw(query, found, [more.title, others.map((t) => songResult(t, () => (songsOnly ? pick(t) : from(songItem(t).seed))))], problem);
     const same = (x) => chosen && ['title', 'detail', 'glyph'].every((k) => x[k] === chosen[k]);
     mark(items.length ? Math.max(0, items.findIndex(same)) : -1);
+    if (wanted && items[0]) choose(items[0]);
   }
   function draw(query, found, outside, message, isOffer = false) {
     const groups = songsOnly ? placed(query, [['', found.songs.map((t) => songResult(t, () => pick(t)))]], outside, isOffer)
@@ -84,8 +86,8 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
   input.addEventListener('input', show);
   dialog.addEventListener('keydown', (e) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (step && items.length) { e.preventDefault(); mark((active + step + items.length) % items.length); }
-    if (e.key === 'Enter' && items[active]) { e.preventDefault(); choose(items[active]); }
+    if (step && items.length) { e.preventDefault(); mark(active < 0 && step < 0 ? items.length - 1 : (active + step + items.length) % items.length); }
+    if (e.key === 'Enter') { e.preventDefault(); if (items[active]) choose(items[active]); else wanted = true; }
   });
   dialog.addEventListener('mousedown', (e) => { if (e.target === dialog) dialog.close(); });
   dialog.addEventListener('close', () => dialog.remove());
@@ -96,20 +98,18 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
 }
 
 const from = (seed) => startWith({ seeds: [seed] });
-const songResult = (t, run) => ({ title: t.title, detail: t.artist, plays: t.plays, near: t.near, picture: () => art(t, { wait: 400 }), run });
+const songResult = (t, run) => ({ title: t.title, detail: t.artist, plays: t.plays, near: t.near, famous: t.famous, picture: () => art(t, { wait: 400 }), run });
 const result = (item, id, choose) => h('div', { class: 'result', role: 'option', id, onClick: () => choose(item) },
   item.picture?.() || icon(item.glyph), h('span', {}, h('b', {}, item.title), item.detail && h('small', {}, item.detail)),
   item.plays ? h('em', { class: 'figures' }, plural(item.plays, 'play')) : item.keys ? h('kbd', {}, item.keys) : h('span', {}));
 
 /**
- * The groups of what was found, then what a music service has. Answers that only fit with a typing mistake come after every exact one,
- * also after an exact one from outside. An offer to look online stays below everything found.
+ * The groups of what was found, and what a music service has, see answers.js. An offer to look online stays below everything found.
  */
 function placed(query, groups, outside, isOffer) {
-  const close = ['Close to what you typed', groups.flatMap(([, items]) => items.filter((x) => x.near))];
   const exact = groups.map(([name, items]) => [name, items.filter((x) => !x.near)]);
-  const outsideFits = !isOffer && arrange(query, close, outside).length > 2;
-  return [...exact, ...(outsideFits ? [outside, close] : [close, outside])];
+  const near = groups.flatMap(([, items]) => items.filter((x) => x.near));
+  return [...exact, ...(isOffer ? [...inOrder(query, ['', near]), outside] : inOrder(query, ['', near], outside))];
 }
 /** Everything that matches, in groups. A command someone is clearly typing the name of comes before the music. */
 function everything(query, { songs, artists, genres }, outside, isOffer) {

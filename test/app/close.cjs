@@ -50,7 +50,7 @@ const openMake = async () => {
   await until(() => document.querySelector('.home') && document.querySelector('.nav[title="Make a playlist"]'), 'home');
   await click('Make a playlist');
 };
-const goOnline = (on) => run(async (value) => (await import('/src/ui/state.js')).online.set(value), on);
+const goOnline = (on) => run(async (value) => { const { online } = await import('/src/ui/state.js'); await (value ? online.answer(true) : online.set(false)); }, on);
 const note = (value) => fs.writeFileSync(LEFT, JSON.stringify(value)), noted = () => JSON.parse(fs.readFileSync(LEFT, 'utf8'));
 // How a run ends: as a person closes the window, or as if the power went, with no closing and no saving.
 const close = () => window.close(), pullThePlug = () => process.kill(process.pid, 'SIGKILL');

@@ -13,7 +13,7 @@
   --quick: 120ms; --move: 200ms; --ease: cubic-bezier(.2, .7, .2, 1);
   --sidebar: 224px; --bar: 48px; --gutter: 32px; --page: 1520px;
   /* A surface coloured by a picture or an artist: only the hue is theirs. */
-  --tint-l: .9; --tint-c: .055;
+  --tint-l: .9; --tint-c: .055; --under: .93; --deep: .05;
   color-scheme: light;
 }
 :root[data-theme=dark] {
@@ -21,7 +21,7 @@
   --ink: #EDEAF2; --ink-2: #BDB7CA; --ink-3: #9C95AB;
   --danger: #FF8A7D; --good: #6FD3A0; --warn: #F2C35B;
   --c1: #00A08A; --c2: #6272E8; --c3: #7A9A10; --c4: #2C8FD6; --c5: #C48A00; --c6: #C255B0; --c7: #E0533A; --c-rest: #3B3844;
-  --tint-l: .37; --tint-c: .075;
+  --tint-l: .37; --tint-c: .075; --under: .34; --deep: .1;
   --shadow: 0 16px 48px rgb(0 0 0 / .5), 0 2px 6px rgb(0 0 0 / .35);
   color-scheme: dark;
 }
@@ -132,6 +132,18 @@ progress::-webkit-progress-value { background: var(--accent); transition: width 
 
 main { position: relative; overflow: auto; background: var(--surface); border-top-left-radius: var(--radius-l); scrollbar-gutter: stable; container: main / inline-size; }
 main:focus { outline: 0; }
+/* The colour at the top of a page runs on behind the scrollbar: main paints it there, as tall as the page says, and slides it along. */
+@property --strip { syntax: '<color>'; inherits: false; initial-value: transparent; }
+main:has(.backdrop, .pane):not(:has(.welcome)) { --strip: oklch(from var(--top) var(--under) min(c, var(--deep)) h);
+  background: linear-gradient(in srgb, var(--strip) var(--full, 100%), var(--surface)) 0 0 / 100% var(--tall, 0) repeat-x var(--surface); }
+main:has(.home) { --full: 52%; }
+main:has(.studio) { --under: var(--tint-l); --deep: var(--tint-c); }
+main.turning { transition: --strip 600ms; }
+main.turning:has(.studio) { transition-duration: 400ms; }
+@supports (animation-timeline: scroll()) {
+  main:has(.backdrop, .pane) { animation: slide linear both; animation-timeline: scroll(self block); animation-range: 0 var(--gone, 0px); }
+}
+@keyframes slide { to { background-position: 0 calc(-1 * var(--gone, 0px)); } }
 .page { max-width: 1240px; margin: 0 auto; padding: 0 var(--gutter) 72px; }
 .page.wide { max-width: var(--page); }
 
@@ -197,7 +209,7 @@ p.result { display: block; cursor: default; }
 .length input.chosen { background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / .16); }
 :root[data-theme=dark] .length input.chosen { background: #4A4657; }
 .length input::-webkit-inner-spin-button { appearance: none; }
-.options { display: grid; gap: 16px; width: 290px; padding: 16px; }
+.options { display: grid; gap: 16px; width: 330px; padding: 16px; }
 
 /* Make: playlist. The cover leads, in a band of its own colour, with the name and what to do beside it. Choices and songs get the full width below. */
 .studio { --cover: 176px; --air: 20px; --beside: 28px; --tone: var(--c-rest); --pane: oklch(from var(--tone) var(--tint-l) min(c, var(--tint-c)) h); }
@@ -225,6 +237,8 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .sleeve { position: relative; width: var(--cover); height: var(--cover); }
 .sleeve-face { position: absolute; inset: 0; overflow: hidden; background: var(--c-rest); border-radius: 4px; box-shadow: 0 6px 20px rgb(0 0 0 / .3); }
 .sleeve img, .sleeve .stripes { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; object-fit: cover; }
+.sleeve.waiting .stripes { display: none; }
+.sleeve.waiting .sleeve-face { background: color-mix(in oklab, var(--ink) 8%, var(--pane)); box-shadow: none; }
 .sleeve img { animation: appear var(--move); }
 /* Only ever over the bands that stand in for a cover, never over a cover. */
 .sleeve-offer { position: absolute; inset: auto 0 16px; display: grid; justify-items: center; pointer-events: none; }
@@ -252,6 +266,7 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .tracks .track.chosen { background: color-mix(in oklab, var(--accent) 20%, var(--surface)); }
 .track.chosen :is(.track-why, .track-length, .track-main span, .track-number) { color: var(--ink-2); }
 .note { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 9px 12px; border-radius: var(--radius-s); background: var(--raised); color: var(--ink-2); }
+.note > span { min-width: 0; overflow-wrap: anywhere; }
 .note .icon { color: var(--ink-3); }
 .note .button { margin-left: auto; min-height: 28px; }
 .tracks { --places: 22px 44px fit-content(24rem) minmax(0, 1fr) 38px 122px; display: grid; grid-template-columns: var(--places); column-gap: 12px; list-style: none; padding: 0; }
@@ -268,20 +283,27 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .track-number { color: var(--ink-3); text-align: right; font-stretch: 88%; font-variant-numeric: tabular-nums; }
 .track.locked .track-number { color: var(--ink); }
 .art { position: relative; width: 44px; height: 44px; border-radius: 4px; display: block; }
-/* Three bands in the artist's colour stand in for any picture that is not there. */
-.art, .face { --hue: var(--c, var(--c-rest)); background: linear-gradient(oklch(from var(--hue) var(--tint-l) min(c, .09) h) 38%, oklch(from var(--hue) calc(var(--tint-l) - .05) min(c, .09) h) 0 68%, oklch(from var(--hue) calc(var(--tint-l) - .1) min(c, .09) h) 0); }
+/* Without a picture: the artist's colour with a note, or a person. While one is looked for: a quiet empty place. */
+.art, .face { --hue: var(--c, var(--c-rest)); --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M9 18V6l10-2v12'/%3E%3Ccircle cx='6.5' cy='18' r='2.5'/%3E%3Ccircle cx='16.5' cy='16' r='2.5'/%3E%3C/svg%3E"); background: oklch(from var(--hue) var(--tint-l) min(c, .07) h); }
+.face { --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5'/%3E%3C/svg%3E"); }
+:is(.art, .face):not(.filled, .waiting)::after { content: ''; position: absolute; inset: 0; margin: auto; width: min(46%, 72px); aspect-ratio: 1; background: oklch(from var(--hue) calc(var(--tint-l) - .3) min(c, .08) h); mask: var(--sign) center / contain no-repeat; }
+:is(.art, .face).waiting:not(.filled) { background: color-mix(in oklab, var(--ink) 8%, transparent); }
+[data-theme=dark] :is(.art, .face):not(.filled, .waiting)::after { background: oklch(from var(--hue) calc(var(--tint-l) + .3) min(c, .08) h); }
 /* A picture is shown whole. One that is not square ends sooner, with its own corners and without strips beside it. */
 :is(.art, .face).filled { background: none; }
 :is(.art, .face) img { position: absolute; inset: 0; width: 100%; height: auto; margin: auto; border-radius: 4px; }
 :is(.art, .face) .upright { width: auto; height: 100%; }
 .track-main { min-width: 0; }
-.track-main b, .track-main span, .track-why { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track-main b, .track-main span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; }
 .track-main b { font-weight: 560; }
 .track-main span { color: var(--ink-2); font-size: 13px; }
 .track-main a { color: inherit; text-decoration: none; }
 .track-main a:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* The reason starts right after the longest title. */
 .track-why { margin-left: 20px; color: var(--ink-3); font-size: 13px; font-stretch: 90%; }
+.track-why.held { color: var(--ink); font-weight: 560; }
+.track:has(.held) [aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
 .track-new { color: var(--ink); font-weight: 560; }
 .track-length { color: var(--ink-3); text-align: right; font-size: 13px; }
 /* What can be done to a song is always there to be found. The lock joins in on the song in use. */
@@ -304,13 +326,13 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 /* Empty and first-run states */
 /* The first screen: what to do on the left, and Home as it will look on the right, running off the edge. */
 .welcome { --text: 460px; display: grid; grid-template-columns: var(--text) minmax(0, 1fr); gap: 56px; height: calc(100vh - var(--bar)); min-height: 560px; overflow: hidden; padding-left: max(var(--gutter), calc((100cqi - 1720px) / 2)); }
-main:has(.welcome) { scrollbar-gutter: auto; }
 .welcome .results { inset: auto -1px calc(100% + 6px); } /* the field stands low, so its list opens upward */
 .welcome-text { align-self: center; display: grid; gap: 16px; padding-block: 24px; }
 .welcome h1 { font-size: 42px; font-stretch: 121%; letter-spacing: -.018em; line-height: 1.04; }
 .welcome .lead { font-size: 17px; color: var(--ink-2); }
 .welcome .actions { margin-top: 8px; }
 .welcome .actions .button { min-height: 44px; }
+.go-on { padding: 8px; background: var(--raised); }
 .welcome-other { display: grid; gap: 12px; margin-top: 20px; padding-top: 24px; border-top: 1px solid var(--line); }
 .preview-frame { position: relative; min-width: 0; margin: 40px 0 -20px; }
 .preview { position: absolute; inset: 0 auto auto 0; width: 1180px; height: 1500px; overflow: hidden; zoom: .78; container: main / inline-size; border-radius: var(--radius-l) 0 0 0; background: var(--surface); box-shadow: var(--shadow); animation: appear 400ms; }
@@ -358,7 +380,8 @@ main:has(.listening-head) { scroll-padding-top: 80px; }
 .heat { display: grid; grid-template-columns: 34px repeat(24, minmax(0, 1fr)); gap: 2px; font-size: 12px; color: var(--ink-3); align-items: center; }
 .heat i { height: 20px; border-radius: 2px; background: color-mix(in oklab, var(--c1) var(--v), var(--raised)); }
 .heat .hour { grid-column: span 6; padding-top: 4px; }
-.check { display: grid; gap: 10px; }
+.check { display: grid; gap: 10px; outline: 0; }
+.again { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .check-row { display: grid; grid-template-columns: 96px auto auto; justify-content: start; gap: 14px; align-items: center; }
 .dots { display: flex; gap: 3px; flex-wrap: wrap; }
 .dots i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ink-3); }
@@ -391,15 +414,15 @@ button.person:hover .face { outline: 2px solid var(--ink-2); outline-offset: 2px
 .bar { display: block; width: var(--share); height: 4px; border-radius: 2px; background: var(--tone); }
 
 /* Layers of colour that drift behind the top of Home and of an artist's page. */
-.backdrop { --under: .93; --deep: .05; position: absolute; inset: 0 0 auto; height: var(--backdrop, 460px); overflow: hidden; pointer-events: none; contain: strict; background: oklch(from var(--tone, var(--c2)) var(--under) min(c, var(--deep)) h); transition: background 600ms; }
-.backdrop::after { content: ''; position: absolute; inset: 52% 0 0; background: linear-gradient(transparent, var(--surface)); }
+.backdrop { position: absolute; inset: 0 0 auto; height: var(--backdrop, 460px); overflow: hidden; pointer-events: none; contain: strict; background: oklch(from var(--tone, var(--c2)) var(--under) min(c, var(--deep)) h); transition: background 600ms; }
+.backdrop::before { content: ''; position: absolute; z-index: 1; inset: 0 0 0 auto; width: 140px; background: inherit; mask: linear-gradient(90deg, transparent, #000); } /* the waves end before the scrollbar */
+.backdrop::after { content: ''; position: absolute; z-index: 1; inset: 52% 0 0; background: linear-gradient(transparent, var(--surface)); }
 .band { position: absolute; left: 0; top: var(--at); width: 200%; height: 100%; color: oklch(from var(--tone, var(--c2)) var(--l) min(c, calc(var(--deep) + .03)) calc(h + var(--turn))); will-change: transform; animation: drift var(--time) var(--delay) linear infinite; transition: color 600ms; }
 .band:nth-child(1) { --l: .915; --turn: 6; }
 .band:nth-child(2) { --l: .885; --turn: 14; }
 .band:nth-child(3) { --l: .905; --turn: -12; }
 .band:nth-child(4) { --l: .87; --turn: -22; }
 .band:nth-child(5) { --l: .9; --turn: 4; }
-:root[data-theme=dark] .backdrop { --under: .34; --deep: .1; }
 :root[data-theme=dark] :is(.today, .artist-head, .genre-head, .home .shelf-head) { --ink-2: color-mix(in oklab, var(--ink) 88%, transparent); --ink-3: var(--ink-2); }
 :root[data-theme=dark] .band:nth-child(1) { --l: .37; }
 :root[data-theme=dark] .band:nth-child(2) { --l: .42; }
@@ -463,9 +486,10 @@ a.button { color: inherit; text-decoration: none; }
 .artist-facts b { color: var(--ink); font-weight: 640; }
 .genre-line { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
 .genre-line .button { min-height: 30px; padding: 0 11px; font-size: 13px; }
+.artist-head:has(.artist-curve) { --backdrop: calc(100% - 24px); } /* the dates below the curve stand on the page */
 .artist-curve { --edge: max(var(--gutter), calc((100cqi - var(--page)) / 2 + var(--gutter))); position: relative; }
-.artist-curve svg { display: block; width: 100%; height: 92px; fill: color-mix(in oklab, var(--tone) 78%, var(--surface)); }
-.artist-curve p { display: flex; justify-content: space-between; padding: 6px var(--edge) 0; font-size: 12px; color: var(--ink-3); background: var(--surface); }
+.artist-curve svg { display: block; width: 100%; height: 92px; mask: linear-gradient(90deg, #000 calc(100% - 64px), transparent); fill: color-mix(in oklab, var(--tone) 78%, var(--surface)); }
+.artist-curve p { display: flex; justify-content: space-between; height: 24px; padding: 6px var(--edge) 0; font-size: 12px; color: var(--ink-3); background: var(--surface); }
 .artist-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 40px 56px; padding-top: 28px; }
 .artist-body h2 { margin-bottom: 12px; }
 .artist-body > :only-child { grid-column: 1 / -1; }
@@ -477,6 +501,7 @@ a.button { color: inherit; text-decoration: none; }
 .artist-more .credit:not(:has(:not(:empty))) { display: none; }
 .artist-more > section { animation: appear var(--move) backwards; }
 .artist-more section > h2 { margin-bottom: 14px; }
+.artist-more .to-come .face { display: block; width: 100%; aspect-ratio: 1; border-radius: 4px; }
 .artist-page .artist-body { padding-bottom: 44px; }
 .albums { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 24px 20px; }
 .album { display: block; min-width: 0; border-radius: 4px; color: inherit; text-decoration: none; }
@@ -506,6 +531,7 @@ a.button { color: inherit; text-decoration: none; }
 
 /* Artists and genres */
 .genre-page > section, .genre-page > div > section { margin-top: 48px; }
+.genre-page > .artist-body > section { margin-top: 0; }
 .genre-page > .page-head { align-items: center; }
 .genre-page .empty { padding: 32px 0 0; }
 .genre-rows { list-style: none; padding: 0; margin-top: 12px; }
@@ -534,6 +560,7 @@ a.button { color: inherit; text-decoration: none; }
 .list-tools .hint { margin-left: auto; }
 .list-tools .button[aria-pressed=true] { background: var(--ink); color: var(--surface); }
 .people + div { padding-top: 24px; }
+.groups { display: grid; align-content: start; gap: 32px; min-width: 0; }
 .genre-head { position: relative; --backdrop: 100%; }
 .genre-in { position: relative; max-width: var(--page); margin: 0 auto; padding: 32px var(--gutter); }
 .genre-head p { margin: 10px 0 20px; font-size: 15px; color: var(--ink-2); }
@@ -573,7 +600,7 @@ code { font-size: 13px; overflow-wrap: anywhere; user-select: all; }
 .list { list-style: none; padding: 0; display: grid; gap: 2px; }
 .list li { display: flex; align-items: center; gap: 10px; min-height: 36px; }
 .list li > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list li > .wrap { white-space: normal; }
+.list li > .wrap:first-of-type { white-space: normal; }
 details > summary { cursor: pointer; font-weight: 540; color: var(--ink-2); }
 details[open] > summary { margin-bottom: 12px; }
 details .stack { padding-left: 2px; }
@@ -598,7 +625,8 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
 .sheet.wide { width: min(860px, calc(100vw - 32px)); }
 .sheet-head { display: flex; align-items: center; gap: 10px; padding: 18px 16px 14px 24px; }
 .sheet-head h2 { flex: 1; }
-.sheet-body { display: grid; gap: 18px; padding: 2px 24px 24px; overflow: auto; }
+.sheet { overflow-wrap: anywhere; } /* a file name may have no place to break */
+.sheet-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 2px 24px 24px; overflow: auto; }
 .sheet-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sheet-actions .grow { flex: 1; }
 .gains { list-style: none; padding: 0; display: grid; gap: 12px; }
@@ -616,12 +644,12 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
 .palette input { height: 54px; border: 0; color: var(--ink); font-size: 17px; padding: 0 20px 0 0; outline: 0; background: none; }
 .palette-list { max-height: min(560px, calc(100vh - 200px)); overflow: auto; padding: 6px; }
 .palette-list:empty { padding: 0; }
-#toasts { position: fixed; left: calc(50% + var(--sidebar) / 2); bottom: 22px; translate: -50% 0; z-index: 20; }
-.toast { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 4px 8px 4px 16px; border-radius: var(--radius-m); background: var(--ink); color: var(--surface); box-shadow: var(--shadow); animation: rise var(--move) var(--ease); }
-.toast > span { padding-right: 8px; }
-.toast .button { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+#toasts { position: fixed; top: 0; display: flex; align-items: center; min-height: var(--bar); z-index: 20; } /* a long message reaches below the title bar, and is never cut */
+.toast { display: flex; align-items: center; gap: 4px; min-height: 36px; max-width: 100%; padding: 2px 6px 2px 14px; font-size: 13px; line-height: 1.25; -webkit-app-region: no-drag; border-radius: var(--radius-m); background: var(--ink); color: var(--surface); box-shadow: var(--shadow); animation: rise var(--move) var(--ease); }
+.toast > span { padding: 5px 8px 5px 0; overflow-wrap: anywhere; }
+.toast .button { flex: none; min-height: 28px; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .toast .button:hover { background: rgb(128 128 128 / .3) !important; }
-@keyframes rise { from { opacity: 0; translate: 0 8px; } }
+@keyframes rise { from { opacity: 0; translate: 0 -8px; } }
 
 /* YouTube review */
 .matches { list-style: none; padding: 0; }
@@ -667,12 +695,12 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
 /* Narrow windows: the sidebar becomes a rail, then reasons move under titles. */
 @media (max-width: 960px) {
   :root { --sidebar: 60px; --gutter: 24px; }
-  .wordmark span, .nav span, .sidebar h2, .shelf-item span:not(.art), .shelf-empty { display: none; }
+  .wordmark span, .nav span, .sidebar h2, .sidebar .shelf-item span:not(.art), .shelf-empty { display: none; }
   .sidebar { padding-inline: 6px; }
   .shelf { scrollbar-width: none; }
   .nav { flex-direction: column; justify-content: center; gap: 3px; height: 46px; padding: 0; }
   .nav::after { content: attr(data-brief); font-size: 10px; line-height: 1; }
-  .shelf-item { grid-template-columns: 34px; justify-content: center; padding: 5px 0; }
+  .sidebar .shelf-item { grid-template-columns: 34px; justify-content: center; padding: 5px 0; }
   .account span { display: none; }
   .account { padding: 0 5px; }
 }

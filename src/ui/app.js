@@ -39,6 +39,8 @@ const isWaiting = (view, id) => !state.summary.ready && !id && !!WAITING[view];
 /** The first screen stands in for Home and Make until there is something to show there. */
 const isWelcome = (view, id) => !state.summary.ready && !id && !WAITING[view] && view !== 'settings'
   && !(view === 'make' && state.draft?.recipe.seeds.length);
+/** Pages to draw again when lookups go on or off. The first screen shows nothing from outside, and someone may be typing there. */
+const hasPictures = (view, id) => ['home', 'artist', 'genres', 'listening'].includes(view) && !isWelcome(view, id) && !isWaiting(view, id);
 function drawPage(view, id, returning) {
   if (view === 'settings') return renderSettings(main, { id, returning, importFiles, go });
   if (isWaiting(view, id)) return renderWaiting(main, view, WAITING[view], { importHistory });
@@ -117,7 +119,10 @@ async function openFiles(files, { shared = false } = {}) {
         await addPlaylist(playlist); go('playlist', playlist.id);
         return toast('Opened “' + name + '”.', { label: 'Undo', run: async () => { await removePlaylist(playlist.id); if (state.openId === playlist.id) go('make'); } });
       }
-    } catch (error) { return toast(error.message); }
+    } catch (error) {
+      return problemSheet('This shared file could not be opened', [error.message], 'It may have been changed or cut off on the way. '
+        + 'Ask your friend to use “Share with a friend” or “Export taste card” once more, and to send you the new file.');
+    }
   }
   // Someone who asked for a friend's file must never end up with its contents in their own history.
   if (shared) return problemSheet('This is not a shared playlist', ['Ask your friend to use “Share with a friend” on a playlist, or “Export taste card” in Settings.'], '');
@@ -142,17 +147,19 @@ async function importFiles(files) {
       return void problemSheet('No listening history found', result.notes); // what was here, sample or history, stays
     }
     const first = !state.summary.ready || state.summary.sample;
+    let kept = null;
     setSummary(result);
     if (first) {
       state.draft = null; await loadPlaylists();
       // A playlist made before there was any history is kept, and a new one starts from what was imported.
-      if (state.draft?.tracks.length) await keep(state.draft);
+      if (state.draft?.tracks.length) kept = await keep(state.draft);
       state.draft = null;
     }
     // More history means a better playlist, unless someone has already arranged this one by hand.
     if (result.added && state.draft && !state.draft.tracks.some((t) => t.locked)) state.draft.tracks = [];
     startOver('home');
-    toast(result.added ? `Added ${plural(result.added, 'play')}, back to ${day(result.first)}.` + (result.duplicates ? ` ${number(result.duplicates)} were already here.` : '') : 'You already had all of these plays.', result.canUndo ? { label: 'Undo', run: undoImport } : undefined);
+    toast((result.added ? `Added ${plural(result.added, 'play')}, back to ${day(result.first)}.` + (result.duplicates ? ` ${number(result.duplicates)} were already here.` : '') : 'You already had all of these plays.')
+      + (kept ? ` “${kept.name}” is now in your kept playlists.` : ''), result.canUndo ? { label: 'Undo', run: undoImport } : undefined);
     if (result.notes.length) problemSheet('Some files were skipped', result.notes);
     if (first && !online.asked()) askOnline(); else enrich();
   } catch (error) { importing = false; s.close(); problemSheet('The import did not finish', [error.message]); } finally { importing = false; state.busy--; }
@@ -210,7 +217,7 @@ if (desktop) { setTimeout(noticeUpdate, 15000); setInterval(noticeUpdate, 60000)
 addEventListener('themechange', drawTitlebar);
 bus.addEventListener('playlists', drawSidebar);
 bus.addEventListener('accounts', drawTitlebar);
-bus.addEventListener('online', () => { redraw(); drawSidebar(); if (['home', 'artist', 'genres', 'listening'].includes(state.view)) refresh(); enrich(); });
+bus.addEventListener('online', () => { redraw(); drawSidebar(); if (hasPictures(state.view, state.openId)) refresh(); enrich(); });
 
 /**
  * Show Home as it was last time, and the kept playlists, while the history is still being read. The page looks in the storage itself,

@@ -24,7 +24,7 @@ export async function renderHome(main, { importHistory }) {
   const seen = before, song = ask('songOfTheDay', { skip });
   before = null;
   song.catch(() => {}); // said below
-  let first, data;
+  let first, data, onShow = null; // the song on show
   try {
     if (seen && await Promise.race([song.then(() => false), new Promise((r) => { setTimeout(r, PATIENCE, true); })])) {
       drawSong(seen.first);
@@ -78,12 +78,13 @@ export async function renderHome(main, { importHistory }) {
           !online.on() && !state.summary.sample && button('Show covers', () => askOnline(), { glyph: 'image' }))),
       beside.length === 4 && h('div', { class: 'today-beside' }, h('h3', {}, 'Often played with'), h('ul', { class: 'rank unnumbered' },
         beside.map((t) => h('li', {}, listen(t, { after: main, isNew }), h('div', {}, h('b', {}, t.title), h('small', {}, artistName(t))))))));
-    back.tint(colorOf(song));
+    const own = colorOf(song);
+    onShow = song;
+    back.tint(online.on() ? 'var(--c-rest)' : own); // the colour comes once, with the cover
     function onTry(image) {
       if (image) isNew(image);
       tried();
-      const tone = image && toneOf(image);
-      if (tone && cover.isConnected) back.tint(tone);
+      if (onShow === song) back.tint((image && toneOf(image)) || own);
     }
   }
   async function another() {

@@ -51,7 +51,7 @@ export function segmented(name, label, options, value, onChange) {
 }
 export const field = (label, control, hint) => { control.id ||= 'f-' + Math.random().toString(36).slice(2, 8); return h('div', { class: 'field' }, h('label', { htmlFor: control.id }, label), control, hint && h('p', { class: 'hint' }, hint)); };
 export const select = (options, value, onChange) => { const s = h('select', { onChange: () => onChange(s.value) }, options.map(([key, text]) => h('option', { value: key, selected: String(key) === String(value) }, text))); return s; };
-export function toggle(label, hint, value, onChange) { return h('label', { class: 'toggle' }, h('span', {}, h('span', { class: 'toggle-label' }, label), hint && h('span', { class: 'hint' }, hint)), h('input', { type: 'checkbox', role: 'switch', checked: value, onChange: (e) => onChange(e.target.checked) })); }
+export function toggle(label, hint, value, onChange) { return h('label', { class: 'toggle' }, h('span', {}, h('span', { class: 'toggle-label' }, label), hint && h('span', { class: 'hint' }, hint)), h('input', { type: 'checkbox', role: 'switch', dataset: { name: label }, checked: value, onChange: (e) => onChange(e.target.checked) })); }
 
 let toastTimer;
 /** One message at a time, with at most one action. */
@@ -59,6 +59,9 @@ export function toast(message, action) {
   const box = document.getElementById('toasts');
   clearTimeout(toastTimer);
   const line = h('div', { class: 'toast' }, h('span', {}, message), action && button(action.label, () => { box.replaceChildren(); action.run(); }, { kind: 'quiet' }));
+  // In the title bar, between Back and Search, where it covers no song. A narrow gap may reach over the search.
+  const from = document.querySelector('.titlebar .find')?.previousElementSibling.getBoundingClientRect(), to = document.querySelector('.titlebar .find');
+  if (from) { box.style.left = from.left + 40 + 'px'; box.style.maxWidth = Math.max(300, to.getBoundingClientRect().left - from.left - 52) + 'px'; }
   box.replaceChildren(line);
   toastTimer = setTimeout(() => box.replaceChildren(), action ? 9000 : 4500);
   return () => line.remove(); // for a message that no longer holds

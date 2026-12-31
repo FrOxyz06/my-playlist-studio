@@ -5,18 +5,22 @@ import { stripes } from './strata.js';
 
 /**
  * The picture of a playlist: the cover of its first song that has one, whole and uncovered, leading to that song on Spotify.
- * Until a cover is there, or when none may be fetched, broad bands in the colours of its artists stand in.
- * `onTone` hears which colour the picture has, so the page around it can follow.
+ * A quiet empty place while a cover is looked for. When there is none, or none may be fetched, broad bands in the colours of its artists
+ * stand in. `onTone` hears which colour the page around it takes: none while waiting, so it changes once and not from one to another.
  */
 export function sleeve(colorOf, onTone) {
   const face = h('a', { class: 'sleeve-face', 'aria-hidden': 'true', tabIndex: -1, target: '_blank', rel: 'noopener noreferrer' }), offer = h('div', { class: 'sleeve-offer' });
   const root = h('div', { class: 'sleeve' }, face, offer);
   let shown = null, run = 0;
+  const tones = new Map(); // by song, so a playlist that is drawn again has its colour at once
   const place = (track, image, plain) => {
     face.querySelector('img')?.remove();
     face.title = track ? track.title + ' by ' + track.artist + ', open in Spotify' : '';
     if (image) { face.href = spotifyUrl(track); face.append(image); } else face.removeAttribute('href');
-    onTone((image && toneOf(image)) || plain);
+    root.classList.remove('waiting');
+    const tone = (image && toneOf(image)) || plain;
+    if (track) tones.set(track.key, tone);
+    onTone(tone);
   };
   return {
     root,
@@ -28,7 +32,10 @@ export function sleeve(colorOf, onTone) {
       if (now === shown) return;
       shown = now;
       const mine = ++run, wanted = () => mine === run && root.isConnected;
-      if (!root.querySelector('img')) onTone(plain); // a cover on show keeps its colour until the next one is here
+      if (!root.querySelector('img')) { // a cover on show keeps its colour until the next one is here
+        root.classList.toggle('waiting', state && tracks.length > 0);
+        onTone(state ? tones.get(tracks[0]?.key) || 'var(--c-rest)' : plain);
+      }
       const nothing = () => { if (wanted()) place(null, null, plain); }; // the cover of the list before must not stay
       const found = await insist(wanted, () => leadingCover(tracks, wanted, true), nothing);
       if (found && wanted()) place(found.track, found.image, plain);

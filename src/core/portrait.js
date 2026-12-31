@@ -47,11 +47,19 @@ function person(engine, a) {
 /** Artists found by their key, with a song to picture them by. */
 export const pictured = (engine, artists) => artists.map((a) => ({ ...person(engine, engine.profile.artistIndex.get(a.key)), ...a }));
 
-/** Every artist that counts, most played first, with the genres in use. */
+/**
+ * The one genre an artist stands under, wherever artists are sorted by genre: the first on their list, by its broadest name on that
+ * list. "contemporary r&b" is r&b for someone who is filed under both. Null without genres.
+ */
+export function mainGenre(genres) {
+  const names = genres.map((name) => name.toLowerCase()), [first] = names;
+  return names.filter((name) => first.endsWith(' ' + name)).sort((a, b) => a.length - b.length)[0] || first || null;
+}
+/** Every artist that counts, most played first, with the genres in use and the main one. */
 export function everyArtist(engine) {
   const { artists } = engine.profile;
   return [...artists.keys()].filter((a) => artists[a].counted).sort((x, y) => artists[y].counted - artists[x].counted)
-    .map((a) => ({ ...person(engine, a), genres: engine.genres[artists[a].key] || [] }));
+    .map((a) => { const genres = engine.genres[artists[a].key] || []; return { ...person(engine, a), genres, main: mainGenre(genres) }; });
 }
 
 /** Calls back with the number of every play that counts, for some of the songs. */
@@ -208,40 +216,37 @@ export function artistStory(engine, key) {
   };
 }
 
-/** Genres by how much of the listening they hold. An artist counts in every genre they have. */
+/** Genres by how much of the listening they hold. An artist counts in every genre they have; those whose main genre it is come first. */
 function genreShares(engine) {
   const { artists } = engine.profile, map = new Map(), total = artists.reduce((sum, a) => sum + a.counted, 0) || 1;
   artists.forEach((artist, a) => {
     if (!artist.counted) return;
     for (const name of new Set((engine.genres[artist.key] || []).map((g) => g.toLowerCase()))) {
-      if (!map.has(name)) map.set(name, { name, plays: 0, artists: [] });
-      map.get(name).plays += artist.counted;
-      map.get(name).artists.push(a);
+      if (!map.has(name)) map.set(name, { name, plays: 0, main: [], also: [] });
+      const g = map.get(name);
+      g.plays += artist.counted;
+      (mainGenre(engine.genres[artist.key]) === name ? g.main : g.also).push(a);
     }
   });
-  for (const g of map.values()) { g.share = g.plays / total; g.artists.sort((x, y) => artists[y].counted - artists[x].counted); }
+  const byPlaysOf = (x, y) => artists[y].counted - artists[x].counted;
+  for (const g of map.values()) { g.share = g.plays / total; g.artists = [...g.main.sort(byPlaysOf), ...g.also.sort(byPlaysOf)]; }
   return [...map.values()].sort((x, y) => y.plays - x.plays);
 }
 
 /**
  * The few genres that describe someone best, and the names of the others. Databases file one artist under many near-identical
- * names (R&B, contemporary R&B, neo soul), so a genre only leads if at least half of the plays behind it belong to artists
- * no earlier one has shown. Each artist then stands with one of them: the genre named first for them.
+ * names (R&B, contemporary R&B, neo soul), so the genres that lead are the main genres of the artists played most. Each artist stands
+ * with their main genre only, and the page of a genre starts with the same people.
  */
 export function genreMap(engine, { amount = 6, people = 9, songs = 12 } = {}) {
-  const { artists } = engine.profile, shown = new Set(), chosen = [], others = [], shares = genreShares(engine);
+  const { artists } = engine.profile, shares = genreShares(engine), led = shares.filter((g) => g.main.length);
   // One artist with one song is no picture of a genre, unless that is all there is.
   const thin = (g) => g.artists.length === 1 && ownSongs(engine, g.artists[0]).length === 1;
-  const allThin = shares.every(thin);
-  for (const g of shares) {
-    const fresh = g.artists.filter((a) => !shown.has(a)).reduce((sum, a) => sum + artists[a].counted, 0);
-    if (chosen.length === amount || fresh < g.plays / 2 || (thin(g) && !allThin)) { others.push(g.name); continue; }
-    for (const a of g.artists) shown.add(a);
-    chosen.push(g);
-  }
-  const homeOf = (a) => engine.genres[artists[a].key].map((name) => name.toLowerCase()).find((name) => chosen.some((g) => g.name === name));
-  const leading = chosen.map((g) => {
-    const own = g.artists.filter((a) => homeOf(a) === g.name), row = (own.length ? own : g.artists).slice(0, people);
+  const allThin = led.every(thin), weight = (g) => g.main.reduce((sum, a) => sum + artists[a].counted, 0);
+  const chosen = new Set(led.filter((g) => allThin || !thin(g)).sort((x, y) => weight(y) - weight(x)).slice(0, amount));
+  const others = shares.filter((g) => !chosen.has(g)).map((g) => g.name);
+  const leading = shares.filter((g) => chosen.has(g)).map((g) => {
+    const row = g.main.slice(0, people);
     return { name: g.name, share: g.share, count: g.artists.length,
       artists: row.map((a) => person(engine, a)), songs: songsInTurn(engine, row, songs) };
   });
@@ -255,10 +260,10 @@ function songsInTurn(engine, artists, amount) {
 const genreSongs = (engine, g, amount) => g.artists.flatMap((a) => ownSongs(engine, a))
   .sort(byPlays(engine)).slice(0, amount).map((s) => song(engine, s));
 
-/** Everything about one genre, or null when nobody has it any more. */
+/** Everything about one genre, or null when nobody has it any more. The first `main` artists stand here, the others are also filed under it. */
 export function genreStory(engine, name) {
   const g = genreShares(engine).find((x) => x.name === name);
-  return g ? { name, share: g.share, artists: g.artists.map((a) => person(engine, a)), songs: genreSongs(engine, g, 10) } : null;
+  return g ? { name, share: g.share, main: g.main.length, artists: g.artists.map((a) => person(engine, a)), songs: genreSongs(engine, g, 10) } : null;
 }
 
 /** Genres arrive in small letters. The ones that are spoken letter by letter keep their capitals. */

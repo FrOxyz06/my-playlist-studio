@@ -393,3 +393,12 @@ test('areas: asked for many artists at once, remembered, and a failure is neithe
   assert.deepEqual(await s.areas(songs), [null, 'Mali', null]); assert.deepEqual(await s.areas(songs), [null, 'Mali', null]);
   assert.equal(count('metadata/artist') - before, 1);
 });
+test('no two services keep different answers under one name in the cache', async () => {
+  const from = new URL('../server/sources/', import.meta.url), at = new Map();
+  for (const file of await fs.readdir(from)) {
+    const text = await fs.readFile(new URL(file, from), 'utf8');
+    for (const [, kind] of text.matchAll(/\bcached\('([\w-]+)'/g)) at.set(kind, new Set(at.get(kind)).add(file));
+  }
+  assert.ok(at.size > 15);
+  assert.deepEqual([...at].filter(([, files]) => files.size > 1).map(([kind]) => kind), []);
+});

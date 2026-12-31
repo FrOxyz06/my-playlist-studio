@@ -24,16 +24,19 @@ const FORGET = 5 * 60000; // when a failed question may be asked again. "There i
  */
 export function face(artist, { size, onPhoto, isNew = () => true } = {}) {
   const box = h('span', { class: 'face', 'aria-hidden': 'true', vars: { '--c': colorOf(artist.key), ...(size && { '--face': size }) } });
-  if (artist.best ? online.on() || isInvented(artist.best) : artist.id && online.photos()) whenSeen(box, () => load(box, artist, onPhoto, isNew));
+  if (artist.best ? online.on() || isInvented(artist.best) : artist.id && online.photos()) {
+    box.classList.add('waiting');
+    whenSeen(box, () => load(box, artist, onPhoto, isNew).finally(() => box.classList.remove('waiting')));
+  }
   return box;
 }
 async function load(box, artist, onPhoto, isNew) {
-  const wanted = () => box.isConnected, asked = online.photos() ? photoOf(artist, wanted) : null;
+  const wanted = () => box.isConnected, asked = online.photos() && !(artist.best && isInvented(artist.best)) ? photoOf(artist, wanted) : null;
   const show = (image, kind) => { box.className = 'face ' + kind; place(box, image); };
   const quick = asked && await Promise.race([asked, new Promise((r) => setTimeout(r, PATIENCE))]);
-  if (!quick && artist.best) coverFor(artist, isNew, wanted).then((cover) => { if (cover && !box.classList.contains('photo')) show(cover, 'cover'); });
+  const instead = !quick && artist.best && coverFor(artist, isNew, wanted).then((cover) => { if (cover && !box.classList.contains('photo')) show(cover, 'cover'); });
   const about = await asked, image = about && await pictures(() => loadImage(about.image), wanted);
-  if (!image || !wanted()) return;
+  if (!image || !wanted()) return instead;
   // Spotify wants its pictures whole. In a tall photo the face is nearer the top.
   const tall = image.naturalHeight > image.naturalWidth * 1.15;
   show(image, about.source === 'spotify' ? 'photo whole' : tall ? 'photo tall' : 'photo');

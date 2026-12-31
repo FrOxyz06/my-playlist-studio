@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { fillGenres } from '../src/core/fill.js';
 import { createNet } from '../server/sources/net.js';
 import { leads, plainTitle } from '../server/sources/names.js';
+import { rank } from '../server/sources/search.js';
 import { folder, lookup, mbid, picture, rows, sources, spotifyId } from './stand-ins.js';
 
 /* What the app looks up, with stand-ins for every outside service. */
@@ -170,10 +171,39 @@ test('search: the well-known original first, one line per song, typing errors fo
   const typo = await world([song('Bohemian Rapsody', 'Dusty Cowshit'), song('Bohemian Rapsody', 'Queen')], () => [famous('Bohemian Rhapsody', 'Queen', 64)]).search('bohemian rapsody');
   assert.deepEqual([typo[0].title, typo[0].artist], ['Bohemian Rhapsody', 'Queen']);
   assert.equal(typo.filter((t) => t.artist === 'Queen').length, 1);
+  const obscure = await world([song('Bohemian Rapsody', 'Dusty Cowshit')], (q) => (/rhapsody|~/.test(q) ? [famous('Bohemian Rhapsody', 'Queen', 64)]
+    : [famous('Bohemian Rapsody', 'Nobody', 1)])).search('bohemian rapsody');
+  assert.equal(obscure[0].artist, 'Queen', 'an unknown song that is spelled as typed does not end the search');
   const second = await world([song('Blinding Lights', 'Pugma Ho!')], (q) => (/blinding lights/.test(q) ? [famous('Blinding Lights', 'The Weeknd', 60)] : [])).search('blinding lihgts');
   assert.equal(second[0].artist, 'The Weeknd');
   const duet = await world([], () => [famous('Umbrella', 'JAY-Z', 30, 5), famous('Umbrella', 'Rihanna', 30, 90)]).search('umbrella');
   assert.deepEqual(duet.map((t) => t.artist), ['Rihanna']);
+});
+test('search: a well-known song says so, and one nobody writes about says nothing', async () => {
+  const { s } = sources(({ path: p }) => (p === '/sparql' ? rows([{ item: 'q', title: 'Jolene', artist: 'Dolly Parton', fame: 30, weight: 9 }, { item: 'r', title: 'Jolene', artist: 'Cake', fame: 4, weight: 9 }])
+    : [{ recording_name: 'Jolene', artist_credit_name: 'Dolly Parton' }, { recording_name: 'Jolene', artist_credit_name: 'Broon' }]));
+  const found = await s.search('jolene');
+  assert.deepEqual(found.map((t) => [t.artist, t.famous]), [['Dolly Parton', true], ['Cake', undefined], ['Broon', undefined]]);
+  assert.ok(found.slice(1).every((t) => !('famous' in t)));
+});
+test('search: near words are asked for only when that is another question, and beside the listener counts', async () => {
+  const world = (names, events = []) => sources(async ({ path: p, query, body }) => {
+    if (p === '/sparql' && !query.get('query').includes('mwapi')) return rows([]);
+    if (p === '/sparql') { events.push('fame'); if (events.length > 1) { await new Promise((r) => setTimeout(r, 400)); events.push('answered'); } return rows([]); }
+    if (p.includes('acr-lookup')) return lookup(body, Object.fromEntries(names.map(([t, a], i) => [a + '|' + t, { artist: mbid(i + 1), recording: mbid(i + 50) }])));
+    if (p.includes('similar-recordings')) { events.push('counts'); return []; }
+    return names.map(([recording_name, artist_credit_name]) => ({ recording_name, artist_credit_name }));
+  });
+  for (const query of ['abba', '紅蓮華']) {
+    const events = []; await world([[query, 'One'], [query, 'Two']], events).s.search(query);
+    assert.deepEqual(events, ['fame', 'counts'], query);
+  }
+  const events = []; await world([['Quiet Thing', 'One'], ['Quiet Thing', 'Two']], events).s.search('quiet thing');
+  assert.deepEqual(events, ['fame', 'fame', 'counts', 'answered']);
+});
+test('search: a famous song whose own entry is hardly heard still comes before its covers', () => {
+  const t = (artist, fame, heard) => ({ title: 'Running Up That Hill', artist, fame, heard });
+  assert.deepEqual(rank('running up that hill', [t('Placebo', 1, 3764), t('Within Temptation', 6, 586), t('Kate Bush', 26, 100)]).map((s) => s.artist)[0], 'Kate Bush');
 });
 test('search: one service failing leaves the other, both failing is an error, and nothing typed reaches a query as code', async () => {
   const one = sources(({ path: p, query }) => { if (p !== '/sparql') throw new Error('down'); assert.ok(!/["\\]\s*\}|DROP|haswbstatement:P1\b/.test(query.get('query').split('mwapi:srsearch')[1].split('haswb')[0].slice(3))); return rows([{ item: 'q', title: 'Hurt', artist: 'Nine Inch Nails', fame: 20, weight: 1 }]); });

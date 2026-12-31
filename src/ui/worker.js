@@ -104,7 +104,8 @@ function playedFirst(albums, artist) {
     plays.set(name, (plays.get(name) || 0) + profile.counted[s]);
   }
   const of = (a) => plays.get(same(a.title)) || (a.heard ? 1 : 0);
-  return albums.toReversed().sort((a, b) => of(b) - of(a)); // the others newest first
+  // The others newest first, then what is no studio album. What they play is theirs, whatever the databases call it.
+  return albums.toReversed().sort((a, b) => of(b) - of(a)).map(({ other, ...a }) => (other && !of(a) ? { ...a, other } : a));
 }
 /** Played artists that have no genre yet, most played first, each with their most played songs to tell who is meant. */
 function withoutGenres(amount, skip) {
@@ -211,6 +212,7 @@ const WELL_KNOWN = [
 ].map(([title, artist, id]) => ({ title, artist, key: songKey(artist, title), uri: 'spotify:track:' + id }));
 
 const policy = self.trustedTypes?.createPolicy('studio', { createScriptURL: (url) => (url === '/src/ui/tester.js' ? url : '') });
+let sampleTest = null; // the sample leaves nothing behind in storage
 /** Judge past months in a second worker, which is closed afterwards. */
 function testMonths(library) {
   const url = '/src/ui/tester.js', tester = new Worker(policy ? policy.createScriptURL(url) : url, { type: 'module' });
@@ -286,7 +288,13 @@ const actions = {
     const { library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 }), made = createEngine(library, { genres }), now = Date.now();
     return { ...home(made, { now, never: sets(blankTaste().never), genres: [] }), today: songOfTheDay(made, { skip: 0, now, never: sets(blankTaste().never) }), timeline: timeline(made) };
   },
+  /** Close the sample. What the person has of their own, playlists and settings, was only out of sight. */
+  leaveSample() {
+    before = null; library = emptyLibrary(); sample = false; epoch++; pools.clear();
+    return actions.load();
+  },
   async clear() {
+    if (sample) return actions.leaveSample(); // whoever looks at the sample does not see what this would delete
     epoch++; before = null;
     library = emptyLibrary(); genres = table(); autoGenres = table(); sample = false; pools.clear(); taste = blankTaste();
     await Promise.all(['kv', 'playlists', 'matches'].map(store.clear));
@@ -368,11 +376,25 @@ const actions = {
     return today;
   },
   artist: ({ key }) => (engine ? artistStory(engine, key) : null),
-  genreMap: () => (engine ? genreMap(engine) : { leading: [], others: [] }),
+  /** `count` is of the artists whose main genre it is, who stand first on the genre's page. */
+  genreMap() {
+    if (!engine) return { leading: [], others: [] };
+    const { leading, others } = genreMap(engine), mains = everyArtist(engine).map((a) => a.main);
+    return { leading: leading.map((g) => ({ ...g, count: mains.filter((name) => name === g.name).length })), others };
+  },
   genre: ({ name }) => (engine ? genreStory(engine, name) : null),
   overview: ({ period }) => (engine ? overview(engine, period) : null),
   suspects: () => (engine ? suspects(engine) : []),
-  backtest: () => testMonths(library),
+  /** The last test of past months, or nothing. `run` makes one, unless the last is of these same plays. `old`: plays came in since. */
+  async backtest({ run = false } = {}) {
+    const { plays, first, last, hours } = summary(), of = [plays, first, last, hours].join(), at = epoch, mine = !sample;
+    let result = mine ? await store.get('kv', 'tested') : sampleTest;
+    if (run && result?.of !== of) {
+      result = { of, ...(await testMonths(library)) };
+      if (at === epoch) { if (mine) await store.put('kv', 'tested', result); else sampleTest = result; }
+    }
+    return result ? { ...result, old: result.of !== of } : null;
+  },
   /** Favorites to start from, one per artist. `skip` moves on to the next ones, and starts again after the last. */
   starters: ({ skip = 0 } = {}) => { if (!engine) { const at = skip % WELL_KNOWN.length; return WELL_KNOWN.slice(at, at + 6); }
     const score = wanted(engine, 'favorites'), seen = new Set(), out = [];

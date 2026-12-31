@@ -20,8 +20,12 @@ const known = new Map(); // answers of this session, so coming Back finds the pa
  */
 export async function tellMore(node, { key, name, id, best, top }, { spotify, credit, source }) {
   if (!online.agreed()) return;
-  const shown = {}, here = () => node.isConnected && online.agreed();
+  const shown = {}, slots = {}, here = () => node.isConnected && online.agreed();
   let data = known.get(key);
+  // On a short page the text would arrive in view before the rest. Places kept free give every artist's page the same order.
+  if (node.getBoundingClientRect().top < innerHeight) {
+    for (const part of ['albums', 'similar']) if (!data || data.pending.includes(part)) node.insertBefore(slots[part] = toCome(part), credit);
+  }
   if (data) draw();
   const end = Date.now() + PATIENCE;
   for (let i = 0; Date.now() < end && (!data || data.again); i++) {
@@ -29,15 +33,26 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
     await lookupsReady();
     if (!here()) return;
     const answer = await ask('aboutArtist', { name, id, titles: best && !top ? [best.title] : [] }).catch(() => undefined);
-    if (!here() || answer === null) return; // they left, or nobody can tell who is meant
+    if (!here()) return;
+    if (answer === null) break; // nobody can tell who is meant
     if (!answer) continue;
     known.set(key, data = answer);
     draw();
   }
+  for (const part of Object.keys(slots)) release(part);
 
+  /** A place nothing came for goes, unless that would move what someone is reading below it. */
+  function release(part) {
+    const slot = slots[part], below = slot.nextElementSibling;
+    delete slots[part];
+    if (!below || below === credit || slot.getBoundingClientRect().top > innerHeight) return slot.remove();
+    slot.style.minHeight = slot.offsetHeight + 'px';
+    slot.lastChild.replaceWith(h('p', { class: 'hint' }, 'None found.'));
+  }
   function draw() {
     const ready = { ...data, about: data.about || (!data.pending.includes('about') && elsewhere(data).length > 0) };
     for (const part of ORDER) if (ready[part] && !shown[part]) add(part, { albums, similar, about }[part](data, name, key));
+    for (const part of Object.keys(slots)) if (!data.pending.includes(part)) release(part);
     if (shown.albums) shown.albums.update(data.albums, shown.albums.getBoundingClientRect().top > innerHeight);
     const address = data.links?.find((l) => l.kind === 'spotify')?.url;
     if (address) spotify.href = address;
@@ -45,42 +60,68 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
   }
   /** In its usual place if that is still below the window, otherwise at the end: what someone is looking at never moves. */
   function add(part, section) {
-    const next = ORDER.slice(ORDER.indexOf(part) + 1).map((p) => shown[p]).find(Boolean);
-    node.insertBefore(section, next?.getBoundingClientRect().top > innerHeight ? next : credit);
     if (part === 'albums') source.textContent = ' Album covers from the Cover Art Archive.';
     shown[part] = section;
+    if (slots[part]) {
+      section.style.minHeight = slots[part].offsetHeight + 'px';
+      slots[part].replaceWith(section);
+      return delete slots[part];
+    }
+    const next = ORDER.slice(ORDER.indexOf(part) + 1).map((p) => shown[p]).find(Boolean);
+    node.insertBefore(section, next?.getBoundingClientRect().top > innerHeight ? next : credit);
   }
 }
+/** The place of a part that is still being looked for, as large as that part will be. */
+function toCome(part) {
+  const box = part === 'albums' ? ['albums', ROW, 'album', 'art'] : ['people alike', online.photos() ? PEOPLE : 0, 'person', 'face'];
+  const [list, n, item, picture] = box, one = () => h('div', { class: item }, h('span', { class: picture + ' waiting' }), h('b', {}, '\u00a0'), h('small', {}, '\u00a0'));
+  return h('section', { class: 'to-come', 'aria-busy': 'true' },
+    part === 'albums' ? h('div', { class: 'shelf-head' }, h('h2', {}, 'Albums')) : h('h2', {}, 'Similar artists'),
+    h('div', { class: list, 'aria-hidden': 'true', vars: { '--n': n || 1 } }, Array.from({ length: n }, one)));
+}
 
-/** A quick list comes first, the complete one later. It takes over as long as that changes no size, or nobody sees it. */
-function albums({ albums: list }, name, key) {
+const ENOUGH = 3; // studio albums that make a row by themselves
+/**
+ * One row of studio albums and what they play, and everything else behind "Show all". With few of those, the rest fills the row.
+ * A quick list comes first, the complete one later. What is in sight by then stays where it is, and the rest waits behind "Show all".
+ */
+export function albums({ albums: list }, name, key) {
+  let row = [], open = false;
   const nodes = new Map(), grid = h('div', {}), title = h('h2'), all = button('', () => {
-    all.hidden = true;
-    fill(grid, list.map(nodeOf));
-    grid.children[ROW].focus();
+    const next = row.length;
+    all.hidden = open = true;
+    row = list;
+    draw();
+    grid.children[next].focus();
   }, { kind: 'quiet' });
   const section = h('section', {}, h('div', { class: 'shelf-head' }, title, all), grid);
   section.update = (now, unseen) => {
-    const size = grid.children.length;
-    if (!now || size > ROW || (!unseen && (size < ROW || now.length < ROW))) return; // once unfolded, it stays as it is
-    list = now;
+    if (!now || open) return; // once unfolded, it stays as it is
+    list = unseen ? now : [...row, ...now.filter((a) => !row.some((b) => b.id === a.id))];
+    if (unseen) choose();
     draw();
   };
+  choose();
   draw();
   return section;
 
+  function choose() {
+    const own = list.filter((a) => !a.other);
+    row = (own.length < ENOUGH ? list : own).slice(0, ROW);
+  }
+
   function draw() {
-    grid.className = list.length < 4 ? 'albums few' : 'albums';
-    grid.style.setProperty('--n', Math.min(list.length, ROW));
-    title.textContent = list[0].kind === 'EP' ? 'EPs' : 'Albums';
-    all.hidden = list.length <= ROW;
+    grid.className = row.length < 4 ? 'albums few' : 'albums';
+    grid.style.setProperty('--n', Math.min(row.length, ROW));
+    title.textContent = row[0].kind === 'EP' ? 'EPs' : 'Albums';
+    all.hidden = list.length <= row.length;
     all.lastChild.textContent = 'Show all ' + list.length;
-    const wanted = list.slice(0, ROW).map(nodeOf);
+    const wanted = row.map(nodeOf);
     if (wanted.length !== grid.children.length || wanted.some((node, i) => node !== grid.children[i])) fill(grid, wanted);
   }
   function nodeOf(a) { if (!nodes.has(a.id)) nodes.set(a.id, album(a)); return nodes.get(a.id); }
   function album({ id, title: called, year, image }) {
-    const cover = h('span', { class: 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(key) } }), wanted = () => cover.isConnected;
+    const cover = h('span', { class: 'art waiting', 'aria-hidden': 'true', vars: { '--c': colorOf(key) } }), wanted = () => cover.isConnected;
     whenSeen(cover, async () => {
       // Those seen without "Show all" go first, also when they come back into the line.
       const ahead = list.slice(0, ROW).some((a) => a.id === id) ? 1 : 0;
@@ -88,6 +129,7 @@ function albums({ albums: list }, name, key) {
         const cover = await arriving(covers, loadPicture(image), { wanted, ahead });
         return cover === LATE ? null : cover;
       });
+      cover.classList.remove('waiting');
       if (found) place(cover, found);
     });
     return h('a', { class: 'album', href: `https://open.spotify.com/search/${encodeURIComponent(name + ' ' + called)}/albums`,

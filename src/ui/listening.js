@@ -107,9 +107,11 @@ async function suspects(slot) {
   slot.append(section);
 }
 
-/** The same test the project uses, run on this listener's own data, bad months included. */
+let running = null; // a test under way, and the plays it is for: leaving the page and coming back finds the same one
+/** The same test the project uses, run on this listener's own data, bad months included. It takes much memory
+ * for a moment, so it runs when asked to, and its result is kept until more plays are imported. */
 function honesty() {
-  const out = h('div', { class: 'check' }), sum = (list, f) => list.reduce((a, m) => a + f(m), 0);
+  const out = h('div', { class: 'check', tabindex: '-1' }), sum = (list, f) => list.reduce((a, m) => a + f(m), 0);
   const rows = (list) => list.map((m) => h('div', { class: 'check-row' },
     h('span', {}, 'From ' + day(m.asOf, { day: 'numeric', month: 'short' })),
     h('div', { class: 'dots', role: 'img', 'aria-label': `${m.hits} of ${m.length}` },
@@ -121,16 +123,28 @@ function honesty() {
     return `${Math.round((100 * sum(list, (m) => m.hits)) / n)}% were played again within four weeks. `
       + `A random song you know: ${Math.round((100 * sum(list, (m) => m.chance)) / list.length)}%.`;
   };
-  const go = button('Run the test', async () => {
-    go.disabled = true; go.lastChild.textContent = 'Testing on your past months';
-    try {
-      const { favorites, forgotten } = await ask('backtest');
-      if (!favorites.length) fill(out, h('p', { class: 'hint' }, 'This needs at least a few months of history.'));
-      else fill(out, h('h3', {}, 'Favorites'), h('p', { class: 'hint' }, say(favorites)), rows(favorites),
-        h('h3', {}, 'Forgotten favorites'), h('p', { class: 'hint' }, say(forgotten)), rows(forgotten.filter((m) => m.length)));
-      go.remove();
-    } catch (error) { go.disabled = false; go.lastChild.textContent = 'Run the test'; toast(error.message); }
-  });
-  return h('section', { class: 'block' }, h('h2', {}, 'How well does it know you?'),
-    h('p', { class: 'hint' }, 'Playlist Studio goes back in time, makes a playlist from what it knew then, and counts how many of those songs you went on to play.'), out, go);
+  const show = (result) => {
+    if (!result) {
+      return fill(out, h('p', { class: 'hint' }, 'Playlist Studio can go back in time, make playlists from what it knew then, and count how many of those songs you '
+        + 'went on to play.'), h('div', {}, button('Run the test', test)));
+    }
+    const { favorites, forgotten, old } = result;
+    fill(out, h('p', { class: 'hint' }, 'Playlist Studio went back in time, made playlists from what it knew then, and counted how many of those songs you went '
+      + 'on to play.'), old && h('p', { class: 'hint again' }, 'This was before your last import. ', button('Test again', test)));
+    if (!favorites.length) out.append(h('p', { class: 'hint' }, 'This needs at least a few months of history.'));
+    else out.append(...[h('h3', {}, 'Favorites'), h('p', { class: 'hint' }, say(favorites)), rows(favorites),
+        h('h3', {}, 'Forgotten favorites'), h('p', { class: 'hint' }, say(forgotten)), rows(forgotten.filter((m) => m.length))].flat());
+  };
+  const test = async () => {
+    fill(out, h('p', { class: 'hint', role: 'status' }, 'Testing on your past months'));
+    if (out.isConnected) out.focus({ preventScroll: true }); // the button is gone
+    const { plays } = state.summary;
+    if (running?.plays !== plays) {
+      const mine = running = { plays, result: ask('backtest', { run: true }) };
+      mine.result.catch(() => {}).then(() => { if (running === mine) running = null; });
+    }
+    try { show(await running.result); } catch (error) { fill(out, h('p', { class: 'hint' }, error.message), button('Try again', test)); }
+  };
+  if (running?.plays === state.summary.plays) test(); else ask('backtest', {}).then(show, () => show(null));
+  return h('section', { class: 'block' }, h('h2', {}, 'How well does it know you?'), out);
 }

@@ -4,7 +4,7 @@ import { createEngine } from '../src/core/engine.js';
 import { ideas } from '../src/core/insights.js';
 import { related } from '../src/core/neighbors.js';
 import { addPlays, emptyLibrary } from '../src/core/history.js';
-import { artistStory, everyArtist, genreMap, genreStory, genreTitle, home as shelves, songOfTheDay } from '../src/core/portrait.js';
+import { artistStory, everyArtist, genreMap, genreStory, genreTitle, home as shelves, mainGenre, songOfTheDay } from '../src/core/portrait.js';
 import { sampleLibrary } from '../src/core/sample.js';
 import { artistKey, table } from '../src/core/text.js';
 
@@ -70,6 +70,10 @@ test('an empty history gives empty pages, not errors', () => {
   assert.equal(genreStory(engine, 'jazz'), null);
   assert.deepEqual(everyArtist(engine), []);
 });
+test('genres of a very small history lead, also when a genre all share is nobody’s main one', () => {
+  const { leading, others } = genreMap(build([['A', 'One', 0], ['B', 'Two', 0, 9]], { a: ['jazz', 'vocal'], b: ['soul', 'vocal'] }));
+  assert.deepEqual([leading.map((g) => g.name).sort(), others], [['jazz', 'soul'], ['vocal']]);
+});
 test('one song is enough for every page', () => {
   const engine = build([['Solo', 'Only', 0]], { solo: ['Jazz'] }), page = home(engine, today()), a = artistStory(engine, 'solo');
   assert.equal(page.today.song.title, 'Only'); assert.equal(page.today.choices, 1); assert.deepEqual(page.today.beside, []);
@@ -130,6 +134,21 @@ test('an artist stands in one genre row only, the one that fits them best', () =
     assert.ok(g.artists.length > 0, g.name);
     for (const t of g.songs) assert.ok(g.artists.some((a) => a.name === t.artist), 'songs belong to the people of the row');
   }
+});
+test('an artist belongs to their main genre, in the overview and on the page of a genre', () => {
+  const plays = [], tags = { sza: ['contemporary r&b', 'electronic', 'r&b'], a: ['r&b'], b: ['electronic'], c: ['electronic'], d: ['alternative rock', 'pop', 'rock'],
+    e: ['rock'], f: ['pop', 'rock'], g: ['pop'] };
+  for (let d = 0; d < 10; d++) for (const name of ['SZA', 'A', 'B', 'C', 'D', 'E', 'F', 'G']) for (const song of ['One', 'Two']) plays.push([name, song, d, plays.length % 50]);
+  assert.deepEqual([mainGenre(tags.sza), mainGenre(tags.d), mainGenre(['Neo Soul']), mainGenre([])], ['r&b', 'rock', 'neo soul', null]);
+  const engine = build(plays, tags), { leading } = genreMap(engine), names = (list) => list.map((a) => a.name).sort();
+  const row = (name) => names(leading.find((g) => g.name === name).artists);
+  assert.deepEqual([row('r&b'), row('electronic'), row('rock'), row('pop')], [['A', 'SZA'], ['B', 'C'], ['D', 'E'], ['F', 'G']]);
+  for (const g of leading) {
+    const page = genreStory(engine, g.name);
+    assert.deepEqual(page.artists.slice(0, page.main).map((a) => a.key), g.artists.map((a) => a.key), 'the page starts with the people of the row');
+    assert.equal(page.artists.length, g.count);
+  }
+  assert.equal(everyArtist(engine).find((a) => a.name === 'SZA').main, 'r&b');
 });
 test('a row that would be left without people keeps them, even if they stand elsewhere', () => {
   const plays = [], tags = { a: ['soul', 'jazz'], b: ['soul', 'jazz'], c: ['jazz', 'soul'], d: ['soul'] };
