@@ -58,7 +58,7 @@ export async function tellMore(node, { key, name, id, best, top }, { spotify, cr
   }
   /** In its usual place if that is still below the window, otherwise at the end: what someone is looking at never moves. */
   function add(part, section) {
-    if (part === 'albums') source.textContent = ' Album covers from the Cover Art Archive.';
+    if (part === 'albums') source.textContent = ' Album covers from Spotify and the Cover Art Archive.';
     shown[part] = section;
     if (slots[part]) {
       if (slots[part].getBoundingClientRect().top < innerHeight) section.style.minHeight = slots[part].offsetHeight + 'px';

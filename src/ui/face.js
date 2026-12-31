@@ -79,14 +79,14 @@ function photoOf({ key, name, best, id }, wanted) {
   return photo.answer;
 }
 const LEFT = 'left', FAILED = 'failed';
-/** A slow source answers "not yet", so the question is put again while someone still looks at the artist. */
+/** A slow source answers "not yet", so the question is put again while someone still looks at the artist. Who comes with an id is found quickly, and goes first. */
 async function find(who, wanted) {
   const about = '/api/artist-photo?' + new URLSearchParams(who);
   const question = () => fetch(about, { signal: AbortSignal.timeout(GIVE_UP) })
     .then((r) => ([204, 404].includes(r.status) ? { none: true } : r.ok ? r.json() : FAILED)).catch(() => FAILED);
   for (const pause of [0, ...AGAIN]) {
     if (pause) await new Promise((r) => setTimeout(r, pause));
-    const found = await questions(() => pictures(question, wanted), wanted) || LEFT; // no answer at all: everyone left first
+    const found = await questions(() => pictures(question, wanted), wanted, { ahead: who.id ? 1 : 0 }) || LEFT; // no answer at all: everyone left first
     if (found !== FAILED) return found;
   }
   return FAILED;
