@@ -1,4 +1,4 @@
-import { tellApart } from '../core/shelf.js';
+import { tellApart } from './shelf-names.js';
 import { decodePlaylist } from '../core/share.js';
 import { button, confirmSheet, day, empty, h, icon, iconButton, menu, number, pickFile, plural, sheet, toast } from './kit.js';
 import { addPlaylist, ask, bus, changed, desktop, forgetSent, keep, loadPlaylists, newRecipe, online, lookupsReady, persist, removePlaylist, setSummary, spotify, state, working } from './state.js';
@@ -57,7 +57,18 @@ async function trySample() {
   startOver('home');
 }
 
+/** Names cut short in the sidebar, or hidden in a narrow window: whole beside the one the keyboard is at. The mouse has the title. */
+const tip = h('span', { class: 'shelf-tip', 'aria-hidden': 'true' });
+sidebar.addEventListener('focusout', () => tip.remove());
+sidebar.addEventListener('focusin', ({ target }) => {
+  const name = target.matches('.shelf-item:focus-visible') && target.querySelector('b');
+  if (!name || (name.offsetWidth && name.scrollWidth <= name.clientWidth)) return tip.remove();
+  const { right, top, height } = target.getBoundingClientRect();
+  tip.textContent = target.title; tip.style.left = right + 8 + 'px'; tip.style.top = top + height / 2 + 'px';
+  document.body.append(tip);
+});
 function drawSidebar() {
+  tip.remove();
   // `brief` is the name under the icon, where the window is too narrow for the one beside it.
   const item = (view, label, glyph, brief = label) => h('button', { type: 'button', class: 'nav', title: label, 'aria-label': label, dataset: { brief }, 'aria-current': !isWelcome(state.view, state.openId) && (state.view === view || (view === 'genres' && state.view === 'artist')) ? 'page' : null, onClick: () => go(view) }, icon(glyph), h('span', {}, label));
   const about = tellApart(state.playlists), focused = sidebar.contains(document.activeElement) ? document.activeElement.title : null, scroll = sidebar.querySelector('.shelf')?.scrollTop || 0;

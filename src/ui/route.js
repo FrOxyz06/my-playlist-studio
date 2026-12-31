@@ -1,3 +1,4 @@
+import { travel } from './motion.js';
 import { state } from './state.js';
 
 /* Where the listener is, and the way back. Pages are drawn by app.js, which hands its drawing over with `onRoute`. */
@@ -45,7 +46,7 @@ async function show(view, id, returning = null) {
   if (!returning) main.scrollTop = 0;
   await draw(view, id, !!returning);
   if (mine !== turn) return;
-  if (returning) main.scrollTop = returning.top;
+  if (returning) main.scrollTop = returning.top; else travel(main, view);
   // Whoever uses the keyboard stays inside the page: at the control they left by, or at its beginning.
   const wanted = returning?.focus && [...main.querySelectorAll('button, a, input')].find((node) => nameOf(node) === returning.focus);
   if (wanted) wanted.focus({ preventScroll: true });

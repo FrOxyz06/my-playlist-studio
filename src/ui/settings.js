@@ -220,8 +220,8 @@ function appearance(node) { fill(node, setting('Colors', null, segmented('appear
 async function about(node) {
   const u = await desktop?.updateStatus().catch(() => null);
   fill(node, setting('Playlist Studio' + (u ? ' ' + u.current : ''), ['Free, with no account, ads or tracking. Music data comes from ',
-    link('ListenBrainz', 'https://listenbrainz.org'), ' and MusicBrainz, and covers from Spotify'
-    + ' and the Cover Art Archive. It is not made or endorsed by Spotify, YouTube or Last.fm.'],
+    link('ListenBrainz', 'https://listenbrainz.org'), ', MusicBrainz and Wikidata, covers from Spotify and the Cover Art Archive,'
+    + ' photos of artists from Spotify and Wikimedia Commons, and texts about them from Wikipedia. It is not made or endorsed by Spotify, YouTube or Last.fm.'],
   desktop && button('Check for updates', () => desktop.checkForUpdates()),
     button('Keyboard shortcuts', () => bus.dispatchEvent(new Event('shortcuts')))));
 }

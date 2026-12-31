@@ -123,6 +123,7 @@ progress::-webkit-progress-value { background: var(--accent); transition: width 
 .shelf-item[aria-current] { background: var(--surface); }
 .shelf-item .art { width: 34px; height: 34px; }
 .shelf-item b { display: block; font-weight: 540; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shelf-tip { position: fixed; z-index: 20; padding: 6px 10px; border-radius: var(--radius-s); background: var(--ink); color: var(--surface); font-size: 13px; pointer-events: none; translate: 0 -50%; }
 .shelf-item small { color: var(--ink-3); font-size: 12px; }
 .shelf-empty { padding: 0 10px; }
 .shelf:has(.shelf-item) { padding-bottom: 14px; mask-image: linear-gradient(#000 calc(100% - 22px), transparent); }
@@ -236,6 +237,8 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .sleeve.waiting .stripes { display: none; }
 .sleeve.waiting .sleeve-face { background: color-mix(in oklab, var(--ink) 8%, var(--pane)); box-shadow: none; }
 .sleeve img { animation: appear var(--move); }
+[data-travelled] img { animation: none !important; }
+.flying { z-index: 30; margin: 0; pointer-events: none; transform-origin: 0 0; }
 /* Only ever over the bands that stand in for a cover, never over a cover. */
 .sleeve-offer { position: absolute; inset: auto 0 16px; display: grid; justify-items: center; pointer-events: none; }
 .sleeve-offer .button { pointer-events: auto; background: var(--surface); color: var(--ink); box-shadow: 0 2px 8px rgb(0 0 0 / .3); }
@@ -379,8 +382,8 @@ main:has(.listening-head) { scroll-padding-top: 80px; }
 .check { display: grid; gap: 10px; outline: 0; }
 .again { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .check-row { display: grid; grid-template-columns: 96px auto auto; justify-content: start; gap: 14px; align-items: center; }
-.dots { display: flex; gap: 3px; flex-wrap: wrap; }
-.dots i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ink-3); }
+.dots { display: grid; grid-template-columns: repeat(25, minmax(0, 9px)); gap: 2px; }
+.dots i { aspect-ratio: 1; border-radius: 50%; border: 1.5px solid var(--ink-3); }
 .dots i.hit { background: var(--c1); border-color: var(--c1); }
 .section { margin-top: 48px; }
 
@@ -497,6 +500,7 @@ a.button { color: inherit; text-decoration: none; }
 .artist-more .credit:not(:has(:not(:empty))) { display: none; }
 .artist-more > section { animation: appear var(--move) backwards; }
 .artist-more section > h2 { margin-bottom: 14px; }
+.artist-more .to-come.small > :last-child { display: flex; align-items: center; width: fit-content; height: 34px; margin: 0; } /* words or a button, as high */
 .artist-more .to-come .face { display: block; width: 100%; aspect-ratio: 1; border-radius: 4px; }
 .artist-page .artist-body { padding-bottom: 44px; }
 .albums { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 24px 20px; }
@@ -693,6 +697,8 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
 
 /* Narrow windows: the sidebar becomes a rail, then reasons move under titles. */
 @media (max-width: 960px) {
+  .toast { background: var(--raised); color: var(--ink); box-shadow: none; } /* a line of the title bar, not something on top of it */
+  .toast .button:not(:last-child) { display: none; } /* room for Undo only. The cross on the row removes a song too */
   :root { --sidebar: 60px; --gutter: 24px; }
   .wordmark span, .nav span, .sidebar h2, .sidebar .shelf-item span:not(.art), .shelf-empty { display: none; }
   .sidebar { padding-inline: 6px; }

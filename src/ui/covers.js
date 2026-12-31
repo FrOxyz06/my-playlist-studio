@@ -1,4 +1,5 @@
 import { artistKey } from '../core/text.js';
+import { appear } from './motion.js';
 import { drawnCover, isInvented } from './drawn.js';
 import { h } from './kit.js';
 import { arriving, createQueue, LATE } from './queue.js';
@@ -31,11 +32,16 @@ export const loadPicture = (address) => async (again) => {
 /** Can this song have a cover without asking anyone's leave first? */
 const mayShow = (track) => online.on() || isInvented(track) || catalog.hasCover(track);
 
+export const CALM = 4000; // how long a place looks as if its picture were on its way. Then it shows its sign, and the search goes on
 /** Run something once a node comes near the screen. */
 export function whenSeen(node, run) { waiting.set(node, run); observer.observe(node); }
 const waiting = new WeakMap();
 const observer = new IntersectionObserver((entries) => {
-  for (const { isIntersecting, target } of entries) if (isIntersecting) { observer.unobserve(target); waiting.get(target)(); }
+  for (const { isIntersecting, target } of entries) if (isIntersecting) {
+    observer.unobserve(target);
+    if (target.classList.contains('waiting')) setTimeout(() => target.classList.remove('waiting'), CALM);
+    waiting.get(target)();
+  }
 }, { scrollMargin: '300px' });
 
 /**
@@ -91,6 +97,7 @@ export async function leadingCover(tracks, still, ahead) {
 /** Puts a picture in its place, whole. One that is not square simply ends sooner, without strips beside it. */
 export function place(box, image) {
   if (image.naturalHeight > image.naturalWidth) image.classList.add('upright');
+  if (!box.matches('.waiting, .filled, .face')) appear(image); // its sign was on show
   box.classList.add('filled');
   box.replaceChildren(image);
 }

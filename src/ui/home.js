@@ -1,5 +1,6 @@
 import { spotifyUrl } from '../core/share.js';
-import { tellApart } from '../core/shelf.js';
+import { MOMENTS } from '../core/compose.js';
+import { tellApart } from './shelf-names.js';
 import { backdrop } from './backdrop.js';
 import { art, firstByEach, mosaics, once, toneOf } from './covers.js';
 import { artistLink, artistName } from './face.js';
@@ -11,30 +12,34 @@ import { ask, colorOf, online, state } from './state.js';
 import * as store from './store.js';
 
 const KEPT = 3; // fewer kept playlists than this leave a row empty, and the sidebar has them already
-const PATIENCE = 400; // ms to wait for today's answers before showing the ones from last time
 let skip = 0; // how many songs of the day were passed over
 let before = null; // what Home showed last time, only while the program opens
+let shown = null; // what it shows now: { first, data, about, time }
 export const remindHome = (seen) => { before = seen || null; };
+/** What a choice for Home rests on: the history and what is not wanted. Genres that arrive later change nothing before the next visit. */
+const restsOn = ({ plays, last, sample, never, muted, refused } = state.summary) => JSON.stringify([plays, last, sample, never, muted, refused]);
+/** The day, and its part: some of the playlists are for the evening. */
+const partOfDay = (now = new Date()) => now.toDateString() + ' ' + Object.keys(MOMENTS).find((name) => MOMENTS[name].test(now.getHours()));
 
-/** Home: one song worth hearing again, playlists that are ready, and the people behind them. New every day. */
+/**
+ * Home: one song worth hearing again, playlists that are ready, and the people behind them. New every day. While it is on screen its
+ * choice stays, whatever arrives, and a start shows the one from last time where that still holds.
+ */
 export async function renderHome(main, { importHistory }) {
   const back = backdrop(), hero = h('section', { class: 'today', 'aria-label': 'A song to bring back' }),
     rest = h('div', { class: 'page wide shelves' }, waitingTiles());
-  fill(main, h('div', { class: 'home' }, back, h('h1', { class: 'hidden' }, 'Home'), hero, rest));
-  const seen = before, song = ask('songOfTheDay', { skip });
+  const about = restsOn(), time = partOfDay(), here = main.querySelector('.home') && shown, last = before;
   before = null;
-  song.catch(() => {}); // said below
+  fill(main, h('div', { class: 'home' }, back, h('h1', { class: 'hidden' }, 'Home'), hero, rest));
   let first, data, onShow = null; // the song on show
   try {
-    if (seen && await Promise.race([song.then(() => false), new Promise((r) => { setTimeout(r, PATIENCE, true); })])) {
-      drawSong(seen.first);
-      drawShelves(seen.first, seen.data);
-      const now = { first: await song, data: await ask('home') };
-      // Usually nothing changed since. A new day brings another song and other playlists.
-      if (rest.isConnected && JSON.stringify(now) !== JSON.stringify(seen)) refresh();
-      return;
+    const kept = here?.about === about ? here : last?.about === about && last.time === time ? last : null;
+    shown = kept;
+    if (kept) {
+      if (kept.first.song) drawSong(kept.first); else hero.remove();
+      return drawShelves(kept.first, kept.data);
     }
-    first = await song;
+    first = await ask('songOfTheDay', { skip });
     if (!rest.isConnected) return;
     if (first?.song) drawSong(first); else hero.remove(); // at once: with a long history the playlists take a moment longer
     data = await ask('home');
@@ -42,7 +47,8 @@ export async function renderHome(main, { importHistory }) {
   if (!rest.isConnected) return;
   if (!data) return fill(rest, empty('Home could not be put together', 'Your history is still here.', button('Try again', refresh)));
   drawShelves(first, data);
-  if (!skip && first.song && !state.summary.sample) store.put('kv', 'home', { first, data }).catch(() => {}); // only a head start
+  shown = { first, data, about, time };
+  if (!skip && first.song && !state.summary.sample) store.put('kv', 'home', shown).catch(() => {}); // only a head start
 
   function drawShelves(first, data) {
     const kept = state.playlists.filter((p) => p.tracks.length).slice(0, 6), about = tellApart(state.playlists), isNew = once();
@@ -91,6 +97,7 @@ export async function renderHome(main, { importHistory }) {
     skip++;
     const next = await ask('songOfTheDay', { skip });
     if (!hero.isConnected || !next?.song) return;
+    if (shown) shown = { ...shown, first: next };
     drawSong(next);
     hero.querySelector('[aria-label="Show another song"]')?.focus();
   }

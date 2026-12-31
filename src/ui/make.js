@@ -142,7 +142,7 @@ async function compose() {
     if (!playlist.named) playlist.name = nameFor(recipe);
     if (recipe.newness > 0 && !online.on() && !state.summary.sample) notes.unshift({ kind: 'online' });
     if (run !== here.run || here !== page) return;
-    here.result = notes;
+    here.result = notes; here.anew = true;
     drawPlaylist(); save();
   } catch (error) { if (run === here.run) here.notes.replaceChildren(note('alert', error.message, button('Try again', recompose))); } finally { if (run === here.run) settled(here); }
 }
@@ -370,7 +370,8 @@ function drawPlaylist() {
   glide(page.list, () => {
     page.list.replaceChildren(...tracks.map((t, i) => row(t, i, covers.get(t.key))));
     page.picking.draw();
-  });
+  }, page.anew);
+  page.anew = false;
   const below = () => [button('Add a song', pickSong, { glyph: 'plus' }), online.on() && h('span', { class: 'hint' }, 'Covers from Spotify and the Cover Art Archive')];
   page.foot.replaceChildren(...(tracks.length ? below().filter(Boolean) : page.drawn || !isDraft() ? [emptied()] : []));
   page.drawn ||= tracks.length > 0;
@@ -554,15 +555,17 @@ function rowMenu(track, anchor) {
   const playlist = current(), i = placeOf(track, playlist), here = (run) => act(track, run, playlist);
   if (i < 0) return;
   const know = (refused) => { state.summary = { ...state.summary, refused }; };
-  const say = async (value, text) => {
+  const noted = async (task) => { try { await task(); } catch { toast('This could not be saved on this device. Try again.'); } };
+  const say = (value, text) => noted(async () => {
     const { said, refused } = await ask('feedback', { track, value });
     know(refused);
     if (value > 0 || !refused.songs.some((t) => t.key === track.key)) return toast(text);
-    toast(`“${track.title}” stays out of new playlists from now on.`, { label: 'Undo', run: async () => {
+    toast(`“${track.title}” stays out of new playlists from now on.`, placeOf(track, playlist) >= 0 && current() === playlist
+      && { label: 'Remove here too', run: here(removeTrack) }, { label: 'Undo', run: () => noted(async () => {
       know(await ask('takeBack', said));
       toast('Taken back.');
-    } });
-  };
+    }) });
+  });
   const never = async (type, key, name) => {
     const summary = await ask('taste', { group: 'never', type, key, name, on: true });
     state.summary = { ...state.summary, never: summary.never };
