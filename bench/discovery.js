@@ -88,6 +88,7 @@ async function judge(person) {
     const best = (songs) => songs.filter((t, i, all) => !known.has(act(t)) &&
       all.slice(0, i).filter((x) => act(x) === act(t)).length < 2).slice(0, LENGTH);
     const far = make(0.9), half5 = make(0.5), near = make(0.15);
+    note('hidden artists that are in any of the lists', found(pool));
     note('hidden artists found, most popular songs', found(best(popular)));
     note('hidden artists found, artists in most of their lists', found(best(mostListed(shown, act))));
     note('hidden artists found, mostly artists never played', found(far));
