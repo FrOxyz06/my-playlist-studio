@@ -5,10 +5,13 @@ import { unasked } from './consent.js';
 import { SIMILAR_ARTISTS } from './discovery.js';
 import { isName, LABS, MBID, MUSICBRAINZ, within } from './net.js';
 import { COLLECTION, recordsIn } from './records.js';
-import { askWikidata, LIKENESS, RECORDS_BY } from './wikidata.js';
+import { askWikidata, LIKENESS, RECORDS_BY, SPOTIFY_ID } from './wikidata.js';
 
 const PATIENCE = 2500; // milliseconds. What is not here by then is named, and arrives in the background
 const SOON = 2, TIMED_OUT = 5, LATER = 30; // seconds until it makes sense to ask again
+const LISTED = 2000; // milliseconds Wikidata's list is waited for. Less than PATIENCE, or a slow one would hold the albums up
+const RECENT = 2; // years in which a record may be missing from that list
+const WELL_KNOWN = 0.75; // of someone's albums Wikidata must know, before one it lacks says anything
 const SLOW = 30000; // milliseconds. MusicBrainz often needs longer for a list of albums than for anything else
 const CLOSE = 12, COMPARED = 49; // artists shown, and artists looked at to find them
 const FAINT = 0.1; // of the closest artist's score. Below this, "like this one" would be a guess
@@ -47,7 +50,7 @@ const LABEL = {
 };
 
 /** Everything the page of one artist shows. Each part comes from its own service, and the page never waits for all of them. */
-export function createPage({ begin, json, patiently, cached, together }, { whoSoon, factsOf }, { spotifyFace }, { recordsKnown }) {
+export function createPage({ begin, json, patiently, cached, together }, { whoSoon, factsOf }, { spotifyFace, numbersOf }, { recordsKnown }) {
   const askText = together(async (titles) => {
     const data = await json('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({
       action: 'query', titles: titles.join('|'), prop: 'extracts|pageprops', ppprop: 'disambiguation',
@@ -68,12 +71,12 @@ export function createPage({ begin, json, patiently, cached, together }, { whoSo
     const once = new Map();
     for (const g of [...records].sort((a, b) => a.date.localeCompare(b.date))) {
       const year = Number(g.date.slice(0, 4)) || null, key = year + squash(g.title.replace(SCORE, ''));
-      if (!once.has(key)) once.set(key, { id: g.id, title: g.title, year, kind: g.kind });
+      if (!once.has(key)) once.set(key, { id: g.id, title: g.title, year, kind: g.kind, ...(g.other && { other: true }) });
     }
     return [...once.values()];
   }
-  /** Albums, oldest first. EPs only for an artist without one. */
-  const albumsOf = (id) => cached('artist-records', id, async () => {
+  /** Albums, oldest first, with what else has a type (a soundtrack) marked. EPs only for an artist without one. */
+  const albumsOf = (id) => cached('artist-records-typed', id, async () => {
     const question = { artist: id, type: 'album|ep', 'release-group-status': 'website-default', limit: '100', fmt: 'json' }, all = [];
     for (let offset = 0, count = 1; offset < count && offset < 300; offset += 100) {
       const found = await patiently(MUSICBRAINZ + 'release-group?' + new URLSearchParams({ ...question, offset: String(offset) }),
@@ -87,17 +90,34 @@ export function createPage({ begin, json, patiently, cached, together }, { whoSo
     const of = (kind) => own.filter((g) => g['primary-type'] === kind), records = of('Album').length ? of('Album') : of('EP');
     const dated = records.filter((g) => /^\d{4}/.test(g['first-release-date'] || ''));
     return inOrder((dated.length ? dated : records).map((g) => (
-      { id: g.id, title: g.title, date: dated.length ? g['first-release-date'] : '', kind: g['primary-type'] })));
+      { id: g.id, title: g.title, date: dated.length ? g['first-release-date'] : '', kind: g['primary-type'],
+        other: g['secondary-types']?.length > 0 })));
   });
   /** Wikidata's list, quick but with gaps. It is shown until MusicBrainz answers, and never mixed with that list, so nothing is there twice. */
   const askSoon = together(async (ids) => {
     const rows = await askWikidata(json, RECORDS_BY([...new Set(ids)]), { lane: 'page' });
     return ids.map((mb) => recordsIn(rows.filter((r) => r.mb === mb))
-      .filter((r) => r.kind === 'album' && r.groups.length && r.year < Infinity && !COLLECTION.test(r.name))
-      .map((r) => ({ id: r.groups[0], title: r.name, date: String(r.year), kind: 'Album' })));
+      .filter((r) => r.groups.length).map(({ name, year, kind, studio, groups }) => (
+        { name, year: year < Infinity ? year : null, kind, studio, groups })));
   }, { most: 10, wait: 30 });
-  const albumsSoon = async (id) => shown(inOrder(await cached('artist-records-soon', id, () => askSoon(id))));
-  const albums = async (id) => shown(await albumsOf(id));
+  const known = (id) => cached('artist-records-listed', id, () => askSoon(id));
+  const albumsSoon = async (id) => shown(inOrder((await known(id)).filter((r) => r.kind === 'album' && r.year && !COLLECTION.test(r.name))
+    .map((r) => ({ id: r.groups[0], title: r.name, date: String(r.year), kind: 'Album' }))));
+  /**
+   * MusicBrainz' list. `other` marks what is no studio album of theirs: soundtracks, mixtapes, and what MusicBrainz calls an album but
+   * Wikidata does not know at all, such as a film about them. That last one only for older records, by someone whose records it knows well.
+   * What Wikidata calls a studio album is one, also when MusicBrainz adds a type.
+   */
+  async function albums(id) {
+    const [found, listed] = await Promise.all([albumsOf(id), within(LISTED, known(id).catch(() => []), [])]);
+    const groups = new Set(listed.flatMap((r) => r.groups)), studio = new Set(listed.filter((r) => r.studio).flatMap((r) => r.groups));
+    const plain = found.filter((a) => a.kind === 'Album' && !a.other);
+    const sure = plain.filter((a) => groups.has(a.id)).length >= plain.length * WELL_KNOWN, before = new Date().getFullYear() - RECENT;
+    const unknown = (a) => sure && plain.includes(a) && !groups.has(a.id) && a.year && a.year < before;
+    const marked = found.map(({ other, ...a }, i) => ((other && !studio.has(a.id)) || unknown(found[i]) ? { ...a, other: true } : a));
+    // The page turns the list round, newest first, so what stands first here comes last there.
+    return shown([...marked.filter((a) => a.other), ...marked.filter((a) => !a.other)]);
+  }
   function shown(found) {
     return found.length ? found.map((a) => (
       { ...a, image: '/api/album-cover?id=' + a.id, page: 'https://musicbrainz.org/release-group/' + a.id })) : null;
@@ -109,7 +129,7 @@ export function createPage({ begin, json, patiently, cached, together }, { whoSo
    * only with a career of their own, and not beside their band. A person who is not on Spotify is mostly a member too, whom nobody wrote down.
    * Artists who share nothing but "pop" or the like must be alike in most of their genres.
    */
-  const similarTo = (id) => cached('artists-like', id, async () => {
+  const similarTo = (id) => cached('artists-alike', id, async () => {
     const question = new URLSearchParams({ artist_mbids: id, algorithm: SIMILAR_ARTISTS });
     const near = ((await json(LABS + 'similar-artists/json?' + question, { lane: 'page' })) || [])
       .filter((a) => MBID.test(a.artist_mbid || '') && a.artist_mbid !== id && isName(a.name)).slice(0, COMPARED);
@@ -129,9 +149,14 @@ export function createPage({ begin, json, patiently, cached, together }, { whoSo
     const only = (mb) => [...all(mb, 'works')].some((works) => Number(works) < SOLO) || [...all(mb, 'band')].some((band) => listed.has(band));
     const close = people.filter((a) => !only(a.id) && !(a.person && !all(a.id, 'spotify').size))
       .map((a) => ({ id: a.id, name: a.name, close: closeness(a) })).sort((a, b) => b.close - a.close);
-    return close.filter((a) => a.close > 0 && a.close >= FAINT * close[0].close).slice(0, CLOSE).map(({ id: mb, name }) => ({ id: mb, name }));
+    return close.filter((a) => a.close > 0 && a.close >= FAINT * close[0].close).slice(0, CLOSE).map(({ id: mb, name }) => (
+      { id: mb, name, spotify: [...all(mb, 'spotify')].filter((number) => SPOTIFY_ID.test(number)) }));
   });
-  const similar = async (id) => { const found = await similarTo(id); return found.length ? found : null; };
+  const similar = async (id) => {
+    const found = await similarTo(id);
+    for (const a of found) numbersOf(a.id, a.spotify);
+    return found.length ? found.map(({ id: mb, name }) => ({ id: mb, name })) : null;
+  };
 
   async function links(id, name) {
     const facts = await factsOf(id, 'page'), known = facts?.links;

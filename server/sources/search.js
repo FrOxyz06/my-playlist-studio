@@ -8,7 +8,9 @@ import { askWikidata, SONGS_CALLED } from './wikidata.js';
 const PATIENCE = 5500; // milliseconds. Whatever has arrived by then is the answer
 const FIRST = 3500; // after this the slower service is not waited for alone
 const COMPARED = 25;
-const clean = (songs) => songs.map(({ title, artist, album }) => ({ title, artist, album }));
+const FAMOUS = 5; // encyclopedias that write about a song
+/** `famous` marks a well-known song. It is left out when that is not known. */
+const clean = (songs) => songs.map(({ title, artist, album, fame }) => ({ title, artist, album, ...(fame >= FAMOUS && { famous: true }) }));
 
 /** Is this the same word, give or take a slip of the finger? One in a word of four letters, two from eight. */
 export function alike(a, b) {
@@ -29,8 +31,8 @@ const core = (title) => { const { base } = splitTitle(title); return base.replac
 /**
  * One line per song, the one most likely meant first: songs that hold every word that was typed, then titles without other words,
  * then by fame. An obscure cover carries the same title as the original, but no encyclopedia writes about it. Between singers of one
- * title, `heard` counts as much as fame: an article is often filed under who wrote a song, while people listen to who made it known.
- * A famous song without a count is one ListenBrainz files elsewhere, not one nobody hears, so it gets the usual count of the others.
+ * title, `heard` counts beside fame: an article is often filed under who wrote a song, while people listen to who made it known. But a low
+ * count never holds a famous song back: ListenBrainz often files it elsewhere, so it gets at least the usual count of the others.
  */
 export function rank(query, found) {
   const asked = words(query), wantsVersion = splitTitle('x - ' + query).versions.length > 0, songs = [];
@@ -60,11 +62,11 @@ export function rank(query, found) {
   }
   const counts = songs.filter((s) => s.exact && s.heard).map((s) => Math.log1p(s.heard));
   const usual = counts.reduce((sum, n) => sum + n, 0) / (counts.length || 1);
-  const known = (s) => (s.fame >= 5 || s.heard ? 1 : 0);
-  const weight = (s) => Math.log1p(s.fame) + (s.heard ? Math.log1p(s.heard) : s.fame >= 5 ? usual : 0);
+  const known = (s) => (s.fame >= FAMOUS || s.heard ? 1 : 0);
+  const weight = (s) => Math.log1p(s.fame) + Math.max(Math.log1p(s.heard), s.fame >= FAMOUS ? usual : 0);
   return songs.sort((a, b) => a.missing - b.missing || b.plain - a.plain || b.exact - a.exact || known(b) - known(a) || b.spelled - a.spelled
     || weight(b) - weight(a) || a.extra - b.extra || a.order - b.order)
-    .map(({ title, artist, album, recording }) => ({ title, artist, album, recording }));
+    .map(({ title, artist, album, recording, fame }) => ({ title, artist, album, recording, fame }));
 }
 
 const fameOf = (song, all) => Math.max(0, ...all.filter((t) => t.artist === song.artist && t.title === song.title).map((t) => t.fame || 0));
@@ -97,12 +99,14 @@ export function createSearch({ begin, json }, { recognise }) {
   }
   /**
    * Famous songs for a query with a slip in it. Only the search by name forgives every typing error, so the title it understood is
-   * looked for. When it understood nothing better, the slip may be the title of an unknown song. Then near words are looked for.
+   * looked for. When it understood nothing better, the slip may be the title of an unknown song. Then near words are looked for,
+   * unless the words are too short for that: it would be the question that was asked already.
    */
   function nearly(query, what, plain) {
     const [best] = rank(query, plain), read = best ? words(best.title + ' ' + best.artist) : [];
     const corrected = best && words(query).some((word) => !read.includes(word)) ? core(best.title) : null;
-    const asTyped = () => byFame(query, what, query, true);
+    const typed = words(query), same = SONGS_CALLED(typed, true) === SONGS_CALLED(typed);
+    const asTyped = async () => (same ? [] : byFame(query, what, query, true));
     return corrected ? byFame(query, null, corrected).catch((error) => unasked(error) ?? asTyped()) : asTyped();
   }
   return {
@@ -119,10 +123,12 @@ export function createSearch({ begin, json }, { recognise }) {
         [famous, heard] = await Promise.all([knowing, soon(withListeners(rank(query, plain || []).slice(0, COMPARED)))]);
       }
       if (!plain && !famous) throw new Error('No service answered.');
-      const again = famous && !famous.length && left() > 500 ? await soon(nearly(query, what, plain || [])) : null;
-      const all = [...(plain || []), ...(famous || []), ...(again || [])], first = rank(query, all);
+      // An unknown song that is spelled as typed does not rule out a slip in the name of a famous one.
+      const slip = famous && !famous.some((t) => t.fame >= FAMOUS) && left() > 500;
+      const nearby = slip ? soon(nearly(query, what, plain || [])) : null, first = rank(query, [...(plain || []), ...(famous || [])]);
       // Only the ones at the top are compared; the rest keep their place.
       if (!heard && first.length > 1 && left() > 300) heard = await soon(withListeners(first.slice(0, COMPARED)));
+      const all = [...(plain || []), ...(famous || []), ...((await nearby) || [])];
       return clean(rank(query, [...(heard || []).map((t) => ({ ...t, fame: fameOf(t, all) })), ...all]));
     }),
   };

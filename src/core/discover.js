@@ -109,7 +109,8 @@ export function mergeCandidates(engine, lists) {
 
 /**
  * Songs an artist is known for, to start from when the history holds only one or two. A list of similar songs leaves out the artist
- * itself, but the lists of its neighbours hold that artist's best-known songs first. Searching by name is for artists never played.
+ * itself, but the lists of its neighbours hold that artist's best-known songs first. Searching by name, once, fills up what they
+ * leave open.
  * `ask` has similar(song) → lists and search(text) → songs. Either may fail; that only means fewer songs.
  */
 export async function songsBy(name, have, ask, amount = 10) {
@@ -126,7 +127,7 @@ export async function songsBy(name, have, ask, amount = 10) {
       list.forEach((t, rank) => { if (mine(t)) add(t, 1 / (10 + rank)); });
     }
   }
-  if (have.length + found.size < 3) for (const t of (await ask.search(name).catch(() => [])).filter(mine)) add(t, 0.001);
+  if (have.length + found.size < amount) for (const t of (await ask.search(name).catch(() => [])).filter(mine)) add(t, 0.001);
   return [...found.values()].sort((a, b) => b.worth - a.worth).slice(0, amount)
     .map(({ worth: _worth, ...t }) => ({ ...t, weight: 0.6, unheard: true }));
 }

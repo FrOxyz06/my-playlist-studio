@@ -55,6 +55,31 @@ test('artist page: text with its licence, albums in order, close artists and off
   await s.artistPage('Prince', { titles: ['Kiss'] });
   assert.equal(count(''), before, 'all of it is remembered');
 });
+test('artist page: only studio albums stand in front; soundtracks and what nobody else knows as an album come last', async () => {
+  const known = (n, name, year) => by(n, name, year + '-01-01T00:00:00Z', 'Q208569'), two = [known(50, 'First', 1990), known(51, 'Second', 1995)], old = new Date().getFullYear() - 5, now = new Date().getFullYear();
+  const list = [group(50, 'First', '1990'), group(51, 'Second', '1995'), group(52, 'Film', '2001', ['Soundtrack']), group(53, 'Street', '2002', ['Mixtape/Street']),
+    group(54, 'A video', String(old)), group(55, 'Just out', String(now)), group(56, 'On Stage', '1999', ['Live']),
+    group(57, 'Main tape', '2003', ['Mixtape/Street']), group(58, 'Third', '1996')];
+  const albums = async (soon) => (await world({ albums: () => ({ 'release-groups': list }), soon }).s.artistPage('Prince', { titles: ['Kiss'] })).albums;
+  const told = await albums(() => rows([...two, known(58, 'Third', 1996), known(55, 'Just out', now), by(52, 'Film', '2001-01-01T00:00:00Z', 'Q4176708'), known(57, 'Main tape', 2003)]));
+  assert.deepEqual(told.filter((a) => a.other).map((a) => a.title), ['Film', 'Street', 'A video'], 'the page turns the list round, so these come last there');
+  assert.deepEqual(told.map((a) => a.title), ['Film', 'Street', 'A video', 'First', 'Second', 'Third', 'Main tape', 'Just out'],
+    'what Wikidata calls a studio album is one, whatever else it is');
+  const unsure = await albums(() => rows([...two, known(58, 'Third', 1996)]));
+  assert.deepEqual(unsure.filter((a) => a.other).map((a) => a.title), ['Film', 'Street', 'Main tape'], 'a list that lacks many of them settles nothing');
+  const silent = await albums(() => new Response('{}', { status: 500 }));
+  assert.deepEqual(silent.filter((a) => a.other).map((a) => a.title), ['Film', 'Street', 'Main tape']);
+});
+test('artist page: a similar artist is pictured without another question about them', async () => {
+  const { s, count } = world({ card: ({ query }) => ({ title: /artist\/(\w+)/.exec(query.get('url'))[1] === spotifyId('stevie') ? 'Stevie' : 'Prince',
+    thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' }),
+  likeness: () => rows([[PRINCE, 'genre', 'soul'], [mbid(12), 'genre', 'soul'], [mbid(12), 'spotify', spotifyId('stevie')]].map(([mb, what, value]) => ({ mb, what, value }))) });
+  const page = await s.artistPage('Prince', { titles: ['Kiss'] });
+  assert.deepEqual(page.similar, [{ id: mbid(12), name: 'Stevie' }]);
+  const asked = count('/sparql'), slow = count('musicbrainz.org');
+  assert.equal((await s.artistPhoto('Stevie', '', mbid(12))).source, 'spotify');
+  assert.deepEqual([count('/sparql'), count('musicbrainz.org')], [asked, slow]);
+});
 test('artist page: albums that hold the songs sent are marked, from what is known already', async () => {
   const record = (name, group) => ({ n: 0, mb: PRINCE, r: 'Q' + group, name, date: '1984-01-01', born: '1984-01-01', group: mbid(group) });
   let found = [record('Purple Rain', 33)];
