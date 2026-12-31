@@ -211,6 +211,7 @@ const WELL_KNOWN = [
 ].map(([title, artist, id]) => ({ title, artist, key: songKey(artist, title), uri: 'spotify:track:' + id }));
 
 const policy = self.trustedTypes?.createPolicy('studio', { createScriptURL: (url) => (url === '/src/ui/tester.js' ? url : '') });
+let sampleTest = null; // the sample leaves nothing behind in storage
 /** Judge past months in a second worker, which is closed afterwards. */
 function testMonths(library) {
   const url = '/src/ui/tester.js', tester = new Worker(policy ? policy.createScriptURL(url) : url, { type: 'module' });
@@ -372,7 +373,16 @@ const actions = {
   genre: ({ name }) => (engine ? genreStory(engine, name) : null),
   overview: ({ period }) => (engine ? overview(engine, period) : null),
   suspects: () => (engine ? suspects(engine) : []),
-  backtest: () => testMonths(library),
+  /** The last test of past months, or nothing. `run` makes one, unless the last is of these same plays. `old`: plays came in since. */
+  async backtest({ run = false } = {}) {
+    const { plays, first, last, hours } = summary(), of = [plays, first, last, hours].join(), at = epoch, mine = !sample;
+    let result = mine ? await store.get('kv', 'tested') : sampleTest;
+    if (run && result?.of !== of) {
+      result = { of, ...(await testMonths(library)) };
+      if (at === epoch) { if (mine) await store.put('kv', 'tested', result); else sampleTest = result; }
+    }
+    return result ? { ...result, old: result.of !== of } : null;
+  },
   /** Favorites to start from, one per artist. `skip` moves on to the next ones, and starts again after the last. */
   starters: ({ skip = 0 } = {}) => { if (!engine) { const at = skip % WELL_KNOWN.length; return WELL_KNOWN.slice(at, at + 6); }
     const score = wanted(engine, 'favorites'), seen = new Set(), out = [];

@@ -456,7 +456,15 @@ app.whenReady().then(async () => {
     const hours = () => run(() => document.querySelector('.sentence b').textContent), all = await hours(); assert.equal(await run(() => document.querySelectorAll('.rank li').length), 12, 'a full list of songs'); assert.ok(await run(() => document.querySelectorAll('.stats .person').length >= 8 && !document.querySelector('.rank .face')), 'artists as people, not as a second list');
     const time = (text) => run((t) => { const s = document.querySelector('.when select'); s.focus(); s.value = [...s.options].find((o) => o.textContent === t).value; s.dispatchEvent(new Event('change')); }, text);
     await time('Last 4 weeks'); await until((before) => document.querySelector('.sentence b').textContent !== before, 'less time', all); assert.ok(await run(() => document.activeElement === document.querySelector('.when select') && document.querySelector('.strata').classList.contains('has-period')), 'the menu keeps focus and the chart follows'); await time('All time'); await until((before) => document.querySelector('.sentence b').textContent === before, 'all of it', all);
-    await run(() => document.querySelector('.check').scrollIntoView()); await until(() => /played again within four weeks|few months/.test(document.body.innerText), 'the self test runs once it is seen');
+    const result = () => /played again within four weeks|few months/.test(document.querySelector('.check')?.innerText || '');
+    await run(() => document.querySelector('.check').scrollIntoView()); await until(() => /Run the test/.test(document.querySelector('.check').innerText), 'an offer'); await sleep(300); assert.equal(await run(result), false, 'nothing runs by itself');
+    await click('Run the test'); await until(result, 'the self test');
+    await click('Home'); await until(() => !document.querySelector('.check'), 'another page'); await click('Your listening'); await until(result, 'the last result, at once'); assert.ok(await run(() => !/Run the test|Test again/.test(document.querySelector('.check').innerText)), 'nothing to run again without new plays');
+    assert.deepEqual(await run(async () => {
+      const { ask } = await import('/src/ui/state.js'), old = async () => (await ask('backtest', {})).old, plays = [{ endTime: '2025-01-01 10:00', artistName: 'New', trackName: 'One more', msPlayed: 200000 }];
+      await ask('import', { files: [new File([JSON.stringify(plays)], 'StreamingHistory_music_9.json')] });
+      const after = await old(); await ask('undoImport'); return [after, await old()];
+    }), [true, false], 'an import makes it old, taking that back does not');
   });
   await check('a playlist can be made from one time, and opened up again', async () => {
     await click('Your listening'); await until(() => document.querySelector('.when select') && document.querySelector('.rank li'), 'listening'); await run(() => { const s = document.querySelector('.when select'); s.value = '0'; s.dispatchEvent(new Event('change')); }); await click('Make a playlist from this');

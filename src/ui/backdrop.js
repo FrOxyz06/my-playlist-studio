@@ -23,10 +23,30 @@ export function backdrop(tone) {
     h('div', { class: 'band', vars: { '--time': seconds + 's', '--delay': -seconds * (0.13 + i * 0.21) + 's', '--at': top + '%' } },
     wave(depth)));
   const root = h('div', { class: 'backdrop', 'aria-hidden': 'true' }, layers);
-  root.tint = (color) => root.style.setProperty('--tone', color);
+  const behind = reach(root);
+  root.tint = (color) => { root.style.setProperty('--tone', color); behind(color); };
   if (tone) root.tint(tone);
   watcher.observe(root);
   return root;
+}
+
+/**
+ * Let the colour at the top of a page run on behind the scrollbar. Nothing inside the page can paint there, only the scroller itself, so it
+ * is told the colour, the height, and how far that slides away (all but `stays`). Returns the way to change the colour.
+ */
+export function reach(part, stays = 0) {
+  let tone = 'var(--c-rest)', shown = false;
+  const say = () => {
+    const main = !part.closest('.preview') && part.closest('main');
+    if (!main) return;
+    const tall = part.offsetHeight;
+    main.classList.toggle('turning', shown); // a new page starts in its own colour, a new song on it fades over
+    for (const [name, value] of [['--top', tone], ['--tall', tall + 'px'], ['--gone', Math.max(0, tall - stays) + 'px']]) main.style.setProperty(name, value);
+    shown = true;
+  };
+  const sizes = new ResizeObserver(() => (part.isConnected ? say() : sizes.disconnect()));
+  sizes.observe(part);
+  return (color) => { tone = color; if (shown && part.isConnected) say(); };
 }
 const watcher = new IntersectionObserver((entries) => { for (const e of entries) e.target.classList.toggle('paused', !e.isIntersecting); });
 const pause = () => document.documentElement.classList.toggle('window-hidden', document.hidden);

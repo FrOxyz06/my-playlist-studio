@@ -13,7 +13,7 @@
   --quick: 120ms; --move: 200ms; --ease: cubic-bezier(.2, .7, .2, 1);
   --sidebar: 224px; --bar: 48px; --gutter: 32px; --page: 1520px;
   /* A surface coloured by a picture or an artist: only the hue is theirs. */
-  --tint-l: .9; --tint-c: .055;
+  --tint-l: .9; --tint-c: .055; --under: .93; --deep: .05;
   color-scheme: light;
 }
 :root[data-theme=dark] {
@@ -21,7 +21,7 @@
   --ink: #EDEAF2; --ink-2: #BDB7CA; --ink-3: #9C95AB;
   --danger: #FF8A7D; --good: #6FD3A0; --warn: #F2C35B;
   --c1: #00A08A; --c2: #6272E8; --c3: #7A9A10; --c4: #2C8FD6; --c5: #C48A00; --c6: #C255B0; --c7: #E0533A; --c-rest: #3B3844;
-  --tint-l: .37; --tint-c: .075;
+  --tint-l: .37; --tint-c: .075; --under: .34; --deep: .1;
   --shadow: 0 16px 48px rgb(0 0 0 / .5), 0 2px 6px rgb(0 0 0 / .35);
   color-scheme: dark;
 }
@@ -132,6 +132,18 @@ progress::-webkit-progress-value { background: var(--accent); transition: width 
 
 main { position: relative; overflow: auto; background: var(--surface); border-top-left-radius: var(--radius-l); scrollbar-gutter: stable; container: main / inline-size; }
 main:focus { outline: 0; }
+/* The colour at the top of a page runs on behind the scrollbar: main paints it there, as tall as the page says, and slides it along. */
+@property --strip { syntax: '<color>'; inherits: false; initial-value: transparent; }
+main:has(.backdrop, .pane):not(:has(.welcome)) { --strip: oklch(from var(--top) var(--under) min(c, var(--deep)) h);
+  background: linear-gradient(in srgb, var(--strip) var(--full, 100%), var(--surface)) 0 0 / 100% var(--tall, 0) repeat-x var(--surface); }
+main:has(.home) { --full: 52%; }
+main:has(.studio) { --under: var(--tint-l); --deep: var(--tint-c); }
+main.turning { transition: --strip 600ms; }
+main.turning:has(.studio) { transition-duration: 400ms; }
+@supports (animation-timeline: scroll()) {
+  main:has(.backdrop, .pane) { animation: slide linear both; animation-timeline: scroll(self block); animation-range: 0 var(--gone, 0px); }
+}
+@keyframes slide { to { background-position: 0 calc(-1 * var(--gone, 0px)); } }
 .page { max-width: 1240px; margin: 0 auto; padding: 0 var(--gutter) 72px; }
 .page.wide { max-width: var(--page); }
 
@@ -314,7 +326,6 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 /* Empty and first-run states */
 /* The first screen: what to do on the left, and Home as it will look on the right, running off the edge. */
 .welcome { --text: 460px; display: grid; grid-template-columns: var(--text) minmax(0, 1fr); gap: 56px; height: calc(100vh - var(--bar)); min-height: 560px; overflow: hidden; padding-left: max(var(--gutter), calc((100cqi - 1720px) / 2)); }
-main:has(.welcome) { scrollbar-gutter: auto; }
 .welcome .results { inset: auto -1px calc(100% + 6px); } /* the field stands low, so its list opens upward */
 .welcome-text { align-self: center; display: grid; gap: 16px; padding-block: 24px; }
 .welcome h1 { font-size: 42px; font-stretch: 121%; letter-spacing: -.018em; line-height: 1.04; }
@@ -369,7 +380,8 @@ main:has(.listening-head) { scroll-padding-top: 80px; }
 .heat { display: grid; grid-template-columns: 34px repeat(24, minmax(0, 1fr)); gap: 2px; font-size: 12px; color: var(--ink-3); align-items: center; }
 .heat i { height: 20px; border-radius: 2px; background: color-mix(in oklab, var(--c1) var(--v), var(--raised)); }
 .heat .hour { grid-column: span 6; padding-top: 4px; }
-.check { display: grid; gap: 10px; }
+.check { display: grid; gap: 10px; outline: 0; }
+.again { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .check-row { display: grid; grid-template-columns: 96px auto auto; justify-content: start; gap: 14px; align-items: center; }
 .dots { display: flex; gap: 3px; flex-wrap: wrap; }
 .dots i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ink-3); }
@@ -402,15 +414,15 @@ button.person:hover .face { outline: 2px solid var(--ink-2); outline-offset: 2px
 .bar { display: block; width: var(--share); height: 4px; border-radius: 2px; background: var(--tone); }
 
 /* Layers of colour that drift behind the top of Home and of an artist's page. */
-.backdrop { --under: .93; --deep: .05; position: absolute; inset: 0 0 auto; height: var(--backdrop, 460px); overflow: hidden; pointer-events: none; contain: strict; background: oklch(from var(--tone, var(--c2)) var(--under) min(c, var(--deep)) h); transition: background 600ms; }
-.backdrop::after { content: ''; position: absolute; inset: 52% 0 0; background: linear-gradient(transparent, var(--surface)); }
+.backdrop { position: absolute; inset: 0 0 auto; height: var(--backdrop, 460px); overflow: hidden; pointer-events: none; contain: strict; background: oklch(from var(--tone, var(--c2)) var(--under) min(c, var(--deep)) h); transition: background 600ms; }
+.backdrop::before { content: ''; position: absolute; z-index: 1; inset: 0 0 0 auto; width: 140px; background: inherit; mask: linear-gradient(90deg, transparent, #000); } /* the waves end before the scrollbar */
+.backdrop::after { content: ''; position: absolute; z-index: 1; inset: 52% 0 0; background: linear-gradient(transparent, var(--surface)); }
 .band { position: absolute; left: 0; top: var(--at); width: 200%; height: 100%; color: oklch(from var(--tone, var(--c2)) var(--l) min(c, calc(var(--deep) + .03)) calc(h + var(--turn))); will-change: transform; animation: drift var(--time) var(--delay) linear infinite; transition: color 600ms; }
 .band:nth-child(1) { --l: .915; --turn: 6; }
 .band:nth-child(2) { --l: .885; --turn: 14; }
 .band:nth-child(3) { --l: .905; --turn: -12; }
 .band:nth-child(4) { --l: .87; --turn: -22; }
 .band:nth-child(5) { --l: .9; --turn: 4; }
-:root[data-theme=dark] .backdrop { --under: .34; --deep: .1; }
 :root[data-theme=dark] :is(.today, .artist-head, .genre-head, .home .shelf-head) { --ink-2: color-mix(in oklab, var(--ink) 88%, transparent); --ink-3: var(--ink-2); }
 :root[data-theme=dark] .band:nth-child(1) { --l: .37; }
 :root[data-theme=dark] .band:nth-child(2) { --l: .42; }
@@ -474,9 +486,10 @@ a.button { color: inherit; text-decoration: none; }
 .artist-facts b { color: var(--ink); font-weight: 640; }
 .genre-line { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
 .genre-line .button { min-height: 30px; padding: 0 11px; font-size: 13px; }
+.artist-head:has(.artist-curve) { --backdrop: calc(100% - 24px); } /* the dates below the curve stand on the page */
 .artist-curve { --edge: max(var(--gutter), calc((100cqi - var(--page)) / 2 + var(--gutter))); position: relative; }
-.artist-curve svg { display: block; width: 100%; height: 92px; fill: color-mix(in oklab, var(--tone) 78%, var(--surface)); }
-.artist-curve p { display: flex; justify-content: space-between; padding: 6px var(--edge) 0; font-size: 12px; color: var(--ink-3); background: var(--surface); }
+.artist-curve svg { display: block; width: 100%; height: 92px; mask: linear-gradient(90deg, #000 calc(100% - 64px), transparent); fill: color-mix(in oklab, var(--tone) 78%, var(--surface)); }
+.artist-curve p { display: flex; justify-content: space-between; height: 24px; padding: 6px var(--edge) 0; font-size: 12px; color: var(--ink-3); background: var(--surface); }
 .artist-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 40px 56px; padding-top: 28px; }
 .artist-body h2 { margin-bottom: 12px; }
 .artist-body > :only-child { grid-column: 1 / -1; }
