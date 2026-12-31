@@ -32,16 +32,23 @@ export function backdrop(tone) {
 
 /**
  * Let the colour at the top of a page run on behind the scrollbar. Nothing inside the page can paint there, only the scroller itself, so it
- * is told the colour, the height, and how far that slides away (all but `stays`). Returns the way to change the colour.
+ * is told the colour and the height, and moves it along with the page, all but `stays`. That is no animation: it belongs to people who want
+ * less motion as well. Returns the way to change the colour.
  */
 export function reach(part, stays = 0) {
-  let tone = 'var(--c-rest)', shown = false;
+  let tone = 'var(--c-rest)', shown = false, gone = 0;
+  const slide = ({ currentTarget: main }) => {
+    if (part.isConnected) main.style.backgroundPositionY = -Math.min(main.scrollTop, gone) + 'px'; else main.removeEventListener('scroll', slide);
+  };
   const say = () => {
     const main = !part.closest('.preview') && part.closest('main');
     if (!main) return;
     const tall = part.offsetHeight;
     main.classList.toggle('turning', shown); // a new page starts in its own colour, a new song on it fades over
-    for (const [name, value] of [['--top', tone], ['--tall', tall + 'px'], ['--gone', Math.max(0, tall - stays) + 'px']]) main.style.setProperty(name, value);
+    main.style.setProperty('--top', tone); main.style.setProperty('--tall', tall + 'px');
+    gone = Math.max(0, tall - stays);
+    main.addEventListener('scroll', slide, { passive: true });
+    slide({ currentTarget: main });
     shown = true;
   };
   const sizes = new ResizeObserver(() => (part.isConnected ? say() : sizes.disconnect()));

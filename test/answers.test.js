@@ -10,6 +10,11 @@ test('a name typed without its signs and spaces finds it', () => {
   }
   assert.equal(resembling('zzqx vlorp', songs(['ZZX', 'Lind'], ['Z-zx', 'zz.3.x'])).length, 0, 'nonsense still finds nothing');
 });
+test('songs found by the name of their album are answers too', () => {
+  const time = { title: 'Time', artist: 'Pink Floyd', album: 'The Dark Side of the Moon' };
+  assert.equal(resembling('dark side of the moon', [time]).length, 1);
+  assert.equal(resembling('zzqx vlorp', [time]).length, 0);
+});
 test('an artist stands above the songs only when several of the songs are theirs', () => {
   const found = songs(['Dummy', 'Portishead'], ['Roads', 'Portishead'], ['Portishead', 'Someone']);
   assert.deepEqual(performers('portishaed', found).map((a) => [a.name, a.several]), [['Portishead', true]]);
