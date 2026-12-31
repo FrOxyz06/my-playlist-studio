@@ -128,7 +128,7 @@ test('artist pictures: Spotify first, only under the right name, in memory only,
   assert.equal(photo.page, 'https://open.spotify.com/artist/' + good);
   assert.match(photo.image, /^\/api\/artist-image\?/);
   assert.equal((await image(s, photo)).toString(), 'whole');
-  assert.deepEqual([count('P175'), count('P1902'), count('/sparql')], [1, 1, 2], 'who they are, and what is known about them');
+  assert.deepEqual([count('P175'), count('P1902'), count('/sparql')], [0, 1, 1], 'ListenBrainz knew who they are');
   assert.ok(!(await fs.readdir(cacheDir)).includes('photos'));
 });
 test('artist pictures: a free photo with its credit while MusicBrainz is slow, and Spotify the next time', async () => {
@@ -146,6 +146,15 @@ test('artist pictures: "none" only when that is known, not while someone is stil
   await assert.rejects(photoWorld({ facts: [['name', 'Khaled']], slow: new Promise(() => {}) }).s.artistPhoto('Khaled', 'Didi'), /still looking/);
 });
 
+test('discovery: a list that is not long is topped up from the artist’s other songs, without a question to Wikidata', async () => {
+  const some = (from, n) => Array.from({ length: n }, (_, i) => ({ recording_name: 'S' + (from + i), artist_credit_name: 'Else', score: 99 - i, recording_mbid: mbid(100 + from + i) }));
+  const made = (own) => sources(({ path: p, body }) => (p.includes('acr-lookup') ? lookup(body, { 'Rihanna|Umbrella': { artist: mbid(1), recording: mbid(7) } })
+    : p.includes('similar-recordings') ? (body[0].recording_mbids.includes(mbid(7)) ? some(0, 12) : some(8, 20))
+      : p.includes('recording-search') ? some(0, own).map((t) => ({ ...t, artist_credit_name: 'Rihanna' })) : []));
+  const { s, count } = made(3), { lists: [list] } = await s.similar('Rihanna', 'Umbrella');
+  assert.deepEqual([list.length, new Set(list.map((t) => t.title)).size, count('/sparql')], [28, 28, 0]); assert.equal(list[0].title, 'S0');
+  const few = made(1); assert.equal((await few.s.similar('Rihanna', 'Umbrella')).lists[0].length, 12); assert.equal(few.count('/sparql'), 0);
+});
 test('discovery: keeps what was found when a later step fails, never asks for popularity, and falls back to other songs by the artist', async () => {
   let broken = true;
   const similar = (names) => names.map((n, i) => ({ recording_name: n, artist_credit_name: 'Someone ' + n, score: 9 - i, recording_mbid: mbid(50 + i) }));

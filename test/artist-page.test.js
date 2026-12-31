@@ -161,10 +161,19 @@ test('artist page: an album whose number at Spotify came with the list has its c
   await other.s.artistPage('Prince', { titles: ['Kiss'] });
   assert.equal((await other.s.albumCover(mbid(33))).toString(), 'cover', 'a card with another name is not it');
 });
+test('artist page: when Spotify failed and the archive has none, the album cover is a failure, not "there is none"', async () => {
+  let fails = 'card';
+  const none = new Response('', { status: 500 }), { s } = world({ card: () => (fails === 'card' ? none.clone() : { title: 'Purple Rain', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' }),
+    soon: () => rows([by(33, 'Purple Rain', '1984-06-25T00:00:00Z', 'Q208569', { id: spotifyId('rain') })]), cover: () => new Response('', { status: 404 }),
+    rest: ({ host }) => (!host.startsWith('image') ? [] : fails ? none.clone() : picture('card')) });
+  await s.artistPage('Prince', { titles: ['Kiss'] });
+  await assert.rejects(s.albumCover(mbid(33))); fails = 'picture'; await assert.rejects(s.albumCover(mbid(33)));
+  fails = ''; assert.equal((await s.albumCover(mbid(33))).toString(), 'card');
+});
 test('artist page: song covers and genres are not held up by it', async () => {
   const at = [], records = [], { s } = world({ song: ({ body }) => { at.push(body[0].recording_name); return []; },
     records: () => { records.push(at.length); return rows([]); } },
-    { cacheDir: folder('turn'), pace: { 'labs.api.listenbrainz.org': 60, 'musicbrainz.org': 0, 'query.wikidata.org': 0 } });
+    { cacheDir: folder('turn'), pace: { 'labs.api.listenbrainz.org': 150, 'musicbrainz.org': 0, 'query.wikidata.org': 0 } });
   const all = [s.artistPage('Prince', { titles: ['Page'] }), s.artwork('Prince', 'Cover'), s.genres([{ name: 'Prince', songs: ['Genre'] }])];
   await Promise.allSettled(all);
   // A cover asks Wikidata first, and ListenBrainz only about what is not known there.

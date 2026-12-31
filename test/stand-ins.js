@@ -19,7 +19,7 @@ export const rows = (list) => Response.json({ results: { bindings: list.map((row
 /** `answer` gets { host, path, query, body, url } and returns a Response, plain JSON, or throws. */
 export function sources(answer, options = {}) {
   const calls = [], cacheDir = options.cacheDir || folder();
-  const s = createSources({ cacheDir, pace: options.pace || PACE, keepAfter: options.keepAfter, fetch: async (url, init) => {
+  const s = createSources({ cacheDir, pace: options.pace || PACE, keepAfter: options.keepAfter, tidy: options.tidy, fetch: async (url, init) => {
     const u = new URL(url), call = { url, host: u.hostname, path: u.pathname, query: init.body instanceof URLSearchParams ? init.body : u.searchParams,
       body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined, signal: init.signal, redirect: init.redirect };
     calls.push(call);

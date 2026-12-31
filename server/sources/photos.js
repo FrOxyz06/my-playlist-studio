@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { artistKey } from '../../src/core/text.js';
 import { readBytes } from '../read.js';
 import { within } from './net.js';
@@ -26,7 +24,7 @@ function widthOf(bytes) {
 }
 
 /** Pictures of artists, each with where it is from and who made it. */
-export function createPhotos({ begin, polite, json, cached, together, file }, { card, picture }, { whoSoon, factsOf, moreOf }) {
+export function createPhotos({ begin, polite, json, cached, together, file, take, put }, { card, picture }, { whoSoon, factsOf, moreOf }) {
   const cards = new Map(); // what Spotify said, for this session only
   const numbers = new Map(); // artist id → Spotify's numbers, for artists another answer already told about
 
@@ -74,10 +72,10 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
   async function find(artist, title, sure) {
     const id = sure || (await whoSoon(artist, [title], 'covers', soon));
     if (!id) return null;
-    // Similar artists arrive with their numbers, so a page full of them needs no question about each.
-    const known = numbers.has(id) && await spotifyFace(numbers.get(id), [artist]).catch(() => null);
-    if (known && (await picture('artist:' + known.id, known.image).then(widthOf, () => TINY)) >= TINY) return known;
     let failure = null;
+    // Similar artists arrive with their numbers, so a page full of them needs no question about each.
+    const known = numbers.has(id) && await spotifyFace(numbers.get(id), [artist]).catch((error) => { failure = error; return null; });
+    if (known && (await picture('artist:' + known.id, known.image).then(widthOf, () => TINY)) >= TINY) return known;
     const facts = await factsOf(id, 'faces').catch((error) => { failure = error; return null; }), names = [artist, ...(facts?.names || [])];
     const face = await spotifyFace(facts?.spotify || [], names).catch((error) => { failure = error; return null; });
     if (face) {
@@ -102,14 +100,11 @@ export function createPhotos({ begin, polite, json, cached, together, file }, { 
 
   const shown = new Map();
   async function commonsImage(photo) {
-    const target = file('photos', photo.id, '.img');
-    try { return await fs.readFile(target); } catch { /* not cached yet */ }
+    const target = file('photos', photo.id, '.img'), kept = await take(target);
+    if (kept) return kept;
     const response = await polite(photo.image, { redirect: 'error' });
     if (!response.ok || !/^image\/(jpeg|png)/.test(response.headers.get('Content-Type') || '')) throw new Error('No image');
-    const bytes = await readBytes(response, 5_000_000);
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, bytes);
-    return bytes;
+    return put(target, await readBytes(response, 5_000_000));
   }
   const key = (artist, title, source, id) => [source, artist, title, id].join('\n');
   return {
