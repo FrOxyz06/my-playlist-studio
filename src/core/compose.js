@@ -28,7 +28,10 @@ const TUNING = {
   seeded: { discount: 0.08, spread: 0.05 },
   // From a song: overall favorites count for less, and part of the playlist is kept for the song's own artist.
   song: { discount: 0.08, spread: 0.05, liking: 0.5, own: 0.25 },
+  // From artists: closeness counts most, or the biggest favorites fill the list whoever was chosen.
+  artist: { discount: 0.08, spread: 0.05, liking: 0.25 },
 };
+const LEAD = 0.4; // the part of a playlist from an artist that is by them
 
 /** How many of the new songs should be by artists already in the history, for each choice of "New music comes from". */
 export function knownShare(adventure = 0.5) {
@@ -132,11 +135,15 @@ function seedRelevance(engine, seeds) {
   return out;
 }
 
+// How far a thumb speaks for the artist's other songs. Known songs have their own plays to speak for them, new ones have nothing else.
+// Set with bench/thumbs.js. Letting it speak for similar songs as well was tried there and made lists worse for most tastes.
+const OF_ARTIST = { known: 0.6, fresh: 1.2 };
+
 /** Learned adjustments: explicit choices count, and repeatedly shown songs that were never kept fade for a while. */
-function feedbackWeight(feedback, key, artist, now) {
+function feedbackWeight(feedback, key, artist, now, byArtist) {
   if (!feedback) return 1;
-  const song = feedback.songs?.[key], byArtist = feedback.artists?.[artist], shown = feedback.shown?.[key];
-  let weight = Math.exp(0.35 * Math.max(-4, Math.min(4, song || 0)) + 0.12 * Math.max(-4, Math.min(4, byArtist || 0)));
+  const within = (x) => Math.max(-4, Math.min(4, x || 0)), shown = feedback.shown?.[key];
+  let weight = Math.exp(0.35 * within(feedback.songs?.[key]) + byArtist * within(feedback.artists?.[artist]));
   if (shown) weight *= 0.85 ** (shown.count * Math.exp(-Math.max(0, now - shown.at) / (14 * DAY)));
   return weight;
 }
@@ -174,7 +181,8 @@ function recall(candidates, avoid, length, keyOf) {
 
 /**
  * Build a playlist. `engine` is { library, signals, profile, neighbors, index, genres, feedback, never }.
- * `pool` holds unheard candidates from discover.js. Returns { tracks, notes }.
+ * `pool` holds unheard candidates from discover.js. Returns { tracks, notes }. A note { kind: 'few-own', names, wanted, got } says that a
+ * playlist from artists holds fewer of their songs than it should.
  */
 export function compose(engine, options = {}, pool = []) {
   const recipe = { ...DEFAULT_RECIPE, ...options }, { profile, library, feedback } = engine;
@@ -182,11 +190,12 @@ export function compose(engine, options = {}, pool = []) {
   const length = Math.max(1, Math.min(200, Math.max(Math.floor(recipe.length) || 25, recipe.locked.length))), clock = engine.clock ?? Date.now();
   const random = randomFrom(recipe.salt), notes = [];
   const fromSongs = recipe.seeds.some((s) => s.type === 'song');
-  const { discount, spread, liking = 1, own: ownShare = 0 } = { ...TUNING[recipe.flavor], ...(fromSongs ? TUNING.song : recipe.seeds.length ? TUNING.seeded : null), ...engine.tuning };
+  const onlyArtists = recipe.seeds.length > 0 && recipe.seeds.every((s) => s.type === 'artist');
+  const start = fromSongs ? TUNING.song : onlyArtists ? TUNING.artist : recipe.seeds.length ? TUNING.seeded : null;
+  const { discount, spread, liking = 1, own: ownShare = 0 } = { ...TUNING[recipe.flavor], ...start, ...engine.tuning };
   const relevance = seedRelevance(engine, recipe.seeds);
   const window = recipe.period || recipe.moment ? windowed(engine, recipe) : null;
   const base = wanted(engine, recipe.flavor);
-  const onlyArtists = recipe.seeds.length > 0 && recipe.seeds.every((s) => s.type === 'artist');
   const cap = Math.max(1, recipe.perArtist || 3), chosenArtists = new Set(recipe.seeds.filter((s) => s.type === 'artist').map((s) => artistKey(s.name)));
   const only = recipe.onlySeeds && onlyArtists;
   // The artist of a chosen song gets a fair part of the playlist, unless the listener set their own limit per artist.
@@ -225,11 +234,11 @@ export function compose(engine, options = {}, pool = []) {
     if (relevance) score = (relevance[s] + (onlyArtists || recipe.seeds.every((x) => x.type === 'genre') ? 0 : 0.02)) * (score + (recipe.flavor === 'forgotten' ? 0 : 0.1)) ** liking;
     if (!(score > 0)) continue;
     if (only && !chosenArtists.has(artist.key)) continue;
-    familiar.push({ s, own: chosenArtists.has(artist.key), songArtist: songArtists.has(artist.key), score: score * feedbackWeight(feedback, track.key, artist.key, clock) * jitter() });
+    familiar.push({ s, own: chosenArtists.has(artist.key), songArtist: songArtists.has(artist.key), score: score * feedbackWeight(feedback, track.key, artist.key, clock, OF_ARTIST.known) * jitter() });
   }
   const fresh = pool
     .filter((t) => !used.has(t.key) && !unwanted(never, t) && !alreadyPlayed(engine, t.artist, t.title))
-    .map((t) => ({ track: t, score: t.score * feedbackWeight(feedback, t.key, actOf(t), clock) * jitter() }));
+    .map((t) => ({ track: t, score: t.score * feedbackWeight(feedback, t.key, actOf(t), clock, OF_ARTIST.fresh) * jitter() }));
 
   const wantNew = only ? 0 : Math.round(open * Math.max(0, Math.min(1, recipe.newness)));
   const known = (c) => library.tracks[c.s], unheard = (c) => c.track, avoid = recipe.avoid || [];
@@ -249,15 +258,24 @@ export function compose(engine, options = {}, pool = []) {
   const perStart = new Map(), startLimit = recipe.seeds.some((s) => s.type !== 'genre') ? Infinity : Math.ceil(wantNew / 4);
   let limited = true;
   const crowded = (track) => limited && track.via && (perStart.get(track.via) || 0) >= startLimit;
-  const picks = rotate(ofKnown, wantKnown, unheard, cap);
+  // An artist someone picked should lead the playlist, not merely influence it: two songs in five are theirs. New ones join in when new
+  // music was asked for, and more of them when the history holds too few.
+  const ownGoal = only ? open : chosenArtists.size ? Math.ceil(open * LEAD) : 0, ownKnown = familiar.filter((c) => c.own);
+  const ownNew = Math.min(wantNew, Math.max(Math.round(ownGoal * recipe.newness), ownGoal - ownKnown.length));
+  const picks = rotate(fresh.filter((c) => chosenArtists.has(actOf(c.track))), ownNew, unheard, Infinity);
+  picks.push(...rotate(ofKnown.filter((c) => !c.done), Math.max(0, wantKnown - picks.filter((c) => c.track.knownArtist).length), unheard, cap));
   const strangers = fresh.filter((c) => !c.track.knownArtist);
   for (const limit of [1, Math.min(cap, 2)]) picks.push(...rotate(strangers, wantNew - picks.length, unheard, limit));
   limited = false;
   picks.push(...rotate(fresh.filter((c) => !c.done), wantNew - picks.length, unheard, Math.min(cap, 2)));
   const gotNew = picks.length, byKnown = picks.filter((c) => c.track.knownArtist).length;
   if (gotNew && profile.count && promised >= 0.5 && wantKnown > byKnown + 1) notes.push({ kind: 'few-known', wanted: wantKnown, got: byKnown });
-  // An artist someone picked should lead the playlist, not merely influence it: two songs in five are theirs.
-  if (chosenArtists.size) picks.push(...rotate(familiar.filter((c) => c.own), only ? open : Math.ceil((open - gotNew) * 0.4), known, Infinity));
+  const isOwn = (c) => (c.track ? chosenArtists.has(actOf(c.track)) : c.own);
+  if (ownGoal) picks.push(...rotate(ownKnown, Math.min(open - gotNew, ownGoal - picks.filter(isOwn).length), known, Infinity));
+  const gotOwn = picks.filter(isOwn).length;
+  if (gotOwn < ownGoal && !only && !recipe.beside) {
+    notes.push({ kind: 'few-own', names: recipe.seeds.filter((s) => s.type === 'artist').map((s) => s.name), wanted: ownGoal, got: gotOwn });
+  }
   if (ownShare && !recipe.beside) picks.push(...rotate(familiar.filter((c) => c.songArtist && !c.done), Math.min(open - picks.length, Math.round((open - gotNew) * ownShare)), known, cap, true));
   if (!only) picks.push(...rotate(familiar.filter((c) => !c.done), open - picks.length, known, cap));
   if (wantNew > gotNew) notes.push({ kind: 'few-new', wanted: wantNew, got: gotNew });
@@ -288,7 +306,7 @@ export function compose(engine, options = {}, pool = []) {
   }
 
   const tracks = picks.map((c) => c.track
-    ? { ...c.track, isNew: true, reason: { kind: 'new', text: newReason(c.track) } }
+    ? { ...c.track, isNew: true, reason: { kind: 'new', text: newReason(engine, c.track) } }
     : { ...describe(engine, c.s), reason: explain({ ...engine, clock }, c.s, recipe, window) });
   return { tracks: sequence(engine, slots, tracks, recipe.order, random, chosenArtists), notes };
 }
@@ -299,7 +317,7 @@ export function describe(engine, s) {
 }
 
 const listNames = (names) => (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]);
-const newReason = (track) => (track.because?.length ? 'Goes with ' + listNames(track.because.slice(0, 2)) : 'New to you');
+const newReason = (engine, track) => (track.because?.length ? 'Goes with ' + listNames(track.because.slice(0, 2)) : 'More by ' + engine.acts.lead(track.artist));
 const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : n + ' times');
 const monthOf = (time, now) =>
   new Date(time).toLocaleDateString('en', new Date(time).getFullYear() === new Date(now).getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' });

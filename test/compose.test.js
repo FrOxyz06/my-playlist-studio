@@ -10,6 +10,7 @@ import { ideas, overview, suspects, timeline } from '../src/core/insights.js';
 import { engagement } from '../src/core/profile.js';
 import { searchLibrary } from '../src/core/search.js';
 import { sampleLibrary } from '../src/core/sample.js';
+import { LISTENERS } from '../bench/listeners.js';
 import { artistKey, fold, songKey, table } from '../src/core/text.js';
 
 const DAY = 86400000, NOW = Date.UTC(2026, 5, 1, 20);
@@ -315,7 +316,7 @@ test('an artist played once is started from songs they are known for', async () 
   const pool = mergeCandidates(e, [{ anchor: { artist: 'Beyoncé', title: null, key: null, weight: 0.8 }, tracks: more },
     { anchor: more[0], tracks: lists[songKey('Beyoncé', 'Halo')][0] }]);
   const { tracks } = compose(e, { newness: 1, length: 4, seeds: [{ type: 'artist', name: 'Beyoncé' }] }, pool);
-  assert.ok(tracks.some((t) => t.isNew && t.title === 'Crazy in Love' && t.reason.text === 'New to you'), 'and those songs are offered too');
+  assert.ok(tracks.some((t) => t.isNew && t.title === 'Crazy in Love' && t.reason.text === 'More by Beyoncé'), 'and those songs are offered too');
   const stranger = await songsBy('SZA', [],
     { similar: ask.similar, search: async () => [{ artist: 'SZA', title: 'Good Days' }, { artist: 'Tede', title: 'Sza' },
     { artist: 'Isaiah Rashad feat. SZA', title: 'Ronnie Drake' }] });
@@ -351,4 +352,36 @@ test('a new song is never explained by one the listener has not played or chosen
   const [t] = mergeCandidates(e, [{ anchor: { artist: 'Beyoncé', title: 'Déjà Vu', key: 'x', weight: 1, unheard: true },
     tracks: [{ artist: 'Ciara', title: 'Goodies' }] }]);
   assert.deepEqual(t.because, ['Beyoncé']);
+});
+test('a playlist from an artist has several songs by them, new ones where the history holds too few, and says when it cannot', () => {
+  const pool = [...Array.from({ length: 10 }, (_, i) => ['Portishead', 'Own ' + i]), ...Array.from({ length: 40 }, (_, i) => ['Near ' + i, 'Song'])]
+    .map(([artist, title], i) => ({ artist, title, act: artistKey(artist), key: songKey(artist, title), score: 1 - i / 100, because: i < 10 ? [] : ['Own 1'] }));
+  const seeds = [{ type: 'artist', name: 'Portishead' }], own = (r) => r.tracks.filter((t) => t.artist === 'Portishead').length;
+  const said = (r) => r.notes.find((n) => n.kind === 'few-own'), empty = build([]);
+  const all = compose(empty, { seeds, newness: 1 }, pool);
+  assert.equal(own(all), 10, 'no history'); assert.equal(all.tracks.length, 25); assert.equal(said(all), undefined);
+  assert.equal(all.tracks.find((t) => t.artist === 'Portishead').reason.text, 'More by Portishead');
+  assert.deepEqual(said(compose(empty, { seeds, newness: 1 }, pool.slice(8))), { kind: 'few-own', names: ['Portishead'], wanted: 10, got: 2 });
+  // One song by them, always played with thirty others.
+  const plays = Array.from({ length: 30 }, (_, i) => [['Portishead', 'Glory Box', i + 1], ['Friend ' + i, 'Song', i + 1, 4], ['Friend ' + ((i + 1) % 30), 'Song', i + 1, 8]]).flat();
+  const e = build(plays), few = compose(e, { seeds });
+  assert.equal(own(few), 1); assert.deepEqual(said(few), { kind: 'few-own', names: ['Portishead'], wanted: 10, got: 1 });
+  assert.equal(own(compose(e, { seeds, newness: 0.5 }, pool)), 10, 'one they know and nine new ones');
+  assert.equal(said(compose(e, { seeds, onlySeeds: true })), undefined, 'a list of only their songs has its own note');
+  assert.equal(said(compose(e, {})), undefined);
+});
+test('the others in a playlist from an artist are close to them, not simply favorites', () => {
+  // This made-up listener goes from scene to scene, and the names say which scene an artist belongs to.
+  const e = createEngine(addPlays(emptyLibrary(), LISTENERS.explorer()).library), scene = (name) => name.split(' Artist')[0], shares = [];
+  for (const { name } of e.profile.artists.filter((a, i) => a.loved && i % 9 === 0)) {
+    const others = compose({ ...e, clock: e.profile.now }, { seeds: [{ type: 'artist', name }] }).tracks.filter((t) => t.artist !== name);
+    if (others.length) shares.push(others.filter((t) => scene(t.artist) === scene(name)).length / others.length);
+  }
+  const share = shares.reduce((a, b) => a + b, 0) / shares.length;
+  assert.ok(share > 0.7, String(share));
+});
+test('a thumb speaks for other songs by the artist, most of all for new ones', () => {
+  const pool = ['A', 'B'].map((x) => ({ artist: x, title: 'New', act: artistKey(x), key: songKey(x, 'New'), score: x === 'A' ? 1 : 0.8, because: ['Song'] }));
+  const first = (artists) => compose({ ...build([]), feedback: { songs: {}, artists, shown: {} } }, { newness: 1, length: 1, order: 'ranked' }, pool).tracks[0].artist;
+  assert.equal(first({}), 'A'); assert.equal(first({ a: -1 / 3 }), 'B', 'one thumb down');
 });
