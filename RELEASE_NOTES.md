@@ -7,12 +7,11 @@ A new Playlist Studio, built around your own listening. Your history, genre labe
 - Artists and genres: everyone you play, with pictures, each under one main genre.
 - Home: a song you return to and playlists that are ready to open.
 - A playlist from an artist keeps to them: about 10 of 25 songs are theirs when there are enough.
-- Your listening: top songs and artists with covers, for all time, the last weeks or a year. Make a playlist from any of them.
+- Your listening: top songs and artists with covers, for all time, the last weeks or a year. Make a playlist from any of them. Also who you played over time, the hours you listen, and a test of how well the app knows you.
 - The playlist is there when you open the app and follows every change you make.
 - Start from songs, artists or genres, and mix several. Any song works, even one you have never played, and you can start with no history at all.
 - One slider from all your own songs to all new ones. It works without a Last.fm key or Spotify sign-in.
 - Lock, swap, move, remove and undo, all by keyboard too.
-- In the same place: who you played over time, the hours you listen, and a test of how well the app knows you.
 - Points out music that was probably not you and leaves it out if you agree.
 - Taste cards: blend your taste with a friend's, without sharing your history.
 
