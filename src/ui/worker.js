@@ -52,7 +52,8 @@ const saveTaste = () => (sample ? null : store.put('kv', 'taste', taste));
 const saveLibrary = () => (sample ? null : store.put('kv', 'library', library));
 
 function summary() {
-  if (!engine) return { ready: false };
+  const said = { never: describeTaste('never'), muted: describeTaste('muted'), refused: refused() };
+  if (!engine) return { ready: false, ...said };
   const { profile } = engine;
   let artists = 0, songs = 0, hours = 0;
   for (const a of profile.artists) if (a.loved) artists++;
@@ -60,7 +61,7 @@ function summary() {
   for (const ms of library.ms) hours += ms / 3600000;
   return {
     ready: true, sample, plays: library.song.length, songs, artists, hours, first: library.date[0], last: library.date.at(-1),
-    timeline: timeline(engine), ideas: ideas(engine, Date.now()), genres: genreList(), never: describeTaste('never'), muted: describeTaste('muted'),
+    timeline: timeline(engine), ideas: ideas(engine, Date.now()), genres: genreList(), ...said,
   };
 }
 function genreList() {
@@ -72,6 +73,22 @@ const describeTaste = (group) => ({
   songs: taste[group].songs.map((key) => { const t = library.tracks.find((x) => x.key === key); return { key, name: t ? t.title + ' by ' + t.artist : taste.names[key] || key }; }),
   artists: taste[group].artists.map((key) => ({ key, name: engine?.profile.artists[engine.profile.artistIndex.get(key)]?.name || taste.names[key] || key })),
 });
+
+const REFUSED = -2; // as in core/compose.js: two thumbs down keep a song out of playlists
+/** Songs kept out by a second "Less like this". */
+const refused = () => ({ artists: [], songs: Object.keys(taste.songs).filter((key) => taste.songs[key] <= REFUSED).map((key) => {
+  const t = library.tracks.find((x) => x.key === key);
+  return { key, artist: t?.artist || key.split('|')[0], name: t ? t.title + ' by ' + t.artist : taste.names[key] || key };
+}) });
+/** Adds to what was said about a song and its artist, and returns how much each really changed, so that can be taken back. */
+function say(key, act, { song, artist }) {
+  const add = (list, name, value) => {
+    const old = list[name] || 0, now = Math.max(-4, Math.min(4, old + value));
+    if (Math.abs(now) < 0.01) delete list[name]; else list[name] = now;
+    return now - old;
+  };
+  return { song: add(taste.songs, key, song), artist: add(taste.artists, act, artist) };
+}
 
 let asking = new AbortController(); // everything under way, given up at once when lookups are turned off
 async function api(route, about, mine, { limit, body } = {}) {
@@ -337,11 +354,21 @@ const actions = {
     await saveTaste();
   },
   async feedback({ track, value }) {
-    const artist = track.act ?? (engine || bare()).acts.key(track.artist), clamp = (n) => Math.max(-4, Math.min(4, n));
-    taste.songs[track.key] = clamp((taste.songs[track.key] || 0) + value);
-    taste.artists[artist] = clamp((taste.artists[artist] || 0) + value / 3);
+    const act = track.act ?? (engine || bare()).acts.key(track.artist), by = say(track.key, act, { song: value, artist: value / 3 });
     if (value > 0) delete taste.shown[track.key];
+    if (value < 0 && track.title) taste.names[track.key] = track.title + ' by ' + track.artist;
     await saveTaste();
+    return { said: { key: track.key, act, by }, refused: refused() };
+  },
+  /** Takes back one press, exactly as it counted, or with `key` alone every thumb down of that song. */
+  async takeBack({ key, act, by }) {
+    if (by) say(key, act, { song: -by.song, artist: -by.artist });
+    else {
+      const song = taste.songs[key] || 0, { artist } = refused().songs.find((t) => t.key === key) || {};
+      if (artist) say(key, (engine || bare()).acts.key(artist), { song: -song, artist: -song / 3 });
+    }
+    await saveTaste();
+    return refused();
   },
   async taste({ group, type, key, name, on }) {
     const list = taste[group][type].filter((k) => k !== key);

@@ -13,6 +13,13 @@ test('search forgives small typing errors', () => {
   for (const [q, title] of [['bohemian rapsody', 'Bohemian Rhapsody'], ['bohemain', 'Bohemian Rhapsody'], ['aenema', 'Ænema'], ['anema', 'Ænema'], ['stevie wonde lovley', 'Isn’t She Lovely'], ['beatels help', 'Help!'], ['joga bjrok', 'Jóga'], ['hopipolla', 'Hoppípolla']]) assert.equal(titles(q)[0], title, q);
   assert.equal(searchLibrary(engine, 'beetles').artists[0].name, 'The Beatles');
 });
+test('an album finds their own songs of it, after the ones that fit by themselves', () => {
+  const on = (album, plays) => plays.map((p) => ({ ...p, album }));
+  const mine = make([...on('The Dark Side of the Moon', [...play('Pink Floyd', 'Time', 2), ...play('Pink Floyd', 'Money', 5)]), ...play('Pink Floyd', 'Hey You', 9), ...play('Lunatic', 'Dark Side of the Moon'), ...on('Hello', play('Lunatic', 'Howl', 9))]);
+  const found = (q) => searchLibrary(mine, q).songs.map((t) => [t.title, !!t.onAlbum, !!t.near]);
+  assert.deepEqual(found('dark side of the moon'), [['Dark Side of the Moon', false, false], ['Money', true, false], ['Time', true, false]]);
+  assert.deepEqual(found('pink floyd dark side'), [['Money', true, false], ['Time', true, false]]);
+});
 test('exact answers come first, and nonsense finds nothing', () => {
   assert.deepEqual(titles('hello').slice(0, 2), ['Hello', 'Hallo'], 'the song as typed comes before a more played near miss');
   assert.deepEqual(titles('xqzwv'), []); assert.deepEqual(titles('abc'), []); assert.deepEqual(titles('!!!'), []);

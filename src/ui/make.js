@@ -553,7 +553,16 @@ async function swap(track, anchor) {
 function rowMenu(track, anchor) {
   const playlist = current(), i = placeOf(track, playlist), here = (run) => act(track, run, playlist);
   if (i < 0) return;
-  const say = async (value, text) => { await ask('feedback', { track, value }); toast(text); };
+  const know = (refused) => { state.summary = { ...state.summary, refused }; };
+  const say = async (value, text) => {
+    const { said, refused } = await ask('feedback', { track, value });
+    know(refused);
+    if (value > 0 || !refused.songs.some((t) => t.key === track.key)) return toast(text);
+    toast(`“${track.title}” stays out of new playlists from now on.`, { label: 'Undo', run: async () => {
+      know(await ask('takeBack', said));
+      toast('Taken back.');
+    } });
+  };
   const never = async (type, key, name) => {
     const summary = await ask('taste', { group: 'never', type, key, name, on: true });
     state.summary = { ...state.summary, never: summary.never };
