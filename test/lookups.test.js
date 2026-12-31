@@ -179,6 +179,13 @@ test('search: the well-known original first, one line per song, typing errors fo
   const duet = await world([], () => [famous('Umbrella', 'JAY-Z', 30, 5), famous('Umbrella', 'Rihanna', 30, 90)]).search('umbrella');
   assert.deepEqual(duet.map((t) => t.artist), ['Rihanna']);
 });
+test('search: a well-known song says so, and one nobody writes about says nothing', async () => {
+  const { s } = sources(({ path: p }) => (p === '/sparql' ? rows([{ item: 'q', title: 'Jolene', artist: 'Dolly Parton', fame: 30, weight: 9 }, { item: 'r', title: 'Jolene', artist: 'Cake', fame: 4, weight: 9 }])
+    : [{ recording_name: 'Jolene', artist_credit_name: 'Dolly Parton' }, { recording_name: 'Jolene', artist_credit_name: 'Broon' }]));
+  const found = await s.search('jolene');
+  assert.deepEqual(found.map((t) => [t.artist, t.famous]), [['Dolly Parton', true], ['Cake', undefined], ['Broon', undefined]]);
+  assert.ok(found.slice(1).every((t) => !('famous' in t)));
+});
 test('search: a famous song whose own entry is hardly heard still comes before its covers', () => {
   const t = (artist, fame, heard) => ({ title: 'Running Up That Hill', artist, fame, heard });
   assert.deepEqual(rank('running up that hill', [t('Placebo', 1, 3764), t('Within Temptation', 6, 586), t('Kate Bush', 26, 100)]).map((s) => s.artist)[0], 'Kate Bush');

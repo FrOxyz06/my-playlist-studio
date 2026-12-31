@@ -74,7 +74,7 @@ export function createPage({ begin, json, patiently, cached, together }, { whoSo
     return [...once.values()];
   }
   /** Albums, oldest first, with what else has a type (a soundtrack) marked. EPs only for an artist without one. */
-  const albumsOf = (id) => cached('artist-albums', id, async () => {
+  const albumsOf = (id) => cached('artist-records-typed', id, async () => {
     const question = { artist: id, type: 'album|ep', 'release-group-status': 'website-default', limit: '100', fmt: 'json' }, all = [];
     for (let offset = 0, count = 1; offset < count && offset < 300; offset += 100) {
       const found = await patiently(MUSICBRAINZ + 'release-group?' + new URLSearchParams({ ...question, offset: String(offset) }),

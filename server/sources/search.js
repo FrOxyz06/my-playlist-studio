@@ -9,7 +9,8 @@ const PATIENCE = 5500; // milliseconds. Whatever has arrived by then is the answ
 const FIRST = 3500; // after this the slower service is not waited for alone
 const COMPARED = 25;
 const FAMOUS = 5; // encyclopedias that write about a song
-const clean = (songs) => songs.map(({ title, artist, album }) => ({ title, artist, album }));
+/** `famous` marks a well-known song. It is left out when that is not known. */
+const clean = (songs) => songs.map(({ title, artist, album, fame }) => ({ title, artist, album, ...(fame >= FAMOUS && { famous: true }) }));
 
 /** Is this the same word, give or take a slip of the finger? One in a word of four letters, two from eight. */
 export function alike(a, b) {
@@ -65,7 +66,7 @@ export function rank(query, found) {
   const weight = (s) => Math.log1p(s.fame) + Math.max(Math.log1p(s.heard), s.fame >= FAMOUS ? usual : 0);
   return songs.sort((a, b) => a.missing - b.missing || b.plain - a.plain || b.exact - a.exact || known(b) - known(a) || b.spelled - a.spelled
     || weight(b) - weight(a) || a.extra - b.extra || a.order - b.order)
-    .map(({ title, artist, album, recording }) => ({ title, artist, album, recording }));
+    .map(({ title, artist, album, recording, fame }) => ({ title, artist, album, recording, fame }));
 }
 
 const fameOf = (song, all) => Math.max(0, ...all.filter((t) => t.artist === song.artist && t.title === song.title).map((t) => t.fame || 0));
