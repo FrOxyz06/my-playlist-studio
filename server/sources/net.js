@@ -21,8 +21,11 @@ const ONCE = 60; // seconds after a single refusal, which may be about one quest
 /** Hosts of single pictures. One of them may be refused without the host minding the others. */
 const PICTURES = /^(coverartarchive\.org|(upload|thumb)\.wikimedia\.org|[\w-]+\.(spotifycdn\.com|scdn\.co))$/;
 const IN_A_ROW = 3;
-/** Whose request goes next: what someone waits for, then the open page of an artist, faces, and background work. Equals go in the order they came. */
-const RANK = { search: 0, music: 1, covers: 1, names: 2, page: 3, faces: 4, '': 5 };
+/**
+ * Whose request goes next: what someone waits for, then the open page of an artist, faces, and background work. Equals go in the order they
+ * came. `open` is that page at Wikidata: its few questions go before the many of a page that was left.
+ */
+const RANK = { search: 0, open: 0.5, music: 1, covers: 1, names: 2, page: 3, faces: 4, '': 5 };
 /**
  * Hosts that get one question at a time, the next when the whole answer is here. Wikidata allows five at once and a minute of work a minute
  * (mediawiki.org, Wikidata Query Service/User Manual, "Query limits"), but was seen refusing a third one.
@@ -177,11 +180,14 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
     if (!response.ok && !anyway) throw Object.assign(new Error('HTTP ' + response.status), { status: response.status });
     return readJson(response);
   } });
-  /** For background work: waits out a short "slow down" and asks again. MusicBrainz is often busy for everyone, and free a second later. */
-  async function patiently(url, options) {
+  /**
+   * For background work: waits out a "slow down" of up to `longest` seconds and asks again. MusicBrainz is often busy for everyone, and free
+   * a second later.
+   */
+  async function patiently(url, { longest = 30, ...options } = {}) {
     for (let tries = 1; ; ) {
       try { return await json(url, options); } catch (error) {
-        if (!(error.wait <= 30) || tries === 8) throw error;
+        if (!(error.wait <= longest) || tries === 8) throw error;
         if (error.asked) tries++; // waiting because others were told to is not a try
         await sleep(error.wait * 1000 + 500 * tries, scope.getStore());
       }
@@ -219,12 +225,13 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
   }
   /**
    * Many questions, one request. A page asks about everything on it at the same moment, so questions are collected for `wait` ms.
-   * `ask` gets up to `most` of them and returns the answers in the same order.
+   * `ask` gets up to `most` of them and returns the answers in the same order. With `oneByOne`, those that come while an answer is under way
+   * wait for it and then go together: a service that takes one question at a time gets a few long ones instead of many short ones.
    */
-  function together(ask, { most, wait }) {
+  function together(ask, { most, wait, oneByOne = false }) {
     const waiting = [];
-    let timer = null;
-    onStop.push(() => { clearTimeout(timer); timer = null; for (const w of waiting.splice(0)) w.reject(new Error('stopped')); });
+    let timer = null, asking = null;
+    onStop.push(() => { clearTimeout(timer); timer = asking = null; for (const w of waiting.splice(0)) w.reject(new Error('stopped')); });
     /** Hands out the answers, or returns why there are none. */
     async function attempt(group) {
       try {
@@ -241,11 +248,18 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
       for (const [i, part] of halves.entries()) if (errors[i]) await divide(part, errors[i], false);
     }
     function send() {
-      const group = waiting.splice(0, most);
-      timer = waiting.length ? setTimeout(send, 0) : null;
-      attempt(group).then((error) => error && divide(group, error));
+      const group = waiting.splice(0, most), mine = asking = {};
+      timer = waiting.length && !oneByOne ? setTimeout(send, 0) : null;
+      attempt(group).then((error) => error && divide(group, error)).finally(() => {
+        if (asking !== mine) return; // everything was given up meanwhile
+        asking = null;
+        if (waiting.length) timer ??= setTimeout(send, 0);
+      });
     }
-    return (question) => new Promise((resolve, reject) => { waiting.push({ question, resolve, reject }); timer ??= setTimeout(send, wait); });
+    return (question) => new Promise((resolve, reject) => {
+      waiting.push({ question, resolve, reject });
+      if (!oneByOne || !asking) timer ??= setTimeout(send, wait);
+    });
   }
   async function clear() {
     await Promise.allSettled(stop());

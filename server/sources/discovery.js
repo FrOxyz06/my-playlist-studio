@@ -6,7 +6,7 @@ import { askWikidata, SONGS_BY } from './wikidata.js';
 export const SIMILAR_RECORDINGS = 'session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30';
 export const SIMILAR_ARTISTS = 'session_based_days_7500_session_300_contribution_3_threshold_10_limit_100_filter_True_skip_30';
 const lane = 'music'; // someone is waiting for this
-const ENOUGH = 8, NEAR = 4, EACH = 3;
+const ENOUGH = 8, LONG = 30, NEAR = 4, EACH = 3; // songs: below ENOUGH everybody is asked, below LONG only ListenBrainz
 
 /** Songs that other people play beside a song. */
 export function createDiscovery({ begin, json, cached }, { identify, loadLastfmKey }) {
@@ -34,14 +34,14 @@ export function createDiscovery({ begin, json, cached }, { identify, loadLastfmK
   }
 
   /** Songs beside other songs by the same artist, for a song nobody has listened to enough. */
-  async function besideOthers(song, artist) {
+  async function besideOthers(song, artist, thin) {
     const own = (await songsBy(artist)).map((t) => t.mbid);
-    if (own.length < EACH && song.artist) {
+    if (thin && own.length < EACH && song.artist) {
       const titles = ((await knownFor([song.artist])).get(song.artist) || []).slice(0, 6);
       for (const other of await Promise.all(titles.map((title) => identify(artist, title, lane)))) if (other) own.push(other.recording);
     }
     const others = own.filter((id) => MBID.test(id || '') && id !== song.recording);
-    return others.length ? (await beside(others)).slice(0, 50) : [];
+    return others.length && (thin || own.length >= EACH) ? (await beside(others)).slice(0, 50) : [];
   }
   /** Well-known songs by the closest artists, for an artist few people play. */
   async function fromNeighbours(song) {
@@ -62,9 +62,12 @@ export function createDiscovery({ begin, json, cached }, { identify, loadLastfmK
       const song = await identify(artist, title, lane);
       if (!song) return null;
       const tracks = await beside([song.recording]), me = artistKey(artist);
-      for (const more of [() => besideOthers(song, artist), () => (song.artist ? fromNeighbours(song) : [])]) {
-        if (tracks.length >= ENOUGH) break;
-        try { tracks.push(...(await more()).filter((t) => artistKey(t.artist) !== me)); } catch { whole = false; }
+      const keyOf = (t) => songKey(t.artist, t.title), have = new Set(tracks.map(keyOf));
+      const fresh = (t) => !have.has(keyOf(t)) && have.add(keyOf(t));
+      const others = () => besideOthers(song, artist, tracks.length < ENOUGH), neighbours = () => (song.artist ? fromNeighbours(song) : []);
+      for (const [below, more] of [[LONG, others], [ENOUGH, neighbours]]) {
+        if (tracks.length >= below) break;
+        try { tracks.push(...(await more()).filter((t) => artistKey(t.artist) !== me && fresh(t))); } catch { whole = false; }
       }
       return tracks;
     }, () => whole);

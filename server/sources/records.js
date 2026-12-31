@@ -23,7 +23,10 @@ export function recordsIn(rows) {
   return [...all.values()].map(({ kinds, ...record }) => ({ ...record, kind: kindOf(kinds), studio: kinds.includes(STUDIO) }));
 }
 const yearOf = (date) => Number(/^\d{4}/.exec(date || '')?.[0]) || Infinity;
-/** The first record of the one song these rows are about: { name, albums: Spotify's ids, groups: MusicBrainz' ids }, or null when unsure. */
+/**
+ * The first record of the one song these rows are about, or null when unsure: { name, single, albums: Spotify's ids, groups: MusicBrainz' ids }.
+ * `single` says that Wikidata names no album with the song, which does not mean there is none.
+ */
 export function firstRecord(rows) {
   const born = Math.min(...rows.map((r) => yearOf(r.born)));
   // Collections are often filed as plain albums, and only the date of the song tells. Without one, only a studio album is certain.
@@ -37,14 +40,14 @@ export function firstRecord(rows) {
   // When two artists of one name each have a song of this name, nobody can tell which is meant.
   if (!firsts[0] || firsts.some((r) => !r || squash(r.name) !== squash(firsts[0].name))) return null;
   const { name, kind } = firsts[0], same = fit.filter((r) => (r.kind === 'single') === (kind === 'single') && squash(r.name) === squash(name));
-  return { name, albums: [...new Set(same.flatMap((r) => r.ids))], groups: [...new Set(same.flatMap((r) => r.groups))] };
+  return { name, single: kind === 'single', albums: [...new Set(same.flatMap((r) => r.ids))], groups: [...new Set(same.flatMap((r) => r.groups))] };
 }
 
 export function createRecords({ patiently, cached, together }) {
-  // Waits out a short "slow down": meanwhile ListenBrainz is asked as well, and this answer is still the better one.
+  // Waits out a very short "slow down" only. In a longer one ListenBrainz names the records, and nothing piles up for the end of it.
   const ask = together(async (songs) => {
-    const rows = await askWikidata(patiently, RECORDS(songs), { lane: 'covers' });
+    const rows = await askWikidata(patiently, RECORDS(songs), { lane: 'covers', longest: 5 });
     return songs.map((_, i) => firstRecord(rows.filter((r) => r.n === String(i))));
-  }, { most: 50, wait: 60 });
-  return (artist, title) => cached('first-record', artist + '\n' + plainTitle(title), () => ask([artist, plainTitle(title)]));
+  }, { most: 50, wait: 60, oneByOne: true });
+  return (artist, title) => cached('song-record', artist + '\n' + plainTitle(title), () => ask([artist, plainTitle(title)]));
 }

@@ -11,6 +11,7 @@ const PATIENCE = 1200; // milliseconds. What is not here by then is named, and a
 const SOON = 1, TIMED_OUT = 5, LATER = 30; // seconds until it makes sense to ask again
 const LISTED = 4000; // milliseconds Wikidata's list is waited for, from the first time the page asks
 const RECENT = 2; // years in which a record may be missing from that list
+const REST_ANSWER = 60000; // milliseconds in which similar artists found without Wikidata are not looked for again
 const WELL_KNOWN = 0.75; // of someone's albums Wikidata must know, before one it lacks says anything
 const SLOW = 30000; // milliseconds. MusicBrainz often needs longer for a list of albums than for anything else
 const CLOSE = 12, COMPARED = 49; // artists shown, and artists looked at to find them
@@ -50,7 +51,7 @@ const LABEL = {
 };
 
 /** Everything the page of one artist shows. Each part comes from its own service, and the page never waits for all of them. */
-export function createPage({ begin, json, patiently, cached, together }, { whoSoon, factsOf }, { spotifyFace, numbersOf }, { recordsKnown, cardsOf }) {
+export function createPage({ begin, json, patiently, cached, together }, { whoSoon, factsOf, tagsOf, isPerson }, { spotifyFace, numbersOf }, { recordsKnown, cardsOf }) {
   const askText = together(async (titles) => {
     const data = await json('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({
       action: 'query', titles: titles.join('|'), prop: 'extracts|pageprops', ppprop: 'disambiguation',
@@ -95,7 +96,7 @@ export function createPage({ begin, json, patiently, cached, together }, { whoSo
   });
   /** Wikidata's list, quick but with gaps. It is shown until MusicBrainz answers, and never mixed with that list, so nothing is there twice. */
   const askSoon = together(async (ids) => {
-    const rows = await askWikidata(json, RECORDS_BY([...new Set(ids)]), { lane: 'page' });
+    const rows = await askWikidata(json, RECORDS_BY([...new Set(ids)]), { lane: 'open' });
     return ids.map((mb) => recordsIn(rows.filter((r) => r.mb === mb))
       .filter((r) => r.groups.length).map(({ name, year, kind, studio, groups, ids }) => (
         { name, year: year < Infinity ? year : null, kind, studio, groups, ids })));
@@ -138,12 +139,21 @@ export function createPage({ begin, json, patiently, cached, together }, { whoSo
    * only with a career of their own, and not beside their band. A person who is not on Spotify is mostly a member too, whom nobody wrote down.
    * Artists who share nothing but "pop" or the like must be alike in most of their genres.
    */
-  const similarTo = (id) => cached('artists-alike', id, async () => {
+  function similarTo(id) {
+    let whole = true;
+    return cached('artists-alike', id, () => alike(id, () => { whole = false; }), () => whole, REST_ANSWER);
+  }
+  /** `partly` is called when the answer had to do without Wikidata. */
+  async function alike(id, partly) {
     const question = new URLSearchParams({ artist_mbids: id, algorithm: SIMILAR_ARTISTS });
     const near = ((await json(LABS + 'similar-artists/json?' + question, { lane: 'page' })) || [])
       .filter((a) => MBID.test(a.artist_mbid || '') && a.artist_mbid !== id && isName(a.name)).slice(0, COMPARED);
     if (!near.length) return [];
-    const found = await askWikidata(json, LIKENESS([id, ...near.map((a) => a.artist_mbid)]), { lane: 'page' });
+    const found = await askWikidata(json, LIKENESS([id, ...near.map((a) => a.artist_mbid)]), { lane: 'open' }).catch((error) => {
+      if (!(error.wait > TIMED_OUT)) throw error;
+      partly(); // good enough while Wikidata rests, and asked again another time
+      return genresHeard(id, near.map((a) => a.artist_mbid));
+    });
     const all = (mb, what) => new Set(found.filter((r) => r.mb === mb && r.what === what)
       .map((r) => (what === 'genre' ? genreName(r.value) : r.value)));
     const me = all(id, 'genre'), listed = new Set([id, ...near.map((a) => a.artist_mbid)]), common = new Map();
@@ -160,7 +170,16 @@ export function createPage({ begin, json, patiently, cached, together }, { whoSo
       .map((a) => ({ id: a.id, name: a.name, close: closeness(a) })).sort((a, b) => b.close - a.close);
     return close.filter((a) => a.close > 0 && a.close >= FAINT * close[0].close).slice(0, CLOSE).map(({ id: mb, name }) => (
       { id: mb, name, spotify: [...all(mb, 'spotify')].filter((number) => SPOTIFY_ID.test(number)) }));
-  });
+  }
+  /**
+   * ListenBrainz' genres, in the form of Wikidata's answer. It does not say who plays in which band, so beside a band only bands count,
+   * and beside a person everybody does.
+   */
+  async function genresHeard(id, others) {
+    const all = [id, ...others], tags = await Promise.all(all.map((mb) => tagsOf(mb, 'page')));
+    const everybody = isPerson(id) ? all.map((mb) => ({ mb, what: 'spotify', value: '' })) : [];
+    return [...all.flatMap((mb, i) => (tags[i] || []).map((value) => ({ mb, what: 'genre', value }))), ...everybody];
+  }
   const similar = async (id) => {
     const found = await similarTo(id);
     for (const a of found) numbersOf(a.id, a.spotify);

@@ -141,7 +141,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
         try {
           if (route === '/api/similar') return reply(200, await sources.similar(artist, title));
           if (route === '/api/spotify-uri') return reply(200, { uri: await sources.spotifyUri(artist, title) });
-          if (route === '/api/artwork') return picture(await soon(from === 'archive' ? sources.archiveArtwork(artist, title) : sources.artwork(artist, title, url.searchParams.get('uri')), from === 'archive' ? PICTURE_PATIENCE : COVER_PATIENCE));
+          if (route === '/api/artwork') return picture(await soon(from === 'archive' ? sources.archiveArtwork(artist, title) : sources.artwork(artist, title, url.searchParams.get('uri'), url.searchParams.get('best') === '1'), from === 'archive' ? PICTURE_PATIENCE : COVER_PATIENCE));
           if (route === '/api/artist') { const page = await sources.artistPage(artist, { titles, id }); return page ? reply(200, page) : send(204); }
           if (route === '/api/artist-photo') { const photo = await soon(sources.artistPhoto(artist, title, id || '')); return photo ? reply(200, photo) : send(204); }
           if (route === '/api/artist-image') return ['spotify', 'commons'].includes(from) ? picture(await soon(sources.artistImage(artist, title, from, id || ''))) : send(400);
