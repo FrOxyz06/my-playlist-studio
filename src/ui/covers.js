@@ -129,10 +129,10 @@ export function once() {
     return !same;
   };
 }
-/** The first cover among some songs that `isNew` accepts, or null. `best` as for `coverOf`. */
-export async function newCover(tracks, isNew, wanted, patient = false, tried = TRIED, best = false) {
+/** The first cover among some songs that `isNew` accepts, or null. `best` and `ahead` as for `coverOf`. */
+export async function newCover(tracks, isNew, wanted, patient = false, tried = TRIED, best = false, ahead = false) {
   for (const track of tracks.slice(0, tried)) {
-    const image = await coverOf(track, wanted, patient, false, best);
+    const image = await coverOf(track, wanted, patient, ahead, best);
     if (!wanted()) return null;
     if (image && isNew(image)) return image;
   }
@@ -184,10 +184,12 @@ export function firstByEach(tracks) {
 /**
  * For each playlist of a shelf, one big cover and three small ones, all whole. No cover shows twice on the shelf: the small ones
  * go to artists no other place has, and when a cover still looks like an earlier one, the next song is tried. Big ones load first.
+ * A small one that was sooner than a slow big one keeps nothing from it: the cover then shows twice, or in one playlist the small one gives way.
  * The big one belongs to the first artist, unless `anyLead` lets others stand in, or no song by that artist has a cover.
  */
 export function mosaics(lists, { anyLead = false } = {}) {
-  const isNew = once(), big = [], bands = (t) => h('span', { class: mayShow(t) ? 'art waiting' : 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(t) } });
+  const isNew = once(), isNewBig = once(), big = [];
+  const bands = (t) => h('span', { class: mayShow(t) ? 'art waiting' : 'art', 'aria-hidden': 'true', vars: { '--c': colorOf(t) } });
   const used = new Set(lists.map(([lead]) => artistKey(lead.artist)));
   return lists.map((tracks) => {
     const by = artistKey(tracks[0].artist), others = firstByEach(tracks).filter((t) => artistKey(t.artist) !== by);
@@ -196,31 +198,59 @@ export function mosaics(lists, { anyLead = false } = {}) {
     for (const t of small) used.add(artistKey(t.artist));
 
     const lead = bands(tracks[0]), inTile = once(); // no cover twice in one playlist, whatever happens
-    const fill = async (box, songs, patient, repeat = false, best = false) => {
-      const end = best ? Date.now() + CHOOSING : Infinity;
-      const image = await newCover(songs, (cover) => (repeat || isNew(cover)) && inTile(cover), () => box.isConnected && Date.now() < end, patient,
-        repeat ? songs.length : TRIED, best);
+    const places = small.map(bands), here = () => lead.isConnected;
+    const fill = async (box, songs, repeat = false) => {
+      const image = await newCover(songs, (cover) => (repeat || isNew(cover)) && inTile(cover), () => box.isConnected, false, repeat ? songs.length : TRIED);
       if (image) place(box, image);
+      return !!image;
+    };
+    // Few artists have few covers. Better one that another playlist shows too than a plain block.
+    const anyOf = (box, t) => fill(box, [t, ...firstByEach(tracks).filter((x) => x !== t)], true);
+    /** Whether the big place takes this cover. Only another big one, or a small one still being filled, can keep it. */
+    const takes = (cover, repeat = false) => {
+      if (!isNewBig(cover) && !repeat) return false;
+      isNew(cover);
+      if (inTile(cover)) return true;
+      const differs = once(), at = (differs(cover), places.findIndex((box) => { const image = box.querySelector('img'); return image && !differs(image); }));
+      if (at < 0) return false;
+      const box = places[at];
+      box.classList.replace('filled', 'waiting');
+      box.replaceChildren();
+      anyOf(box, small[at]).then(() => box.classList.remove('waiting'));
+      return true;
+    };
+    const leadWith = async (songs, { patient = false, repeat = false, best = false, wanted = here } = {}) => {
+      const image = await newCover(songs, (cover) => takes(cover, repeat), wanted, patient, repeat ? songs.length : TRIED, best, true);
+      if (image) place(lead, image);
       return !!image;
     };
     whenSeen(lead, () => {
       const own = tracks.filter((t) => artistKey(t.artist) === by);
       if (anyLead) own.splice(1, Infinity, ...others);
-      const albums = own.length > 1 ? fill(lead, own, false, false, true) : Promise.resolve(false); // their covers go before those of singles
-      const quick = albums.then((found) => found || fill(lead, own));
-      big.push(Promise.race([quick, new Promise((r) => { setTimeout(r, BIG); })]));
+      const pause = (ms) => new Promise((r) => { setTimeout(r, ms, false); });
+      const choose = async () => {
+        // Covers of albums go before those of singles, for part of the time. The usual one is asked for beside them, so choosing costs no more.
+        const end = Date.now() + CHOOSING, usual = coverOf(own[0], here, false, true);
+        const albums = own.length > 1 && leadWith(own, { best: true, wanted: () => here() && Date.now() < end });
+        if (await Promise.race([albums, pause(CHOOSING)])) return true;
+        const image = await usual;
+        if (!image || !here() || !takes(image)) return leadWith(own.slice(1, TRIED));
+        place(lead, image);
+        return true;
+      };
+      const quick = choose();
+      big.push(Promise.race([quick, pause(BIG)]));
       // Then the cover its own page leads with.
-      quick.then((found) => found || insist(() => lead.isConnected, async () => await fill(lead, own, true) || fill(lead, tracks, false, true))).then(() => lead.classList.remove('waiting'));
+      quick.then((found) => found || insist(here, async () => await leadWith(own, { patient: true }) || leadWith(tracks, { repeat: true })))
+        .then(() => lead.classList.remove('waiting'));
     });
-    return h('span', { class: 'mosaic' }, lead, small.map((t) => {
-      const box = bands(t);
+    return h('span', { class: 'mosaic' }, lead, small.map((t, i) => {
+      const box = places[i];
       whenSeen(box, async () => {
         await new Promise((r) => setTimeout(r)); // until every big one in sight has been asked for
         await Promise.all(big);
         const spare = queue.splice(0, 2);
-        // Few artists have few covers. Better one that another playlist shows too than a plain block.
-        await insist(() => box.isConnected, async () =>
-          await fill(box, [t, ...spare]) || fill(box, [t, ...firstByEach(tracks).filter((x) => x !== t)], false, true));
+        await insist(() => box.isConnected, async () => await fill(box, [t, ...spare]) || anyOf(box, t));
         box.classList.remove('waiting');
       });
       return box;
