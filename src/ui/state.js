@@ -56,6 +56,8 @@ async answer(yes) {
   await online.apply();
   changed('online');
 },
+/** To the switch in Settings. Its text says nothing about photos, so it decides nothing about them. */
+async answerTerms(yes) { localStorage.setItem('studio-terms', yes ? TERMS : 'not ' + TERMS); await online.apply(); changed('online'); },
 photos: () => online.on() && localStorage.getItem('studio-photos') === 'on',
 photosAsked: () => localStorage.getItem('studio-photos') !== null,
 setPhotos(value) { localStorage.setItem('studio-photos', value ? 'on' : 'off'); changed('online'); }, /** The worker and the local server both refuse lookups until they are told the choice. */

@@ -287,7 +287,13 @@ const actions = {
     const { library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 }), made = createEngine(library, { genres }), now = Date.now();
     return { ...home(made, { now, never: sets(blankTaste().never), genres: [] }), today: songOfTheDay(made, { skip: 0, now, never: sets(blankTaste().never) }), timeline: timeline(made) };
   },
+  /** Close the sample. What the person has of their own, playlists and settings, was only out of sight. */
+  leaveSample() {
+    before = null; library = emptyLibrary(); sample = false; epoch++; pools.clear();
+    return actions.load();
+  },
   async clear() {
+    if (sample) return actions.leaveSample(); // whoever looks at the sample does not see what this would delete
     epoch++; before = null;
     library = emptyLibrary(); genres = table(); autoGenres = table(); sample = false; pools.clear(); taste = blankTaste();
     await Promise.all(['kv', 'playlists', 'matches'].map(store.clear));

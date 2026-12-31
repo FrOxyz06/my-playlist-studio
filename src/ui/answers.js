@@ -1,5 +1,5 @@
 import { arrange, mistakes } from '../core/search.js';
-import { artistKey, fold, words } from '../core/text.js';
+import { artistKey, fold, squash, words } from '../core/text.js';
 
 const CLOSE = 'Close to what you typed';
 /**
@@ -21,20 +21,25 @@ const slips = (word) => (word.length < 4 ? 0 : word.length < 8 ? 1 : 2);
 const inside = (word, text) => words(fold(text)).some((w) => mistakes(word, w, slips(word)) <= slips(word));
 /**
  * What a music service found, or nothing when none of it resembles what was typed: a service would rather offer anything than say no.
- * Words that are found, give or take a slip, must hold half of the letters typed. Names in another alphabet cannot be compared.
+ * Words that are found, give or take a slip, must hold half of the letters typed. Signs and spaces never have to be typed: "acdc" is AC/DC.
+ * Names in another alphabet cannot be compared.
  */
 export function resembling(query, found) {
-  const typed = words(fold(query)), letters = typed.join('').length;
-  const fits = ({ title, artist }) => !/[a-z]/.test(fold(title + artist))
+  const typed = words(fold(query)), letters = typed.join('').length, joined = squash(query);
+  const whole = (name) => mistakes(joined, squash(name), slips(joined.length)) <= slips(joined.length);
+  const fits = ({ title, artist }) => !/[a-z]/.test(fold(title + artist)) || [title, artist, title + artist, artist + title].some(whole)
     || 2 * typed.filter((word) => inside(word, title + ' ' + artist)).join('').length >= letters;
   return /[^\x00-\x7f]/.test(typed.join('')) || found.some(fits) ? found : [];
 }
-/** The artists among found songs whose whole name was typed, give or take a slip: someone may start from them as well. */
+/**
+ * The artists among found songs whose whole name was typed, give or take a slip: someone may start from them as well. `several`: more than
+ * one of the songs is theirs, so they are likely meant. With one, it may as well be the title of a song that a stranger is named after.
+ */
 export function performers(query, found) {
   const typed = words(fold(query)), all = new Map();
   for (const { artist } of found) {
     const name = words(fold(artist));
-    if (typed.length && name.length === typed.length && typed.every((word, i) => word[0] === name[i][0] && inside(word, name[i]))) all.set(artistKey(artist), artist);
+    if (typed.length && name.length === typed.length && typed.every((word, i) => word[0] === name[i][0] && inside(word, name[i]))) all.set(artistKey(artist), { name: artist, songs: (all.get(artistKey(artist))?.songs || 0) + 1 });
   }
-  return [...all].slice(0, 2).map(([key, name]) => ({ key, name }));
+  return [...all].slice(0, 2).map(([key, { name, songs }]) => ({ key, name, several: songs > 1 }));
 }

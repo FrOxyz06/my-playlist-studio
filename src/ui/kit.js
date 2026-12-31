@@ -51,7 +51,7 @@ export function segmented(name, label, options, value, onChange) {
 }
 export const field = (label, control, hint) => { control.id ||= 'f-' + Math.random().toString(36).slice(2, 8); return h('div', { class: 'field' }, h('label', { htmlFor: control.id }, label), control, hint && h('p', { class: 'hint' }, hint)); };
 export const select = (options, value, onChange) => { const s = h('select', { onChange: () => onChange(s.value) }, options.map(([key, text]) => h('option', { value: key, selected: String(key) === String(value) }, text))); return s; };
-export function toggle(label, hint, value, onChange) { return h('label', { class: 'toggle' }, h('span', {}, h('span', { class: 'toggle-label' }, label), hint && h('span', { class: 'hint' }, hint)), h('input', { type: 'checkbox', role: 'switch', checked: value, onChange: (e) => onChange(e.target.checked) })); }
+export function toggle(label, hint, value, onChange) { return h('label', { class: 'toggle' }, h('span', {}, h('span', { class: 'toggle-label' }, label), hint && h('span', { class: 'hint' }, hint)), h('input', { type: 'checkbox', role: 'switch', dataset: { name: label }, checked: value, onChange: (e) => onChange(e.target.checked) })); }
 
 let toastTimer;
 /** One message at a time, with at most one action. */

@@ -87,7 +87,8 @@ async function services(url, options) {
   if (u.pathname === '/oembed') await sleep(slowCard);
   if (u.pathname === '/oembed') return Response.json({ thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/' + u.searchParams.get('url').split('/').at(-1) });
   if (facts && u.pathname.includes('recording-search')) return Response.json(['First', 'Second'].map((title) => ({ recording_name: title, artist_credit_name: 'Newcomer 0' })));
-  if (u.pathname.includes('recording-search')) return Response.json([{ recording_name: 'Outside (Someone cover)', artist_credit_name: 'Someone' }, { recording_name: 'Outside', artist_credit_name: 'Elsewhere' }]);
+  if (u.pathname.includes('recording-search')) return Response.json([{ recording_name: 'Outside (Someone cover)', artist_credit_name: 'Someone' }, { recording_name: 'Outside', artist_credit_name: 'Elsewhere' },
+    ...(/elsewher/i.test(u.search) ? [{ recording_name: 'Further out', artist_credit_name: 'Elsewhere' }] : [])]);
   if (facts && u.pathname.endsWith('/release-group')) {
     while (held) await sleep(50);
     const groups = Array.from({ length: 8 }, (_, i) => ({ id: id('album' + i), title: 'Album ' + i, 'primary-type': 'Album', 'first-release-date': String(1990 + i) }));
@@ -449,6 +450,27 @@ app.whenReady().then(async () => {
     const like = (query, ...found) => run(async (q, list) => (await import('/src/ui/answers.js')).resembling(q, list.map(([title, artist]) => ({ title, artist }))).length, query, found);
     assert.equal(await like('zzqx vlorp', ['ZZX', 'Lind'], ['L’épée du dôme', 'Z-zx'], ['Witchgasmବାୟୋ', 'zz.3.x']), 0, 'nothing like it');
     assert.deepEqual([await like('bohemian rapsodie', ['Bohemian Rhapsody', 'Queen']), await like('utada hikaru', ['初恋', '宇多田ヒカル']), await like('初恋', ['First Love', 'Someone'])], [1, 1, 1], 'a slip, and names in another alphabet');
+  });
+  await check('Enter never takes what has just moved: it waits for answers on their way, or keeps what is marked', async () => {
+    const search = (query, found) => run(async (q, list) => {
+      const { catalog } = await import('/src/ui/state.js'), { openSearch } = await import('/src/ui/search.js'); globalThis.took = null;
+      globalThis.own ??= { source: catalog.source, search: catalog.search }; catalog.source = () => 'free';
+      catalog.search = () => new Promise((r) => setTimeout(() => r(list.map(([title, artist, famous]) => ({ key: title, title, artist, famous }))), 500));
+      openSearch({ songsOnly: true, pick: (t) => { globalThis.took = t.title; }, query: q });
+    }, query, found), took = () => run(() => globalThis.took), marked = () => run(() => document.querySelector('.palette [aria-selected=true] b')?.textContent), names = () => run(() => [...document.querySelectorAll('.palette .result b')].map((b) => b.textContent));
+    await search('sonng 3', [['Sonng 3', 'Known', true]]); await until(() => document.querySelector('.palette .result b'), 'close ones'); await key('Enter'); await sleep(150); assert.equal(await took(), null, 'not a guess while better may come');
+    await until(() => globalThis.took, 'the answer'); assert.equal(await took(), 'Sonng 3');
+    await search('song 3', [['Song 3', 'Stranger', true]]); await until(() => document.querySelector('.palette [aria-selected=true] b'), 'theirs'); await key('Down'); const before = await marked(); await until(() => /Stranger/.test(document.querySelector('.palette').innerText), 'the rest'); assert.equal(await marked(), before, 'stays marked');
+    await key('Escape'); await until(() => !document.querySelector('.palette'), 'closed'); await run(async () => { Object.assign((await import('/src/ui/state.js')).catalog, globalThis.own); });
+  });
+  await check('switching on more lookups leaves artist photos alone', async () => {
+    const saved = await run(() => { const all = { ...localStorage }; for (const k of ['studio-online', 'studio-terms', 'studio-photos']) localStorage.removeItem(k); return all; });
+    await click('Settings'); await until(() => /Find new music, covers and genres/.test(document.getElementById('main').innerText), 'settings');
+    const flip = async (text) => { await run((t) => { const i = [...document.querySelectorAll('[data-name=lookups] label, [data-name=lookups] .setting')].find((l) => l.innerText.startsWith(t)).querySelector('input'); i.focus(); i.click(); }, text); await sleep(200); };
+    network = 'silent'; await flip('Find new music'); await until(() => /Sooner covers/.test(document.getElementById('main').innerText), 'the second one'); await flip('Sooner covers');
+    assert.deepEqual(await run(() => [localStorage.getItem('studio-terms'), localStorage.getItem('studio-photos')]), ['2', null], 'its text does not name the photo services');
+    assert.match(await run(() => document.activeElement.closest('label, .setting')?.innerText || ''), /^Sooner covers/, 'the keyboard stays there'); network = 'up';
+    await run(async (all) => { const { online } = await import('/src/ui/state.js'); await online.set(false); localStorage.clear(); Object.assign(localStorage, all); await online.apply(); }, saved); await sleep(200);
   });
   await check('the listening page, its time menu, chart and self test work', async () => {
     await click('Your listening'); await until(() => /You listened/.test(document.querySelector('.sentence')?.innerText || ''), 'overview');
@@ -926,6 +948,15 @@ app.whenReady().then(async () => {
     await click('Make a playlist'); await until(() => document.querySelectorAll('.track').length > 9 && !document.querySelector('.loading'), 'a playlist'); await click('Keep'); await until(() => document.querySelector('.shelf-item'), 'kept'); const kept = await run(async () => (await import('/src/ui/state.js')).state.playlists[0].id);
     await run(async () => { await (await import('/src/ui/state.js')).online.answer(true); }); await everyPage('everything there', ['artist', 'artist1'], ['genres', 'jazz'], ['genres', 'gone'], ['playlist', kept]); await run(async () => { await (await import('/src/ui/state.js')).online.set(false); });
     await click('Settings'); await click('Delete everything'); await run(() => document.querySelector('dialog .button.danger').click()); await until(() => document.querySelector('.welcome'), 'empty');
+  }, { bare: true });
+  await check('closing the sample keeps what the person made, and deleting counts it', async () => {
+    await run(async () => { const { addPlaylist, state, newRecipe, saveSoon } = await import('/src/ui/state.js'), { go } = await import('/src/ui/route.js'), make = (id) => ({ id, name: 'Mine ' + id, created: Date.now(), recipe: newRecipe({}), tracks: [{ key: id, title: 'T' + id, artist: 'A' }], sent: {} });
+      for (const id of ['1', '2', '3']) await addPlaylist(make(id)); state.draft = { ...make('draft'), recipe: newRecipe({ seeds: [{ type: 'song', key: 'x', title: 'X', artist: 'Y' }] }) }; saveSoon(state.draft); go('home'); });
+    await sleep(500); await click('Try the sample'); await until(() => document.querySelectorAll('.tile').length === 6 && !document.querySelector('.welcome'), 'sample'); assert.ok(await run(() => !document.querySelector('.shelf-item')), 'theirs are out of sight');
+    const stored = () => run(async () => (await (await import('/src/ui/state.js')).ask('playlists')).map((p) => p.id).sort());
+    await click('Settings'); await until(() => document.querySelector('[data-name=delete] .button'), 'start over'); assert.equal(await run(() => document.querySelector('[data-name=delete] .button').textContent), 'Close the sample'); await click('Close the sample');
+    await until(() => document.querySelectorAll('#sidebar .shelf-item').length === 3, 'theirs are back'); assert.deepEqual(await stored(), ['1', '2', '3', 'draft']); assert.ok(await run(async () => { const { state } = await import('/src/ui/state.js'); return !state.summary.ready && state.draft?.recipe.seeds.length === 1; }), 'the draft too');
+    await click('Settings'); await click('Delete everything'); await until(() => /your 3 kept playlists/.test(document.querySelector('dialog.sheet')?.innerText || ''), 'the count'); await run(() => document.querySelector('dialog .button.danger').click()); await until(() => document.querySelector('.welcome') && !document.querySelector('#sidebar .shelf-item'), 'empty'); assert.deepEqual(await stored(), []);
   }, { bare: true });
   await check('the sample can open shared playlists and delete kept ones', async () => {
     await click('Try the sample'); await until(() => !document.querySelector('.welcome') && document.querySelectorAll('.tile').length === 6 && document.querySelector('.person'), 'sample'); await click('Artists and genres'); await until(() => document.querySelectorAll('.genre-row').length > 2, 'its genres'); await click('Make a playlist'); await until(() => document.querySelectorAll('.track').length === 25, 'sample playlist');

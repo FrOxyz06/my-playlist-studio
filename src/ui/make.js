@@ -141,9 +141,7 @@ async function compose() {
     playlist.tracks = tracks; playlist.stale = false;
     if (!playlist.named) playlist.name = nameFor(recipe);
     if (recipe.newness > 0 && !online.on() && !state.summary.sample) notes.unshift({ kind: 'online' });
-    const single = !recipe.newness && tracks.length > 1 && !state.summary.sample && await onlyOne(recipe.seeds);
     if (run !== here.run || here !== page) return;
-    if (single) notes.unshift({ kind: 'one-song', name: single.name });
     here.result = notes;
     drawPlaylist(); save();
   } catch (error) { if (run === here.run) here.notes.replaceChildren(note('alert', error.message, button('Try again', recompose))); } finally { if (run === here.run) settled(here); }
@@ -158,15 +156,14 @@ function again() {
   compose();
 }
 
-/** The first chosen artist with a single song in the history, which explains a list full of others. */
-async function onlyOne(seeds) {
-  for (const seed of seeds.filter((s) => s.type === 'artist')) if ((await ask('artist', { key: seed.key }))?.songs === 1) return seed;
-  return null;
-}
 const note = (glyph, text, action) => h('div', { class: 'note' }, icon(glyph), h('span', {}, text), action);
 function describeNote(n) {
   if (n.kind === 'stranger') return note('search', 'You have not played “' + n.name + '”, so the rest are your own favorites. New music brings songs that go with it.', button('Add new music', () => update({ newness: 0.5 })));
-  if (n.kind === 'one-song') return note('search', 'Your history holds one song by ' + n.name + ', so the others are more of your favorites.', button('Add new music', () => update({ newness: 0.5 })));
+  if (n.kind === 'few-own') {
+    const { newness } = current().recipe, who = new Intl.ListFormat('en', { type: 'disjunction' }).format(n.names);
+    return note('search', (n.got ? 'Only ' + (n.got === 1 ? 'one song' : n.got + ' songs') + ' by ' + who + ' fit here' : 'No song by ' + who + ' fits here') + ', so others fill the rest.',
+      newness || state.summary.sample ? null : button('Add new music', () => update({ newness: 0.5 })));
+  }
   if (!state.summary.ready && n.kind === 'few-new') return null;
   if (!state.summary.ready && n.kind === 'short') return online.on() ? note('search', 'Found ' + plural(n.got, 'song') + ' of ' + n.wanted + '. Add another starting song for more.') : null;
   if (n.kind === 'online') return note('search', 'New music needs online lookups. Your history is never sent.', button('Turn on', () => askOnline(recompose)));
@@ -248,7 +245,7 @@ export function startField(recipe = current().recipe, pick = null) {
   const id = 'start-list', known = state.summary.ready;
   const input = h('input', { type: 'text', role: 'combobox', autocomplete: 'off', 'aria-expanded': 'false', 'aria-controls': id, 'aria-autocomplete': 'list', 'aria-label': known ? 'Start from a song, artist or genre' : 'Start from a song or an artist', placeholder: recipe.seeds.length ? 'Add another' : known ? 'Start from a song, artist or genre' : 'Any song or artist you like' });
   const results = h('div', { class: 'results', id, role: 'listbox', hidden: true, 'aria-label': 'Suggestions' });
-  let items = [], active = -1, asked = 0, skip = 0;
+  let items = [], active = -1, asked = 0, skip = 0, wanted = false; // `wanted`: Enter was pressed while better answers may be on their way
   const close = () => { results.hidden = true; input.setAttribute('aria-expanded', 'false'); };
   const choose = (item) => {
     if (item.stay) return item.stay();
@@ -268,6 +265,7 @@ export function startField(recipe = current().recipe, pick = null) {
     results.hidden = false; input.setAttribute('aria-expanded', 'true');
   }
   async function show() {
+    wanted = false;
     const run = ++asked, query = input.value.trim(), late = () => run !== asked || document.activeElement !== input;
     if (!query) {
       const recent = recentStarts.list().filter((s) => !recipe.seeds.some((x) => (x.key || x.name) === (s.key || s.name))), taken = new Set(recent.map((s) => s.key)), songs = (await ask('starters', { skip })).filter((t) => !taken.has(t.key));
@@ -285,19 +283,21 @@ export function startField(recipe = current().recipe, pick = null) {
     const more = everywhere(query, songs, late, () => { input.focus(); show(); });
     const nothing = more.offer ? more.hint : mine[1].length ? '' : known ? 'Nothing in your history matches “' + query + '”.' : 'Keep typing the name of a song';
     draw([...inOrder(query, mine), ['', more.offer ? [more.offer] : []]], more.waiting || nothing);
-    mark(items.length ? 0 : -1);
+    mark(more.waiting && (!items.length || items[0].near) ? -1 : items.length ? 0 : -1); // a guess is not marked before the rest is here
     const { found, problem } = await more.result;
     if (late() || more.offer || !more.waiting) return;
-    const chosen = active > 0 && items[active]; // moved to on purpose, so it stays chosen where it lands
-    if (!known) mine[1].push(...performers(query, found).map(artistItem));
-    draw(inOrder(query, mine, [more.title, found.map(songItem)]), problem || (mine[1].length || found.length ? '' : 'Nothing matches “' + query + '”.'));
+    const chosen = items[active]; // what is marked stays marked where it lands, so Enter never takes something else
+    const artistsToo = known ? [] : performers(query, found), offer = (several) => artistsToo.filter((a) => a.several === several).map(artistItem);
+    mine[1].push(...offer(true));
+    draw([...inOrder(query, mine, [more.title, found.map(songItem)]), ['Or start from the artist', offer(false)]], problem || (mine[1].length || found.length ? '' : 'Nothing matches “' + query + '”.'));
     mark(items.length ? Math.max(0, items.indexOf(chosen)) : -1);
+    if (wanted && items[0]) choose(items[0]);
   }
   input.addEventListener('input', show); input.addEventListener('focus', () => { if (!quiet) show(); }); input.addEventListener('blur', close);
   input.addEventListener('click', () => { if (results.hidden) show(); });
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (results.hidden) show(); else if (items.length) mark((active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); }
-    else if (e.key === 'Enter' && !results.hidden && items[active]) { e.preventDefault(); choose(items[active]); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (results.hidden) show(); else if (items.length) mark(active < 0 && e.key === 'ArrowUp' ? items.length - 1 : (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); }
+    else if (e.key === 'Enter' && !results.hidden && (items[active] || input.value.trim())) { e.preventDefault(); if (items[active]) choose(items[active]); else wanted = true; }
     else if (e.key === 'Escape') { if (!results.hidden) { e.stopPropagation(); close(); } }
     else if (e.key === 'Backspace' && !input.value && recipe.seeds.length) drop(recipe.seeds.at(-1));
   });
