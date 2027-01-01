@@ -161,6 +161,17 @@ test('artist page: an album whose number at Spotify came with the list has its c
   await other.s.artistPage('Prince', { titles: ['Kiss'] });
   assert.equal((await other.s.albumCover(mbid(33))).toString(), 'cover', 'a card with another name is not it');
 });
+test('artist page: an album without a number at Spotify has its cover through MusicBrainz when the archive refuses', async () => {
+  let name = 'For You', refuses = true;
+  const over = { soon: () => rows([by(31, 'For You', '1978-04-07T00:00:00Z', 'Q208569')]), cover: () => (refuses ? new Response('', { status: 503 }) : picture('cover')),
+    more: () => ({ name: 'Prince', genres: [], relations: [], releases: [{ relations: [{ url: { resource: 'https://open.spotify.com/album/' + spotifyId('foryou') } }] }] }),
+    card: () => ({ title: name, thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' }), rest: ({ host }) => (host.startsWith('image') ? picture('card') : []) };
+  const open = async () => { const w = world(over); await w.s.artistPage('Prince', { titles: ['Kiss'] }); return w; };
+  assert.equal((await (await open()).s.albumCover(mbid(31))).toString(), 'card');
+  name = 'For You (2011 Remaster)'; assert.equal((await (await open()).s.albumCover(mbid(31))).toString(), 'card', 'a remaster looks the same');
+  for (name of ['For You (Live)', 'For You (Deluxe Remastered Edition)']) await assert.rejects((await open()).s.albumCover(mbid(31)), 'another record is not it, and a refusal is not "there is none"');
+  refuses = false; assert.equal((await (await open()).s.albumCover(mbid(31))).toString(), 'cover', 'the archive comes first when it answers');
+});
 test('artist page: when Spotify failed and the archive has none, the album cover is a failure, not "there is none"', async () => {
   let fails = 'card';
   const none = new Response('', { status: 500 }), { s } = world({ card: () => (fails === 'card' ? none.clone() : { title: 'Purple Rain', thumbnail_url: 'https://image-cdn-ak.spotifycdn.com/image/x' }),

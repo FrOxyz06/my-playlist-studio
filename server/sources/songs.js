@@ -8,6 +8,8 @@ import { ALBUMS, askWikidata, SPOTIFY_ID } from './wikidata.js';
 const SPOTIFY_IMAGES = /^https:\/\/([a-z0-9-]+\.)+(spotifycdn\.com|scdn\.co)\//;
 const SPOTIFY = 'https://open.spotify.com/', TOGETHER = 25, IN_MEMORY = 300;
 const ARCHIVE = 'coverartarchive.org';
+const REMASTER = /\s*[([](\d{4} )?(digital )?remaster(ed)?( \d{4})?[)\]]$/i; // the same record with the same cover
+const ARCHIVE_ALONE = 4000; // milliseconds the archive has for an album before another source is asked as well
 // A list on screen does not wait longer to learn which record was the original, or for its cover.
 const ALBUM_PATIENCE = 3000, ARCHIVE_PATIENCE = 4000, RECORD_PATIENCE = 3000, HEAD_START = 1500;
 const IN_SIGHT = 24; // songs at the start of a list whose covers are on screen, at most
@@ -122,7 +124,7 @@ export function createSongs({ begin, polite, json, patiently, cached, known, tog
     const choose = ({ what, image }) => { picture(what, image).catch(() => {}); return what; };
     for (const id of ids.slice(0, 3)) {
       const what = 'album:' + id, found = await card(what).catch((error) => { failure = error; return null; });
-      const title = squash(found?.title || ''), rank = COLLECTION.test(found?.title || '') ? 2 : 1;
+      const title = squash((found?.title || '').replace(only ? REMASTER : '', '')), rank = COLLECTION.test(found?.title || '') ? 2 : 1;
       if (found && title === name) return choose({ what, image: found.image });
       if (found && !only && title.startsWith(name) && rank < (best?.rank || 3)) best = { what, image: found.image, rank };
     }
@@ -200,7 +202,7 @@ export function createSongs({ begin, polite, json, patiently, cached, known, tog
   }
   /**
    * An edition of a record that MusicBrainz knows at Spotify, as "album:…", or null. Only the id of the record is sent. The card has to
-   * bear exactly its name, because a "Deluxe Edition" may look different.
+   * bear exactly its name, at most with "Remaster" behind it, because a "Deluxe Edition" may look different.
    */
   const editionOf = (group, name) => cached('group-album', group + '\n' + name, async () => {
     const question = MUSICBRAINZ + 'release?' + new URLSearchParams({ 'release-group': group, inc: 'url-rels', limit: '100', fmt: 'json' });
@@ -285,16 +287,25 @@ export function createSongs({ begin, polite, json, patiently, cached, known, tog
 
   const cards = new Map(); // record → its name and numbers at Spotify, as the list of an artist's albums gave them
   function cardsOf(group, name, ids) {
-    if (ids?.length) cards.set(group, { name, ids });
+    cards.set(group, { name, ids });
     if (cards.size > 5000) cards.delete(cards.keys().next().value);
   }
-  /** The cover of an album on an artist's page. Spotify's takes a moment, the archive's 2 to 20 seconds. */
+  /**
+   * The cover of an album on an artist's page. Spotify's takes a moment, the archive's 2 to 20 seconds. Without a number at Spotify, or when
+   * its card is another record's, MusicBrainz is asked for one as well, once the archive is late, has none or refuses.
+   */
   async function albumArtwork(id) {
     if (!MBID.test(id)) throw new Error('Not an id');
     let failure = null;
     const note = (error) => { failure = error; return null; };
-    const { name, ids } = cards.get(id) || {}, what = ids && await onSpotify(squash(name), ids).catch(note);
-    const bytes = (what && await picture(what).catch(note)) || (await albumCover(id, 'page', PATIENT));
+    const { name, ids } = cards.get(id) || {}, what = ids?.length && await onSpotify(squash(name), ids).catch(note);
+    const own = what && await picture(what).catch(note);
+    if (own) return own;
+    const archive = albumCover(id, 'page', PATIENT), soon = await within(ARCHIVE_ALONE, archive.catch(() => null));
+    if (soon) return soon;
+    const some = (bytes) => bytes || Promise.reject(new Error('nothing'));
+    const edition = name ? editionOf(id, name).then((found) => found && picture(found)).catch(note) : Promise.resolve(null);
+    const bytes = await Promise.any([archive.then(some), edition.then(some)]).catch(() => archive); // when both have nothing, the archive's reason counts
     if (!bytes && failure) throw failure; // the archive has none, but Spotify was not heard
     return bytes;
   }
