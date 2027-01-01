@@ -1,6 +1,6 @@
 /*
  * Motion that explains a change: songs move to their new place, a list made anew comes in in order, and a picture travels to the head
- * of the page it opens. All of it is over in a quarter of a second, runs beside the page and never in front of a click or a key.
+ * of the page it opens. In a list all of it is over in a quarter of a second, a page or a wave of pictures takes up to half a second. It runs beside the page and never in front of a click or a key.
  */
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -27,11 +27,12 @@ export function glide(list, draw, anew = false) {
   }
 }
 
-const TOGETHER = 50, STEP = 24, RIPPLE = 16; // milliseconds pictures are gathered for, between two of them, and pictures in one wave
+const TOGETHER = 50, STEP = 14, RIPPLE = 12; // milliseconds pictures are gathered for, between two of them, and pictures in one wave
 let coming = [];
 /** Pictures that come at about the same time appear as one wave, in the order they are read, and not each when it happens to be there. */
 export function arrive(image) {
   if (still.matches || document.hidden) return;
+  if (image.closest('.track')) return void image.animate([{ opacity: 0 }, { opacity: 1 }], COME); // its row has a motion of its own
   image.style.opacity = 0;
   if (coming.push(image) > 1) return;
   setTimeout(() => {
@@ -39,7 +40,7 @@ export function arrive(image) {
     coming = [];
     wave.forEach(({ node }, i) => {
       node.style.opacity = '';
-      node.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE, delay: Math.min(i, RIPPLE) * STEP, fill: 'backwards' });
+      node.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: GLIDE, easing: EASE, delay: Math.min(i, RIPPLE) * STEP, fill: 'backwards' });
     });
   }, TOGETHER);
 }
@@ -48,7 +49,7 @@ export function enter(main, { back = false, travelled = false } = {}) {
   if (still.matches) return;
   const parts = [...main.querySelectorAll(':scope > * > *')].filter((n) => !n.matches('.backdrop, .hidden') && n.getBoundingClientRect().top < innerHeight);
   parts.slice(0, 8).forEach((node, i) => node.animate([{ opacity: 0, ...(!back && !travelled && { transform: 'translateY(14px)' }) }, { opacity: 1, transform: 'none' }],
-    { duration: back ? 160 : 300, easing: EASE, delay: back || travelled ? 0 : i * 45, fill: 'backwards' }));
+    { duration: back ? COME : GLIDE, easing: EASE, delay: back || travelled ? 0 : i * 30, fill: 'backwards' }));
 }
 /** The mark of the page in the menu slides from the last one to this one. */
 export function slide(mark, from) {
