@@ -8,8 +8,8 @@ import { colorOf, online } from './state.js';
 
 /* Artists: their picture, their name, and the way to their page. */
 
-const AT_ONCE = 2; // photo questions at one time, so slow answers always leave a turn to the covers
-const PATIENCE = 500; // how long to hope for a photo before showing a cover in the meantime
+const AT_ONCE = 2; // photo questions at one time, beside the line of the covers
+const PATIENCE = 1500; // how long to hope for a photo before showing a cover in the meantime
 const GIVE_UP = 20000; // a question without an answer must not hold up the others for ever
 const AGAIN = [5000, 20000]; // pauses before a failed question is put again
 const FORGET = 5 * 60000; // when a failed question may be asked again. "There is no photo" is final for the session
@@ -104,7 +104,7 @@ async function find(who, wanted) {
     .then((r) => ([204, 404].includes(r.status) ? { none: true } : r.ok ? r.json() : FAILED)).catch(() => FAILED);
   for (const pause of [0, ...AGAIN]) {
     if (pause) await new Promise((r) => setTimeout(r, pause));
-    const found = await questions(() => pictures(question, wanted), wanted, { ahead: who.id ? 1 : 0 }) || LEFT; // no answer at all: everyone left first
+    const found = await questions(question, wanted, { ahead: who.id ? 1 : 0 }) || LEFT; // no answer at all: everyone left first
     if (found !== FAILED) return found;
   }
   return FAILED;

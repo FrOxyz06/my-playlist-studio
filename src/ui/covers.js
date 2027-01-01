@@ -8,8 +8,8 @@ import { catalog, colorOf, online } from './state.js';
 /* Pictures of songs: where they come from, the colour they are remembered by, and the small square that shows one. */
 
 /** Everything that waits for the app's own service to fetch a picture stands in this line: covers first, then pictures of artists. */
-export const pictures = createQueue(3);
-const BIG = 4000, LEADING = 20000; // milliseconds: how long small covers wait for the big ones, and how long one is looked for that leads a playlist
+export const pictures = createQueue(4); // a browser has six connections to one place, and questions about photos take two
+const BIG = 2500, LEADING = 20000; // milliseconds: how long small covers wait for the big ones, and how long one is looked for that leads a playlist
 export const CHOOSING = 3000; // how long a big place looks for the cover of an album, among several songs, before it takes any
 const TRIED = 4; // songs of a playlist that may lend it their cover
 
@@ -115,7 +115,7 @@ export async function leadingCover(tracks, still, { ahead = false, best = false 
 /** Puts a picture in its place, whole. One that is not square simply ends sooner, without strips beside it. */
 export function place(box, image) {
   if (image.naturalHeight > image.naturalWidth) image.classList.add('upright');
-  if (!box.matches('.waiting, .filled, .face')) appear(image); // its sign was on show
+  if (!box.matches('.filled')) appear(image);
   box.classList.add('filled');
   box.replaceChildren(image);
 }
@@ -247,10 +247,13 @@ export function mosaics(lists, { anyLead = false } = {}) {
     return h('span', { class: 'mosaic' }, lead, small.map((t, i) => {
       const box = places[i];
       whenSeen(box, async () => {
+        const here = () => box.isConnected;
         await new Promise((r) => setTimeout(r)); // until every big one in sight has been asked for
+        const asked = coverOf(t, here, false); // at once, and shown when the big ones have chosen
         await Promise.all(big);
-        const spare = queue.splice(0, 2);
-        await insist(() => box.isConnected, async () => await fill(box, [t, ...spare]) || anyOf(box, t));
+        const own = await asked, spare = queue.splice(0, 2);
+        if (own && here() && isNew(own) && inTile(own)) place(box, own);
+        else await insist(here, async () => await fill(box, own ? spare : [t, ...spare]) || anyOf(box, t));
         box.classList.remove('waiting');
       });
       return box;

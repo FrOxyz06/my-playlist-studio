@@ -54,6 +54,7 @@ export const select = (options, value, onChange) => { const s = h('select', { on
 export function toggle(label, hint, value, onChange) { return h('label', { class: 'toggle' }, h('span', {}, h('span', { class: 'toggle-label' }, label), hint && h('span', { class: 'hint' }, hint)), h('input', { type: 'checkbox', role: 'switch', dataset: { name: label }, checked: value, onChange: (e) => onChange(e.target.checked) })); }
 
 let toastTimer;
+const ROOM = 380; // pixels a message wants
 /** One message at a time, with at most one action. */
 /** A message in the title bar, with up to two things to do about it: { label, run }. */
 export function toast(message, ...actions) {
@@ -61,9 +62,12 @@ export function toast(message, ...actions) {
   clearTimeout(toastTimer);
   const line = h('div', { class: 'toast' }, h('span', {}, message),
     actions.filter(Boolean).map(({ label, run }) => button(label, () => { box.replaceChildren(); run(); }, { kind: 'quiet' })));
-  // In the title bar, between Back and Search, where it covers no song. A narrow gap may reach over the search.
-  const from = document.querySelector('.titlebar .find')?.previousElementSibling.getBoundingClientRect(), to = document.querySelector('.titlebar .find');
-  if (from) { box.style.left = from.left + 40 + 'px'; box.style.maxWidth = Math.max(300, to.getBoundingClientRect().left - from.left - 52) + 'px'; }
+  // In the title bar, after Search, where it covers no song. Without enough room there it stands over the search.
+  const find = document.querySelector('.titlebar .find')?.getBoundingClientRect(), end = document.querySelector('.titlebar-end')?.getBoundingClientRect().left;
+  if (find) {
+    const beside = end - find.right - 24 >= ROOM, left = beside ? find.right + 12 : find.left;
+    box.style.left = left + 'px'; box.style.maxWidth = Math.max(300, end - left - 12) + 'px';
+  }
   box.replaceChildren(line);
   toastTimer = setTimeout(() => box.replaceChildren(), actions.some(Boolean) ? 9000 : 4500);
   return () => line.remove(); // for a message that no longer holds

@@ -52,6 +52,8 @@ Read directly in the linked pages. These are individual complaints, not measured
 
 **The artists someone plays most are got ready in the background.** While no page is waiting for anything, the service goes through the 24 most played artists, one step at a time, and keeps the free covers of their albums on disk (at most 300 MB for all pictures, those not used for the longest time go first). A saved cover comes before Spotify's, whose pictures may not be stored. Live, two artists, one run: album names at the next start after 0.1 s instead of 3.4 and 1.2 s, ten of twelve covers within 0.4 s. The background work took about a minute for each artist.
 
+**The page asks for all its pictures at once, and asks again soon.** A browser has six connections to one place. A cover that was not ready used to hold one of three places for 1.2 seconds, so covers that were ready waited in line behind those that were not. Now "not yet" comes after a quarter of a second, small covers are asked for while the big ones are chosen, and questions about photos have a line of their own. Live, a first start of Home, one run each: the last small cover after 13.5 s instead of 46, a second start complete after 2.8 s.
+
 **Old data is copied, not moved.** 2.0 reads the 1.x history once and leaves the original in place until you choose *Delete everything*.
 
 ## Security decisions

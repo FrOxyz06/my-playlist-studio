@@ -21,7 +21,7 @@ const security = (connect) => ({
 const same = (a, b) => { const [x, y] = [a, b].map((v) => crypto.createHash('sha256').update(String(v ?? '')).digest()); return crypto.timingSafeEqual(x, y); };
 
 const PICTURE_PATIENCE = 4000; // pictures are asked for a few at a time, so a slow service must not keep the next ones waiting
-const COVER_PATIENCE = 1200; // covers come back to the line at once, so each may hold its place only shortly
+const COVER_PATIENCE = 250; // the page asks again soon, so a cover that takes longer may not hold a place others could use
 /** Three transparent points in a row, a shape no cover has. They tell the page that a cover is still under way: an <img> cannot see a status. */
 const NOT_YET = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAABCAYAAAAb4BS0AAAAC0lEQVR4nGNgQAIAAA0AATBGj/4AAAAASUVORK5CYII=', 'base64');
 /** The answer in time, or an error, so it is asked for again later and never taken for "there is none". */

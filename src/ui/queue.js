@@ -22,10 +22,10 @@ export function createQueue(limit) {
 
 /** The answer for what is still under way. */
 export const LATE = Symbol('late');
-const UNDER_WAY = 12000, ROUND = 1000; // milliseconds: how long it is waited for, and the least between two times of asking
+const UNDER_WAY = 15000, ROUND = 300, LONGEST = 1000; // milliseconds it is waited for, and the first and the longest pause between two times of asking
 /**
  * Asks in a `line` until there is an answer other than LATE, which is given back when none came in time. Between two times others have
- * their turn. Whoever says "not yet" usually took a second for it. When it comes at once, the pauses get longer and longer.
+ * their turn. "Not yet" comes quickly, so a whole page is asked for at once and each picture is fetched soon after it is there. The pauses get a little longer.
  */
 export async function arriving(line, ask, { wanted, ahead, until = Date.now() + UNDER_WAY, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   let pause = ROUND, took = 0;
@@ -36,8 +36,8 @@ export async function arriving(line, ask, { wanted, ahead, until = Date.now() + 
       return found;
     }, wanted, { ahead });
     if (answer !== LATE) return answer;
-    const rest = took < ROUND ? pause : 0;
+    const rest = took < pause ? pause : 0;
     if (Date.now() + rest > until || wanted?.() === false) return LATE;
-    if (rest) { await wait(rest); pause *= 2; }
+    if (rest) { await wait(rest); pause = Math.min(pause * 1.5, LONGEST); }
   }
 }

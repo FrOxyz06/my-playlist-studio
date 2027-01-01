@@ -74,7 +74,7 @@ async function start() {
     if (!actions.includes(action)) return { ok: false, error: 'Unknown YouTube step.' };
     try { return { ok: true, value: await youtube[action](value) }; } catch (error) { return { ok: false, error: error.message, quota: !!error.quota, unfinished: !!error.unfinished, gone: !!error.gone, known: error.known, changes: error.changes, shown: error.shown, url: error.url, off: !!error.off }; }
   });
-  handle('chrome:appearance', (name) => { if (CHROME[name]) { window.setTitleBarOverlay({ ...CHROME[name], height: 48 }); window.setBackgroundColor(CHROME[name].color); } });
+  handle('chrome:appearance', (name) => { if (CHROME[name]) { window.setTitleBarOverlay({ ...CHROME[name], height: 56 }); window.setBackgroundColor(CHROME[name].color); } });
   handle('open', (url) => external(url));
   handle('open:website', (url) => external(url, true));
   const lookups = require('./lookups.cjs').createLookups(sessions);
@@ -92,7 +92,7 @@ async function start() {
 
   window = new BrowserWindow({
     ...(await savedBounds(at('window.json'))), minWidth: 760, minHeight: 560, title: 'Playlist Studio', show: false,
-    backgroundColor: CHROME.dark.color, titleBarStyle: 'hidden', titleBarOverlay: { ...CHROME.dark, height: 48 },
+    backgroundColor: CHROME.dark.color, titleBarStyle: 'hidden', titleBarOverlay: { ...CHROME.dark, height: 56 },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false, spellcheck: false, devTools: !app.isPackaged },
   });
   window.once('ready-to-show', () => window.show());

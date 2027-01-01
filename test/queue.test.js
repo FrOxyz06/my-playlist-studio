@@ -24,7 +24,7 @@ test('the leading picture does not queue behind the small ones, and never more t
   })));
   assert.equal(most, 3);
 });
-test('a picture under way is asked for again until it is there, and one that is "not yet" at once only a few times', async () => {
+test('a picture under way is asked for again until it is there, and one that is "not yet" at once with pauses, for a limited time', async () => {
   const now = Date.now, waits = [];
   let clock = now(), asked = 0;
   Date.now = () => clock;
@@ -34,7 +34,7 @@ test('a picture under way is asked for again until it is there, and one that is 
     assert.deepEqual([asked, waits], [6, []], 'the wait for the answer is pause enough');
     asked = 0; const from = clock;
     assert.equal(await arriving(line, async () => { asked++; return LATE; }, { wait }), LATE);
-    assert.ok(asked <= 5 && clock - from <= 12000, asked + ' times'); assert.ok(waits.length);
+    assert.ok(asked <= 20 && clock - from <= 15000, asked + ' times'); assert.ok(waits[0] >= 300 && waits.at(-1) === 1000);
     assert.equal(await arriving(line, async () => null, { wait }), null, 'a failure is not asked about again here');
     let here = true; asked = 0;
     assert.equal(await arriving(line, async () => { asked++; here = false; return LATE; }, { wanted: () => here, wait }), LATE); assert.equal(asked, 1);
