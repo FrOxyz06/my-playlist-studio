@@ -140,6 +140,21 @@ function withoutGenres(amount, skip) {
   return wanted.map(({ key, name, i }) => ({ key, name, songs: songs.get(i) })).filter((a) => a.songs.length);
 }
 
+const AHEAD = 24, SETTLED = 15000; // artists got ready in the background, and milliseconds after Home was first asked for
+let readied = null; // the history this was done for
+/** The pages of the artists someone plays most are likely to be opened. The service gets them ready whenever nothing else is asked for. */
+function getReady() {
+  if (!lookups || sample || readied === engine.library) return;
+  const { library: mine } = engine, { signal } = asking;
+  readied = mine;
+  setTimeout(() => {
+    if (signal.aborted || sample || engine?.library !== mine) { if (readied === mine) readied = null; return; }
+    const top = engine.profile.artists.map((a, i) => ({ name: a.name, loved: a.loved, i })).filter((a) => a.loved && a.name.length <= 300)
+      .sort((a, b) => b.loved - a.loved).slice(0, AHEAD), songs = songsOf(top.map((a) => a.i));
+    const artists = top.map(({ name, i }) => ({ name, songs: songs.get(i) })).filter((a) => a.songs.length);
+    if (artists.length) fetch('/api/ahead', { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artists }) }).catch(() => {});
+  }, SETTLED);
+}
 /** The covers of a new list are about to be asked for, a few at a time. Naming its songs in one go first makes them come sooner. */
 function prepare(tracks) {
   const songs = tracks.filter((t) => !t.uri && t.artist.length <= 300 && t.title.length <= 300).slice(0, 50).map((t) => [t.artist, t.title]);
@@ -254,7 +269,7 @@ function remembered() {
 let loaded = Promise.resolve();
 
 const actions = {
-  lookups({ on }) { lookups = on; if (!on) { asking.abort(); asking = new AbortController(); } },
+  lookups({ on }) { lookups = on; if (!on) { asking.abort(); asking = new AbortController(); readied = null; } },
   async load() {
     let migrated = 0;
     const saved = await store.get('kv', 'library');
@@ -399,6 +414,7 @@ const actions = {
       // Every playlist's first songs before anyone's second ones: those are the covers on the page.
       const { mixes } = shelves.made, songs = Array.from({ length: 50 }, (_, i) => mixes.flatMap((m) => m.tracks[i] || [])).flat();
       prepare([...new Map(songs.map((t) => [t.key, t])).values()]);
+      getReady();
     }
     return engine && shelves.made;
   },

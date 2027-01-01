@@ -15,7 +15,7 @@ const ALBUM_PATIENCE = 3000, ARCHIVE_PATIENCE = 4000, RECORD_PATIENCE = 3000, HE
 const IN_SIGHT = 24; // songs at the start of a list whose covers are on screen, at most
 const MOMENT = 10000; // milliseconds in which a cover that is not certain is not looked for again
 const PATIENT = 25000; // milliseconds. The archive sometimes needs more than ten seconds, and giving up starts it all over
-const KEPT = 40; // free copies fetched in one session, for the next start
+const KEPT = 200; // free copies fetched in one session, for the next start
 
 /** Which song is meant, which one it is on Spotify, and its cover. */
 export function createSongs({ begin, polite, json, patiently, cached, known, together, file, take, put }, { keepAfter = 3000 } = {}) {
@@ -298,6 +298,8 @@ export function createSongs({ begin, polite, json, patiently, cached, known, tog
     if (!MBID.test(id)) throw new Error('Not an id');
     let failure = null;
     const note = (error) => { failure = error; return null; };
+    const saved = await take(file('covers', 'album ' + id, '.jpg'));
+    if (saved) return saved;
     const { name, ids } = cards.get(id) || {}, what = ids?.length && await onSpotify(squash(name), ids).catch(note);
     const own = what && await picture(what).catch(note);
     if (own) return own;
@@ -338,6 +340,8 @@ export function createSongs({ begin, polite, json, patiently, cached, known, tog
     /** Which song this is, for a search: what someone typed leaves no trace, so nothing is written down. */
     recognise: (artist, title) => lines.search([artist, plainTitle(title)]),
     albumCover: begin(albumArtwork),
+    /** Its free cover, for the disk. */
+    saveAlbum: begin((id) => albumCover(id, '', PATIENT)),
     spotifyUri: begin(spotifyUri),
     /** Finds out about a whole list at once, because its covers are then asked for only a few at a time. */
     prepare: begin((songs) => Promise.allSettled(songs.map(async ([artist, title], i) => {

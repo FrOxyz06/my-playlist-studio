@@ -50,6 +50,8 @@ Read directly in the linked pages. These are individual complaints, not measured
 
 **The artist page is put together from four services, and shows what is there.** The text is the beginning of the English Wikipedia article that Wikidata names for exactly that artist, never one found by name. Albums and their order are from MusicBrainz, their covers from Spotify where Wikidata knows the number of the album there, otherwise from the Cover Art Archive. Spotify's are shown whole and never written to disk. Links are from Wikidata. "Similar" starts with who is played together at ListenBrainz. That list leans to the most popular artists, so only those who share a genre count, and members of a band only with a career of their own. A part that is late is named and comes later; a part nobody knows is left out. Which artists are new to you is decided on this computer.
 
+**The artists someone plays most are got ready in the background.** While no page is waiting for anything, the service goes through the 24 most played artists, one step at a time, and keeps the free covers of their albums on disk (at most 300 MB for all pictures, those not used for the longest time go first). A saved cover comes before Spotify's, whose pictures may not be stored. Live, two artists, one run: album names at the next start after 0.1 s instead of 3.4 and 1.2 s, ten of twelve covers within 0.4 s. The background work took about a minute for each artist.
+
 **Old data is copied, not moved.** 2.0 reads the 1.x history once and leaves the original in place until you choose *Delete everything*.
 
 ## Security decisions

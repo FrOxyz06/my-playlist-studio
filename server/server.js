@@ -103,7 +103,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
         else { allowed = url.searchParams.get('on') === '1'; sources.agree(allowed && agreedTo(url.searchParams.get('terms'))); if (!allowed) sources.stop(); }
         return reply(200, {});
       }
-      if (['/api/genres', '/api/prepare', '/api/areas'].includes(route)) {
+      if (['/api/genres', '/api/prepare', '/api/ahead', '/api/areas'].includes(route)) {
         if (req.method !== 'POST') return send(405);
         if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');
         if (!allowed) return send(403, 'Lookups are off.');
@@ -121,6 +121,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
         }
         const asked = readArtists(body);
         if (!asked) return reply(400, { error: 'Invalid artists.' });
+        if (route === '/api/ahead') { sources.ahead(asked.artists).catch(() => {}); return send(204); }
         try { return reply(200, { answers: await sources.genres(asked.artists, { deep: asked.deep }) }); } catch { return reply(502, { error: 'The music service could not be reached.' }); }
       }
       if (req.method !== 'GET') return send(405);
