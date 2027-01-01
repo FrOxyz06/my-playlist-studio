@@ -116,9 +116,12 @@ progress::-webkit-progress-value { background: var(--accent); transition: width 
 
 /* Sidebar */
 .sidebar { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 14px; overflow: hidden; }
-.nav { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: var(--radius-m); color: var(--ink-2); font-weight: 540; flex: none; width: 100%; }
+.nav { position: relative; z-index: 0; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: var(--radius-m); color: var(--ink-2); font-weight: 540; flex: none; width: 100%; }
 .nav:hover { background: var(--hover); color: var(--ink); }
-.nav[aria-current] { background: var(--surface); color: var(--ink); }
+.nav[aria-current] { color: var(--ink); }
+.nav .icon { transition: scale var(--move) var(--ease); }
+.nav:hover .icon { scale: 1.12; }
+.nav-mark { position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--surface); }
 .sidebar h2 { font-size: 13px; font-stretch: 100%; font-weight: 560; color: var(--ink-3); padding: 18px 10px 6px; }
 .shelf { flex: 1; min-height: 0; overflow: auto; margin: 0 -10px; padding: 0 10px; display: grid; gap: 4px; align-content: start; list-style: none; }
 .shelf-item { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; padding: 5px 8px; border-radius: var(--radius-s); }
@@ -292,7 +295,7 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 :is(.art, .face).waiting:not(.filled) { background: oklch(from var(--hue) var(--tint-l) min(c, .035) h); }
 [data-theme=dark] :is(.art, .face):not(.filled, .waiting)::after { background: oklch(from var(--hue) calc(var(--tint-l) + .3) min(c, .08) h); }
 /* A picture is shown whole. One that is not square ends sooner, with its own corners and without strips beside it. */
-:is(.art, .face).filled { background: none; }
+:is(.art, .face).filled { background: transparent; transition: background 320ms; }
 :is(.art, .face) img { position: absolute; inset: 0; width: 100%; height: auto; margin: auto; border-radius: 4px; }
 :is(.art, .face) .upright { width: auto; height: 100%; }
 .track-main { min-width: 0; }
@@ -392,7 +395,6 @@ main:has(.listening-head) { scroll-padding-top: 80px; }
 
 /* Artists: always a square. Free photos may be cropped to it. Covers and pictures from Spotify stay whole. */
 .face { position: relative; display: block; width: var(--face, 100%); aspect-ratio: 1; border-radius: 4px; }
-.face img { animation: appear var(--move); }
 :root:not([data-theme=dark]) :is(.face, .art) img { box-shadow: 0 0 0 1px rgb(0 0 0 / .1); } /* around it, never on it: a white cover keeps its edge on a white page */
 .face.photo:not(.whole) img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
 .face.tall:not(.whole) img { object-position: 50% 12%; }
@@ -413,7 +415,8 @@ button.person:hover .face { outline: 2px solid var(--ink-2); outline-offset: 2px
 .people.few { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
 .people.large { grid-template-columns: repeat(auto-fit, minmax(150px, 240px)); gap: 28px 24px; }
 .people.many { grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 28px 22px; }
-.bar { display: block; width: var(--share); height: 4px; border-radius: 2px; background: var(--tone); }
+.bar { display: block; width: var(--share); height: 4px; border-radius: 2px; background: var(--tone); animation: grow 600ms var(--ease) backwards; transform-origin: 0 50%; }
+@keyframes grow { from { transform: scaleX(0); } }
 
 /* Layers of colour that drift behind the top of Home and of an artist's page. */
 .backdrop { position: absolute; inset: 0 0 auto; height: var(--backdrop, 460px); overflow: hidden; pointer-events: none; contain: strict; background: oklch(from var(--tone, var(--c2)) var(--under) min(c, var(--deep)) h); transition: background 600ms; }
@@ -469,7 +472,12 @@ a.button { color: inherit; text-decoration: none; }
 .tile small { display: block; color: var(--ink-3); font-size: 13px; }
 .tile .by { overflow: visible; }
 .tile > button:hover b { text-decoration: underline; text-underline-offset: 3px; }
-.tile > button:hover .mosaic { outline: 2px solid var(--ink-2); outline-offset: 3px; }
+.mosaic > *, .person > :first-child, .album .art, .today-cover { transition: translate var(--move) var(--ease), scale var(--move) var(--ease); }
+.tile > button:hover .mosaic > * { translate: 0 -4px; }
+.tile > button:hover .mosaic > :nth-child(3) { transition-delay: 30ms; }
+.tile > button:hover .mosaic > :nth-child(4) { transition-delay: 60ms; }
+button.person:hover > :first-child, .today-cover:hover { translate: 0 -4px; }
+:is(.tile > button, button.person, .button):active { scale: .98; }
 /* Sizes in percent, so all four places are exactly square and every cover shows whole: about 8 pixels between them. */
 .mosaic { display: grid; grid-template: repeat(3, 1fr) / 74.5fr 23.5fr; gap: 2.685% 2%; aspect-ratio: 100 / 74.5; border-radius: 4px; }
 .mosaic > * { width: 100%; height: 100%; min-height: 0; }
@@ -703,7 +711,7 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
   .toast { background: var(--raised); color: var(--ink); box-shadow: none; } /* a line of the title bar, not something on top of it */
   .toast .button:not(:last-child) { display: none; } /* room for Undo only. The cross on the row removes a song too */
   :root { --sidebar: 60px; --gutter: 24px; }
-  .wordmark span, .nav span, .sidebar h2, .sidebar .shelf-item span:not(.art), .shelf-empty { display: none; }
+  .wordmark span, .nav span:not(.nav-mark), .sidebar h2, .sidebar .shelf-item span:not(.art), .shelf-empty { display: none; }
   .sidebar { padding-inline: 6px; }
   .shelf { scrollbar-width: none; }
   .nav { flex-direction: column; justify-content: center; gap: 3px; height: 48px; padding: 0; }

@@ -27,8 +27,35 @@ export function glide(list, draw, anew = false) {
   }
 }
 
-/** A picture that comes late takes the place of its sign softly. */
-export const appear = (image) => { if (!still.matches) image.animate([{ opacity: 0 }, { opacity: 1 }], 200); };
+const TOGETHER = 50, STEP = 24, RIPPLE = 16; // milliseconds pictures are gathered for, between two of them, and pictures in one wave
+let coming = [];
+/** Pictures that come at about the same time appear as one wave, in the order they are read, and not each when it happens to be there. */
+export function arrive(image) {
+  if (still.matches || document.hidden) return;
+  image.style.opacity = 0;
+  if (coming.push(image) > 1) return;
+  setTimeout(() => {
+    const wave = coming.map((node) => ({ node, at: node.getBoundingClientRect() })).sort((a, b) => Math.round((a.at.top - b.at.top) / 40) || a.at.left - b.at.left);
+    coming = [];
+    wave.forEach(({ node }, i) => {
+      node.style.opacity = '';
+      node.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE, delay: Math.min(i, RIPPLE) * STEP, fill: 'backwards' });
+    });
+  }, TOGETHER);
+}
+/** A page that was opened comes in from below, one part after the other. Going back only fades, because the page was there before. */
+export function enter(main, { back = false, travelled = false } = {}) {
+  if (still.matches) return;
+  const parts = [...main.querySelectorAll(':scope > * > *')].filter((n) => !n.matches('.backdrop, .hidden') && n.getBoundingClientRect().top < innerHeight);
+  parts.slice(0, 8).forEach((node, i) => node.animate([{ opacity: 0, ...(!back && !travelled && { transform: 'translateY(14px)' }) }, { opacity: 1, transform: 'none' }],
+    { duration: back ? 160 : 300, easing: EASE, delay: back || travelled ? 0 : i * 45, fill: 'backwards' }));
+}
+/** The mark of the page in the menu slides from the last one to this one. */
+export function slide(mark, from) {
+  const to = mark?.getBoundingClientRect();
+  if (still.matches || !to || from === undefined || from === to.top) return;
+  mark.animate([{ transform: `translateY(${from - to.top}px)` }, { transform: 'none' }], { duration: GLIDE, easing: EASE });
+}
 
 let pressed = null; // the picture on what was pressed last: { box, image, from, at }
 document.addEventListener('click', ({ target }) => {
@@ -45,16 +72,16 @@ const RECENT = 1500; // a page that took longer to open has nothing to do with t
 export function travel(main, view) {
   const source = pressed;
   pressed = null;
-  if (!source || performance.now() - source.at > RECENT || !['artist', 'playlist'].includes(view)) return;
+  if (!source || performance.now() - source.at > RECENT || !['artist', 'playlist'].includes(view)) return false;
   const face = view === 'artist', head = main.querySelector(face ? '.portrait .face' : '.sleeve-face');
-  if (!head || face !== source.box.classList.contains('face')) return;
+  if (!head || face !== source.box.classList.contains('face')) return false;
   const copy = () => Object.assign(source.image.cloneNode(), { decoding: 'sync' });
   if (!head.querySelector('img')) {
     if (face) { head.className = source.box.className; head.replaceChildren(copy()); } else { head.parentNode.classList.remove('waiting'); head.append(copy()); }
   }
   head.dataset.travelled = '';
   const { from } = source, to = head.getBoundingClientRect();
-  if (still.matches || !to.width || !from.width) return;
+  if (still.matches || !to.width || !from.width) return true;
   const flying = document.createElement('span');
   flying.className = 'flying ' + (face ? head.className : 'art filled');
   flying.setAttribute('aria-hidden', 'true');
@@ -65,4 +92,5 @@ export function travel(main, view) {
   const flight = flying.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})` },
     { transform: 'none' }], { duration: GLIDE, easing: EASE });
   flight.onfinish = flight.oncancel = () => flying.remove();
+  return true;
 }

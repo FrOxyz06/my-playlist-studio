@@ -1,5 +1,5 @@
 import { artistKey } from '../core/text.js';
-import { CHOOSING, insist, loadImage, newCover, pictures, place, whenSeen } from './covers.js';
+import { CHOOSING, insist, loadKept, newCover, pictures, place, whenSeen } from './covers.js';
 import { isInvented } from './drawn.js';
 import { h } from './kit.js';
 import { createQueue } from './queue.js';
@@ -37,7 +37,7 @@ async function load(box, artist, onPhoto, isNew, large) {
   const show = (image, kind) => { box.className = 'face ' + kind; place(box, image); };
   const quick = asked && await Promise.race([asked, new Promise((r) => setTimeout(r, PATIENCE))]);
   const instead = !quick && artist.best && (large || !box.classList.contains('cover')) && coverFor(artist, isNew, wanted, large).then((cover) => { if (cover && !box.classList.contains('photo')) show(cover, 'cover'); });
-  const about = await asked, image = about && await pictures(() => loadImage(about.image), wanted, { ahead: 3 }); // it is found, so it is quick
+  const about = await asked, image = about && await pictures(() => loadKept(about.image), wanted, { ahead: 3 }); // it is found, so it is quick
   if (!image || !wanted()) {
     again.set(box, () => load(box, artist, onPhoto, isNew, large));
     if (!box.isConnected) whenSeen(box, again.get(box)); // a kept part of a page, which may come back
@@ -80,13 +80,13 @@ const again = new WeakMap(); // place → how to look for its photo once more
 
 const photos = new Map(), questions = createQueue(AT_ONCE);
 /** What the app's own service knows about a photo: { image, author, licence, licenceUrl, page, source }, or null. One question per artist. */
-function photoOf({ key, name, best, id }, wanted) {
+export function photoOf({ key, name, best, id }, wanted, ahead = id ? 1 : 0) {
   let photo = photos.get(key);
   if (photo) photo.wanted.push(wanted);
   else {
     photo = { wanted: [wanted] };
     photos.set(key, photo);
-    photo.answer = find(best ? { artist: best.artist, title: best.title } : { artist: name, id }, () => online.photos() && photo.wanted.some((w) => w())).then((found) => {
+    photo.answer = find(best ? { artist: best.artist, title: best.title } : { artist: name, id }, () => online.photos() && photo.wanted.some((w) => w()), ahead).then((found) => {
       if (found === LEFT) photos.delete(key);
       if (found === FAILED) setTimeout(() => photos.delete(key), FORGET);
       if (!String(found?.image).startsWith('/api/')) return null;
@@ -98,13 +98,13 @@ function photoOf({ key, name, best, id }, wanted) {
 }
 const LEFT = 'left', FAILED = 'failed';
 /** A slow source answers "not yet", so the question is put again while someone still looks at the artist. Who comes with an id is found quickly, and goes first. */
-async function find(who, wanted) {
+async function find(who, wanted, ahead) {
   const about = '/api/artist-photo?' + new URLSearchParams(who);
   const question = () => fetch(about, { signal: AbortSignal.timeout(GIVE_UP) })
     .then((r) => ([204, 404].includes(r.status) ? { none: true } : r.ok ? r.json() : FAILED)).catch(() => FAILED);
   for (const pause of [0, ...AGAIN]) {
     if (pause) await new Promise((r) => setTimeout(r, pause));
-    const found = await questions(question, wanted, { ahead: who.id ? 1 : 0 }) || LEFT; // no answer at all: everyone left first
+    const found = await questions(question, wanted, { ahead }) || LEFT; // no answer at all: everyone left first
     if (found !== FAILED) return found;
   }
   return FAILED;

@@ -1,4 +1,4 @@
-import { travel } from './motion.js';
+import { enter, travel } from './motion.js';
 import { state } from './state.js';
 
 /* Where the listener is, and the way back. Pages are drawn by app.js, which hands its drawing over with `onRoute`. */
@@ -41,12 +41,14 @@ export function startOver(view) { past.length = 0; state.view = view; return sho
 export const refresh = () => show(state.view, state.openId, { top: main.scrollTop, focus: focusedIn() });
 
 async function show(view, id, returning = null) {
-  const mine = ++turn, inside = main.contains(document.activeElement);
+  const mine = ++turn, other = main.dataset.view !== undefined && main.dataset.view !== view + ' ' + (id || ''), inside = main.contains(document.activeElement);
   state.view = view; state.openId = id;
   if (!returning) main.scrollTop = 0;
   await draw(view, id, !!returning);
   if (mine !== turn) return;
-  if (returning) main.scrollTop = returning.top; else travel(main, view);
+  if (returning) main.scrollTop = returning.top;
+  const travelled = !returning && travel(main, view);
+  if (other) enter(main, { back: !!returning, travelled });
   // Whoever uses the keyboard stays inside the page: at the control they left by, or at its beginning.
   const wanted = returning?.focus && [...main.querySelectorAll('button, a, input')].find((node) => nameOf(node) === returning.focus);
   if (wanted) wanted.focus({ preventScroll: true });

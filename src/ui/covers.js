@@ -1,5 +1,5 @@
 import { artistKey } from '../core/text.js';
-import { appear } from './motion.js';
+import { arrive } from './motion.js';
 import { drawnCover, isInvented } from './drawn.js';
 import { h } from './kit.js';
 import { arriving, createQueue, LATE } from './queue.js';
@@ -9,7 +9,7 @@ import { catalog, colorOf, online } from './state.js';
 
 /** Everything that waits for the app's own service to fetch a picture stands in this line: covers first, then pictures of artists. */
 export const pictures = createQueue(4); // a browser has six connections to one place, and questions about photos take two
-const BIG = 2500, LEADING = 20000; // milliseconds: how long small covers wait for the big ones, and how long one is looked for that leads a playlist
+const BIG = 1200, LEADING = 20000; // milliseconds: how long small covers wait for the big ones, and how long one is looked for that leads a playlist
 export const CHOOSING = 3000; // how long a big place looks for the cover of an album, among several songs, before it takes any
 const TRIED = 4; // songs of a playlist that may lend it their cover
 
@@ -27,8 +27,19 @@ export const loadImage = (src) => new Promise((done) => {
  */
 export const loadPicture = (address) => async (again) => {
   const image = await loadImage(address + (again ? '&again=' + again : ''));
-  return image?.naturalWidth === 3 && image.naturalHeight === 1 ? LATE : image;
+  if (image?.naturalWidth === 3 && image.naturalHeight === 1) return LATE;
+  return keep(address, image);
 };
+/** Pictures seen or got ready in this session, in memory only. One that is held is there at once the next time. */
+const held = new Map(), HELD = 400;
+function keep(address, image) {
+  if (image) held.set(address, image);
+  if (held.size > HELD) held.delete(held.keys().next().value);
+  return image;
+}
+/** A picture that is held, as one of its own for a new place, or null. */
+const again = (address) => (held.has(address) ? loadImage(held.get(address).src) : null);
+export const loadKept = async (address) => await again(address) || keep(address, await loadImage(address));
 
 /** Can this song have a cover without asking anyone's leave first? */
 const mayShow = (track) => online.on() || isInvented(track) || catalog.hasCover(track);
@@ -48,15 +59,17 @@ const observer = new IntersectionObserver((entries) => {
 /**
  * A loaded picture for a song, or null. The quick source answers first. With `patient`, the connected Spotify and the slow
  * archive fill in what it lacks, one song at a time. Nothing is asked once it is no longer `wanted`.
- * `ahead` is for the leading cover of a page. `best` is for a big place where another song can stand in: it leaves out a cover that is only
+ * `ahead` is for the leading cover of a page, or -1 for a page that is not open yet. `best` is for a big place where another song can stand in: it leaves out a cover that is only
  * a single's, or may be a collection's. Finding none then says nothing about the song, which still has its usual cover.
  */
 const archiveLine = createQueue(1);
 export async function coverOf(track, wanted = () => true, patient = true, ahead = false, best = false) {
   if (isInvented(track)) return loadImage(drawnCover(track));
   const { artist, title, uri } = track;
-  const artwork = (more) => (
-    arriving(pictures, loadPicture('/api/artwork?' + new URLSearchParams({ artist, title, ...more })), { wanted, ahead: ahead ? 2 : 1 }));
+  const artwork = async (more) => {
+    const address = '/api/artwork?' + new URLSearchParams({ artist, title, ...more });
+    return await again(address) || arriving(pictures, loadPicture(address), { wanted, ahead: ahead < 0 ? 0 : ahead ? 2 : 1 });
+  };
   let late = false;
   if (!catalog.hasCover(track)) {
     if (!online.on()) return null;
@@ -115,9 +128,10 @@ export async function leadingCover(tracks, still, { ahead = false, best = false 
 /** Puts a picture in its place, whole. One that is not square simply ends sooner, without strips beside it. */
 export function place(box, image) {
   if (image.naturalHeight > image.naturalWidth) image.classList.add('upright');
-  if (!box.matches('.filled')) appear(image);
+  const first = !box.matches('.filled');
   box.classList.add('filled');
   box.replaceChildren(image);
+  if (first) arrive(image);
 }
 /** For one part of the page: true the first time a picture is seen there, false for one that looks the same as an earlier one. */
 export function once() {

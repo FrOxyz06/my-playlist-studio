@@ -5,6 +5,7 @@ import { backdrop } from './backdrop.js';
 import { art, firstByEach, mosaics, once, toneOf } from './covers.js';
 import { artistLink, artistName } from './face.js';
 import { button, day, empty, fill, h, icon, iconButton, plural, shelf } from './kit.js';
+import { getReady } from './ready.js';
 import { askMore, askOnline } from './lookups.js';
 import { listen, openReady, seedOf, startWith } from './make.js';
 import { go, refresh } from './route.js';
@@ -37,6 +38,7 @@ export async function renderHome(main, { importHistory }) {
     shown = kept;
     if (kept) {
       if (kept.first.song) drawSong(kept.first); else hero.remove();
+      getReady(kept.data.mixes);
       return drawShelves(kept.first, kept.data);
     }
     first = await ask('songOfTheDay', { skip });
@@ -47,6 +49,7 @@ export async function renderHome(main, { importHistory }) {
   if (!rest.isConnected) return;
   if (!data) return fill(rest, empty('Home could not be put together', 'Your history is still here.', button('Try again', refresh)));
   drawShelves(first, data);
+  getReady(data.mixes);
   shown = { first, data, about, time };
   if (!skip && first.song && !state.summary.sample) store.put('kv', 'home', shown).catch(() => {}); // only a head start
 

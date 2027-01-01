@@ -1,3 +1,4 @@
+import { slide } from './motion.js';
 import { tellApart } from './shelf-names.js';
 import { decodePlaylist } from '../core/share.js';
 import { button, confirmSheet, day, empty, h, icon, iconButton, menu, number, pickFile, plural, sheet, toast } from './kit.js';
@@ -70,7 +71,9 @@ sidebar.addEventListener('focusin', ({ target }) => {
 function drawSidebar() {
   tip.remove();
   // `brief` is the name under the icon, where the window is too narrow for the one beside it.
-  const item = (view, label, glyph, brief = label) => h('button', { type: 'button', class: 'nav', title: label, 'aria-label': label, dataset: { brief }, 'aria-current': !isWelcome(state.view, state.openId) && (state.view === view || (view === 'genres' && state.view === 'artist')) ? 'page' : null, onClick: () => go(view) }, icon(glyph), h('span', {}, label));
+  const isOn = (view) => !isWelcome(state.view, state.openId) && (state.view === view || (view === 'genres' && state.view === 'artist'));
+  const from = sidebar.querySelector('.nav-mark')?.getBoundingClientRect().top;
+  const item = (view, label, glyph, brief = label) => h('button', { type: 'button', class: 'nav', title: label, 'aria-label': label, dataset: { brief }, 'aria-current': isOn(view) ? 'page' : null, onClick: () => go(view) }, isOn(view) && h('span', { class: 'nav-mark' }), icon(glyph), h('span', {}, label));
   const about = tellApart(state.playlists), focused = sidebar.contains(document.activeElement) ? document.activeElement.title : null, scroll = sidebar.querySelector('.shelf')?.scrollTop || 0;
   sidebar.replaceChildren(item('home', 'Home', 'home'), item('make', 'Make a playlist', 'make', 'Make'), item('genres', 'Artists and genres', 'artist', 'Artists'), item('listening', 'Your listening', 'listening', 'Listening'),
     h('h2', {}, 'Kept playlists'),
@@ -80,6 +83,7 @@ function drawSidebar() {
     h('button', { type: 'button', class: 'nav', title: 'Open a shared playlist', 'aria-label': 'Open a shared playlist', dataset: { brief: 'Open' }, onClick: openShared }, icon('file'), h('span', {}, 'Open a shared playlist')),
     item('settings', 'Settings', 'settings'));
   sidebar.querySelector('.shelf').scrollTop = scroll;
+  slide(sidebar.querySelector('.nav-mark'), from);
   if (focused) sidebar.querySelector(`[title="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 /** The leading cover of a kept playlist. It is kept with the list, so it does not blink each time the sidebar is drawn. */
