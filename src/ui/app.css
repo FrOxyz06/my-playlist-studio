@@ -318,11 +318,11 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .track:has(.held) [aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
 .track-new { color: var(--ink); font-weight: 560; }
 .track-length { color: var(--ink-3); text-align: right; font-size: 13px; }
-/* "More" is always there to be found. The quick ones join in on the song in use. */
+/* What can be done to a song is always there to be found. The lock joins in on the song in use. */
 .track-actions { display: flex; justify-content: flex-end; }
 .track-actions .icon-button { width: 30px; height: 30px; }
 .track:not(:hover, :focus-within) .track-actions .icon-button:not([aria-pressed=true]) { color: var(--ink-3); }
-.track:not(:hover, :focus-within, [aria-current]) .track-actions > :not(:last-child, [aria-pressed=true]) { opacity: 0; }
+.track:not(:hover, :focus-within) .later:not([aria-pressed=true]) { opacity: 0; }
 .listen { display: block; border-radius: 4px; text-decoration: none; }
 .listen:hover { outline: 2px solid var(--ink-2); outline-offset: 1px; }
 /* The number turns into a play sign, so the cover itself stays uncovered. */

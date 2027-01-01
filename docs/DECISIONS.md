@@ -145,6 +145,17 @@ The owner tried 2.0 and asked where the covers were. They were off until online 
 - Spotify's [design rules](https://developer.spotify.com/documentation/design) ask for whole covers with nothing on top, and a link back. So the disc behind the cover is gone, the play sign takes the place of the song's number, and every cover opens the song in Spotify. Their pictures are kept in memory only.
 - Still open before a release: the rules also ask for Spotify's logo near its content. The app names Spotify in words until the official file is there. Its place is `src/ui/brand.js`: put the [full logo](https://developer.spotify.com/images/guidelines/design/2024-spotify-full-logo.zip) at `assets/spotify-logo.svg` and set `HAS_LOGO`. It must be at least 70 pixels wide, unchanged, in one color (black on light, white on dark), with free space of half its icon around it, never on a cover and never inside a sentence.
 
+## One look on every page
+
+Home and the artist page had the app's own look: covers on layers of colour. The other pages had plain headings, lines and grey boxes. They now share it, without new features:
+
+- *Artists and genres*: each genre is a block in the colour of its leading artist, with fewer and larger pictures beside it. A genre opens with four of its covers.
+- *Make a playlist*: a larger cover and name, on waves of the cover's colour. Swap, remove and more stay visible on every song: hiding them was tried again and taken back, for the reason given under "The cover leads the page".
+- *Your listening* starts in the colour of the artist played most. Its head stays in reach and takes the page's colour while it scrolls.
+- *Settings*: lines between the choices instead of grey boxes.
+- A place whose picture is missing or on its way shows hills in the artist's colour instead of a flat square.
+- The waves behind these smaller parts stand still. Only the large ones at the top of a page drift.
+
 ## Considered and rejected
 
 A player or DJ mixer (Spotify's rules and scope), anything based on audio features (closed), cloud accounts and social feeds (privacy, running costs), a bulk playlist converter (not the purpose), Deezer or iTunes previews (licence conditions).
