@@ -1,4 +1,4 @@
-import { coverOf, loadKept, pictures } from './covers.js';
+import { calm, coverOf, loadKept, quietly } from './covers.js';
 import { photoOf } from './face.js';
 import { isInvented } from './drawn.js';
 import { createQueue } from './queue.js';
@@ -22,11 +22,11 @@ export async function getReady(mixes) {
   if (!all) { doneFor = null; return; }
   const people = [...(o?.topArtists || []), ...map.leading.flatMap((g) => g.artists.slice(0, 7)), ...all.slice(0, PEOPLE)];
   const songs = [...(o?.topSongs || []).slice(0, SONGS), ...mixes.flatMap((m) => m.tracks.slice(0, OPENING))];
-  const each = (list) => [...new Map(list.map((x) => [x.key, x])).values()], line = createQueue(4);
+  const each = (list) => [...new Map(list.map((x) => [x.key, x])).values()], line = createQueue(4), asking = createQueue(1); // one question about a photo, so the page on show always has the other place
   const cover = (track) => !isInvented(track) && coverOf(track, wanted, false, -1);
   const person = async (artist) => {
-    const photo = online.photos() && await photoOf(artist, wanted, -1);
-    if (photo) await pictures(() => loadKept(photo.image), wanted, { ahead: 0 });
+    const photo = online.photos() && await asking(async () => { await calm(wanted); return wanted() ? photoOf(artist, wanted, -1) : null; }, wanted);
+    if (photo) await quietly(() => loadKept(photo.image), wanted);
     else if (artist.best) await cover(artist.best);
   };
   for (const a of each(people)) line(() => person(a), wanted);

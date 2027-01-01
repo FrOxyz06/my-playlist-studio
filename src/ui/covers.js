@@ -3,12 +3,17 @@ import { arrive } from './motion.js';
 import { drawnCover, isInvented } from './drawn.js';
 import { h } from './kit.js';
 import { arriving, createQueue, LATE } from './queue.js';
-import { catalog, colorOf, online } from './state.js';
+import { catalog, colorOf, online, state } from './state.js';
 
 /* Pictures of songs: where they come from, the colour they are remembered by, and the small square that shows one. */
 
 /** Everything that waits for the app's own service to fetch a picture stands in this line: covers first, then pictures of artists. */
 export const pictures = createQueue(4); // a browser has six connections to one place, and questions about photos take two
+const behind = createQueue(2), ALONE = ['artist', 'playlist']; // pages that are asked for just then, and need every connection
+/** Waits while a page is open that needs every connection for itself. */
+export async function calm(wanted) { while (ALONE.includes(state.view) && wanted()) await new Promise((r) => setTimeout(r, 300)); }
+/** The same line for pages that are not open yet: last in it, and never more than half of its places. */
+export const quietly = (run, wanted) => behind(async () => { await calm(wanted); return pictures(run, wanted); }, wanted);
 const BIG = 1200, LEADING = 20000; // milliseconds: how long small covers wait for the big ones, and how long one is looked for that leads a playlist
 export const CHOOSING = 3000; // how long a big place looks for the cover of an album, among several songs, before it takes any
 const TRIED = 4; // songs of a playlist that may lend it their cover
@@ -68,7 +73,7 @@ export async function coverOf(track, wanted = () => true, patient = true, ahead 
   const { artist, title, uri } = track;
   const artwork = async (more) => {
     const address = '/api/artwork?' + new URLSearchParams({ artist, title, ...more });
-    return await again(address) || arriving(pictures, loadPicture(address), { wanted, ahead: ahead < 0 ? 0 : ahead ? 2 : 1 });
+    return await again(address) || arriving(ahead < 0 ? quietly : pictures, loadPicture(address), { wanted, ahead: ahead ? 2 : 1 });
   };
   let late = false;
   if (!catalog.hasCover(track)) {
