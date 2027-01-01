@@ -13,16 +13,18 @@ function wave(depth) {
   svg.append(path);
   return svg;
 }
+const layers = (shift = 0) => LAYERS.map(([depth, seconds, top], i) =>
+  h('div', { class: 'band', vars: { '--time': seconds + 's', '--delay': -seconds * (0.13 + i * 0.21) + 's', '--at': top + '%', ...(shift && { '--shift': -((shift * 7 + i * 11) % 50) + '%' }) } },
+    wave(depth)));
+/** The same layers standing still, behind a smaller part of a page. They take the `--tone` around them; `shift` gives each place waves of its own. */
+export const waves = (shift = 1) => h('div', { class: 'waves', 'aria-hidden': 'true' }, layers(shift));
 /**
  * The app's own layers of colour, drifting behind the top of a page. Only the hue of `tone` is used.
  * They only ever change `transform`, so nothing is painted again. They stop out of sight, while the window is hidden,
  * and for people who asked for less motion.
  */
 export function backdrop(tone) {
-  const layers = LAYERS.map(([depth, seconds, top], i) =>
-    h('div', { class: 'band', vars: { '--time': seconds + 's', '--delay': -seconds * (0.13 + i * 0.21) + 's', '--at': top + '%' } },
-    wave(depth)));
-  const root = h('div', { class: 'backdrop', 'aria-hidden': 'true' }, layers);
+  const root = h('div', { class: 'backdrop', 'aria-hidden': 'true' }, layers());
   const behind = reach(root);
   root.tint = (color) => { root.style.setProperty('--tone', color); behind(color); };
   if (tone) root.tint(tone);

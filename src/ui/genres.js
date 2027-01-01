@@ -1,7 +1,7 @@
 import { genreTitle } from '../core/portrait.js';
 import { fold } from '../core/text.js';
-import { backdrop } from './backdrop.js';
-import { once } from './covers.js';
+import { backdrop, waves } from './backdrop.js';
+import { mosaics, once } from './covers.js';
 import { artistLink, artistName } from './face.js';
 import { button, download, empty, fill, h, icon, iconButton, keepFocus, menu, number, pickFile, plural, toast } from './kit.js';
 import { askOnline, enrich, genreProgress } from './lookups.js';
@@ -109,7 +109,7 @@ export async function renderGenres(main, name, returning) {
   }
 }
 
-const PLACES = [[1360, 9], [1200, 7], [0, 6]]; // how many people a row holds, by the width of the page
+const PLACES = [[1600, 8], [1360, 7], [1200, 6], [0, 5]]; // how many people a row holds, by the width of the page
 const LINES = 3; // songs under each other
 const LONG = 12; // artists on a genre's page before the songs go above them, so no half of it is empty
 const FEW = 4; // so few people of one genre get large pictures
@@ -121,20 +121,20 @@ function rows(main, leading) {
   const draw = () => {
     if (places === wanted()) return;
     places = wanted();
-    fill(list, leading.map((g) => row(g, leading[0].share, places)));
+    fill(list, leading.map((g, i) => row(g, i + 1, places)));
   };
   draw();
   const observer = new ResizeObserver(() => (list.isConnected ? draw() : observer.disconnect()));
   observer.observe(main);
   return list;
 }
-/** One genre: its name and share, then the people in it at a size that counts. Few people leave room for a list of their songs. */
-function row(g, most, places) {
+/** One genre: its name and share on waves of its own colour, then the people in it at a size that counts. Few people leave room for a list of their songs. */
+function row(g, place, places) {
   const people = g.artists.slice(0, places), free = places - people.length, isNew = once();
-  return h('li', { class: 'genre-row', vars: { '--tone': colorOf(people[0].key), '--share': (100 * g.share) / most + '%' } },
-    h('div', { class: 'genre-about' }, h('h2', {},
+  return h('li', { class: 'genre-row', vars: { '--tone': colorOf(people[0].key) } },
+    h('div', { class: 'genre-about' }, waves(place), h('h2', {},
       h('button', { type: 'button', onClick: () => go('genres', g.name) }, genreTitle(g.name))),
-      h('span', { class: 'bar' }), h('p', { class: 'hint' }, `${percent(g.share)} of your plays, ${plural(g.count, 'artist')}`),
+      h('p', { class: 'hint' }, `${percent(g.share)} of your plays, ${plural(g.count, 'artist')}`),
       button('Make a playlist', () => make(g.name), { 'aria-label': 'Make a playlist of ' + genreTitle(g.name) })),
     // One free place is no room for a list, so the people share it.
     h('div', { class: 'genre-people', vars: { '--places': free > 1 ? places : people.length, '--from': people.length + 1 } },
@@ -167,10 +167,10 @@ async function renderGenre(main, name) {
     h('span', { class: 'figures' }, number(t.plays))))));
   fill(main, h('div', { class: 'genre-page', vars: { '--tone': colorOf(g.artists[0].key) } },
     h('header', { class: 'genre-head' }, backdrop(colorOf(g.artists[0].key)),
-      h('div', { class: 'genre-in' },  h('h1', {}, genreTitle(name)), h('p', {},
+      h('div', { class: 'genre-in' }, g.songs.length > 3 && mosaics([g.songs]), h('div', {}, h('h1', {}, genreTitle(name)), h('p', {},
         `${percent(g.share)} of what you play: ${[own.length && plural(own.length, 'artist'), also.length && filed].filter(Boolean).join(', and ')}`),
         h('div', { class: 'actions' }, button('Make a playlist', () => make(name), { kind: 'primary' }),
-          button('All genres', () => go('genres'))))),
+          button('All genres', () => go('genres')))))),
     h('div', { class: 'page wide artist-body' + (long ? ' stacked' : '') }, long && songs,
       h('div', { class: 'groups' }, group('Artists', own), group((own.length ? 'Also filed under ' : 'Filed under ') + genreTitle(name), also)),
       !long && songs)));

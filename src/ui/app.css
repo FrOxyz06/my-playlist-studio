@@ -13,7 +13,7 @@
   --quick: 120ms; --move: 200ms; --ease: cubic-bezier(.2, .7, .2, 1);
   --sidebar: 224px; --bar: 56px; --gutter: 32px; --page: 1520px;
   /* A surface coloured by a picture or an artist: only the hue is theirs. */
-  --tint-l: .9; --tint-c: .055; --under: .93; --deep: .05;
+  --step: -.035; --tint-l: .9; --tint-c: .055; --under: .93; --deep: .05;
   color-scheme: light;
 }
 :root[data-theme=dark] {
@@ -21,7 +21,7 @@
   --ink: #EDEAF2; --ink-2: #BDB7CA; --ink-3: #9C95AB;
   --danger: #FF8A7D; --good: #6FD3A0; --warn: #F2C35B;
   --c1: #00A08A; --c2: #6272E8; --c3: #7A9A10; --c4: #2C8FD6; --c5: #C48A00; --c6: #C255B0; --c7: #E0533A; --c-rest: #3B3844;
-  --tint-l: .37; --tint-c: .075; --under: .34; --deep: .1;
+  --step: .045; --tint-l: .37; --tint-c: .075; --under: .34; --deep: .1;
   --shadow: 0 16px 48px rgb(0 0 0 / .5), 0 2px 6px rgb(0 0 0 / .35);
   color-scheme: dark;
 }
@@ -143,7 +143,7 @@ main:focus { outline: 0; }
 @property --strip { syntax: '<color>'; inherits: false; initial-value: transparent; }
 main:has(.backdrop, .pane):not(:has(.welcome)) { --strip: oklch(from var(--top) var(--under) min(c, var(--deep)) h);
   background: linear-gradient(in srgb, var(--strip) var(--full, 100%), var(--surface)) 0 0 / 100% var(--tall, 0) repeat-x var(--surface); }
-main:has(.home) { --full: 52%; }
+main:has(.home, .listening-page) { --full: 52%; }
 main:has(.studio) { --under: var(--tint-l); --deep: var(--tint-c); }
 main.turning { transition: --strip 600ms; }
 main.turning:has(.studio) { transition-duration: 400ms; }
@@ -215,7 +215,7 @@ p.result { display: block; cursor: default; }
 .options { display: grid; gap: 16px; width: 330px; padding: 16px; }
 
 /* Make: playlist. The cover leads, in a band of its own colour, with the name and what to do beside it. Choices and songs get the full width below. */
-.studio { --cover: 176px; --air: 20px; --beside: 28px; --tone: var(--c-rest); --pane: oklch(from var(--tone) var(--tint-l) min(c, var(--tint-c)) h); }
+.studio { --cover: 204px; --air: 24px; --beside: 28px; --tone: var(--c-rest); --pane: oklch(from var(--tone) var(--tint-l) min(c, var(--tint-c)) h); }
 .pane { position: sticky; top: calc(-1 * var(--travel, 999px)); z-index: 4; background: var(--pane); transition: background 400ms; }
 main:has(.studio) { scroll-padding: 76px 0 16px; }
 /* While the band slides away the cover grows small, whole all the time, until it stands beside the buttons. */
@@ -251,7 +251,8 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .sleeve-offer .button:hover { background: var(--raised); }
 @keyframes appear { from { opacity: 0; } }
 .name { display: block; width: calc(100% + 14px); field-sizing: content; resize: none; overflow: hidden; padding: 2px 6px; margin-left: -7px; border: 1px solid transparent; border-radius: var(--radius-s); background: none; font-size: 40px; font-weight: 680; font-stretch: 112%; letter-spacing: -.012em; line-height: 1.1; }
-.studio .name { font-size: 34px; }
+.studio .name { font-size: 42px; font-stretch: 118%; }
+.pane > .waves { opacity: .7; mask: linear-gradient(90deg, #000 calc(100% - 140px), transparent); }
 .name:hover { border-color: color-mix(in oklab, var(--ink) 25%, transparent); }
 .name:focus { border-color: var(--ink-2); outline: 0; }
 .meta { color: var(--ink-2); margin: 2px 0 12px; }
@@ -278,7 +279,7 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .list-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 0 8px; }
 .list-end:empty { display: none; }
 .tracks::after { content: attr(data-empty); grid-column: 1 / -1; padding: 4px 0; color: var(--ink-3); }
-.tools .find-song { width: 190px; }
+.tools .find-song { width: 190px; border-color: transparent; background: var(--raised); }
 .track { position: relative; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 54px; padding: 0 6px; margin: 0 -6px; border-radius: var(--radius-s); }
 .track:hover, .track:focus-within, .track[aria-current] { background: var(--raised); }
 .track:focus-visible { outline-offset: -2px; }
@@ -292,7 +293,13 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .art, .face { --hue: var(--c, var(--c-rest)); --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M9 18V6l10-2v12'/%3E%3Ccircle cx='6.5' cy='18' r='2.5'/%3E%3Ccircle cx='16.5' cy='16' r='2.5'/%3E%3C/svg%3E"); background: oklch(from var(--hue) var(--tint-l) min(c, .07) h); }
 .face { --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5'/%3E%3C/svg%3E"); }
 :is(.art, .face):not(.filled, .waiting)::after { content: ''; position: absolute; inset: 0; margin: auto; width: min(46%, 72px); aspect-ratio: 1; background: oklch(from var(--hue) calc(var(--tint-l) - .3) min(c, .08) h); mask: var(--sign) center / contain no-repeat; }
-:is(.art, .face).waiting:not(.filled) { background: oklch(from var(--hue) var(--tint-l) min(c, .035) h); }
+/* Hills in the artist's colour, like the waves behind a page. They go once the picture is there. */
+:is(.art, .face)::before { content: ''; position: absolute; inset: 0; border-radius: inherit; transition: opacity var(--move) 200ms;
+  --near: oklch(from var(--hue) calc(var(--tint-l) + 2 * var(--step)) min(c, .1) calc(h - 14)); --far: oklch(from var(--hue) calc(var(--tint-l) + var(--step)) min(c, .09) calc(h + 10));
+  background: radial-gradient(95% 52% at 20% 106%, var(--near) 99%, transparent), radial-gradient(105% 74% at 92% 108%, var(--far) 99%, transparent); }
+:is(.art, .face).filled::before { opacity: 0; }
+:is(.art, .face).waiting:not(.filled) { animation: breathe 1.4s ease-in-out infinite alternate; }
+@keyframes breathe { from { opacity: .55; } }
 [data-theme=dark] :is(.art, .face):not(.filled, .waiting)::after { background: oklch(from var(--hue) calc(var(--tint-l) + .3) min(c, .08) h); }
 /* A picture is shown whole. One that is not square ends sooner, with its own corners and without strips beside it. */
 :is(.art, .face).filled { background: transparent; transition: background 320ms; }
@@ -311,11 +318,11 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .track:has(.held) [aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
 .track-new { color: var(--ink); font-weight: 560; }
 .track-length { color: var(--ink-3); text-align: right; font-size: 13px; }
-/* What can be done to a song is always there to be found. The lock joins in on the song in use. */
+/* "More" is always there to be found. The quick ones join in on the song in use. */
 .track-actions { display: flex; justify-content: flex-end; }
 .track-actions .icon-button { width: 30px; height: 30px; }
 .track:not(:hover, :focus-within) .track-actions .icon-button:not([aria-pressed=true]) { color: var(--ink-3); }
-.track:not(:hover, :focus-within) .later:not([aria-pressed=true]) { opacity: 0; }
+.track:not(:hover, :focus-within, [aria-current]) .track-actions > :not(:last-child, [aria-pressed=true]) { opacity: 0; }
 .listen { display: block; border-radius: 4px; text-decoration: none; }
 .listen:hover { outline: 2px solid var(--ink-2); outline-offset: 1px; }
 /* The number turns into a play sign, so the cover itself stays uncovered. */
@@ -349,8 +356,14 @@ main:has(.studio) { scroll-padding: 76px 0 16px; }
 .empty .button { margin-top: 16px; }
 
 /* Listening */
+:is(.genre-page > .page-head, .listening-head, .settings .page-head, .settings) > h1 { font-size: 40px; font-stretch: 119%; letter-spacing: -.016em; }
 .page-head { display: flex; align-items: end; justify-content: space-between; gap: 20px; padding-top: 28px; }
-.listening-head { position: sticky; top: 0; z-index: 3; align-items: center; padding: 20px 0 12px; background: var(--surface); }
+/* The top of the page is the colour of who is played most. The head stays in reach, so it takes that colour, and then the page's. */
+.listening-page { position: relative; --backdrop: 340px; }
+.listening { position: relative; }
+.listening-head { --over: oklch(from var(--top) var(--under) min(c, var(--deep)) h); position: sticky; top: 0; z-index: 3; align-items: center; margin-inline: calc(-1 * var(--gutter)); padding: 24px var(--gutter) 12px; background: var(--surface); }
+@supports (animation-timeline: scroll()) { .listening-head { background: none; animation: cover linear both; animation-timeline: scroll(nearest block); animation-range: 0 320px; } }
+@keyframes cover { 0% { background: transparent; } 8%, 45% { background: var(--over); } 100% { background: var(--surface); } }
 main:has(.listening-head) { scroll-padding-top: 80px; }
 .listening-head h1 { margin-right: auto; }
 .listening-head select { min-width: 150px; }
@@ -402,7 +415,8 @@ main:has(.listening-head) { scroll-padding-top: 80px; }
 .face-link:hover .face { outline: 2px solid var(--ink-2); outline-offset: 1px; }
 .by { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; border-radius: 2px; }
 .by:hover { text-decoration: underline; text-underline-offset: 3px; }
-.person { display: grid; justify-items: center; align-content: start; min-width: 0; border-radius: var(--radius-s); text-align: center; }
+.person { display: grid; justify-items: start; align-content: start; min-width: 0; border-radius: var(--radius-s); }
+.person .upright { margin-left: 0; }
 .person b, .person small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person b { margin-top: 10px; font-weight: 560; }
 :is(.people:not(.many), .genre-people) .person b { white-space: normal; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
@@ -428,7 +442,7 @@ button.person:hover .face { outline: 2px solid var(--ink-2); outline-offset: 2px
 .band:nth-child(3) { --l: .905; --turn: -12; }
 .band:nth-child(4) { --l: .87; --turn: -22; }
 .band:nth-child(5) { --l: .9; --turn: 4; }
-:root[data-theme=dark] :is(.today, .artist-head, .genre-head, .home .shelf-head) { --ink-2: color-mix(in oklab, var(--ink) 88%, transparent); --ink-3: var(--ink-2); }
+:root[data-theme=dark] :is(.today, .artist-head, .genre-head, .genre-about, .pane .meta, .listening .sentence, .home .shelf-head) { --ink-2: color-mix(in oklab, var(--ink) 88%, transparent); --ink-3: var(--ink-2); }
 :root[data-theme=dark] .band:nth-child(1) { --l: .37; }
 :root[data-theme=dark] .band:nth-child(2) { --l: .42; }
 :root[data-theme=dark] .band:nth-child(3) { --l: .39; }
@@ -437,10 +451,12 @@ button.person:hover .face { outline: 2px solid var(--ink-2); outline-offset: 2px
 .band:nth-child(even) { animation-direction: reverse; }
 .band svg { display: block; width: 100%; height: 100%; fill: currentColor; }
 @keyframes drift { to { transform: translateX(-50%); } }
+.waves { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: inherit; contain: strict; }
+.waves .band { animation: none; translate: var(--shift, 0); will-change: auto; }
 .window-hidden .band, .paused .band { animation-play-state: paused; }
 /* On colour, plain buttons take their shade from what is behind them. */
-:is(.today, .artist-head, .genre-head) .button:not(.primary, .quiet) { background: color-mix(in oklab, var(--ink) 11%, transparent); }
-:is(.today, .artist-head, .genre-head) :is(.button:not(.primary), .icon-button):hover { background: color-mix(in oklab, var(--ink) 19%, transparent); }
+:is(.today, .artist-head, .genre-head, .genre-about) .button:not(.primary, .quiet) { background: color-mix(in oklab, var(--ink) 11%, transparent); }
+:is(.today, .artist-head, .genre-head, .genre-about) :is(.button:not(.primary), .icon-button):hover { background: color-mix(in oklab, var(--ink) 19%, transparent); }
 :is(.today, .artist-head) .actions .icon-button { width: 38px; height: 38px; color: var(--ink); }
 a.button { color: inherit; text-decoration: none; }
 
@@ -548,13 +564,15 @@ button.person:hover > :first-child, .today-cover:hover { translate: 0 -4px; }
 .genre-page .stacked .rank { display: grid; grid-template: repeat(var(--half), auto) / repeat(2, minmax(0, 1fr)); grid-auto-flow: column; column-gap: 56px; }
 .genre-page > .page-head { align-items: center; }
 .genre-page .empty { padding: 32px 0 0; }
-.genre-rows { list-style: none; padding: 0; margin-top: 12px; }
-.genre-row { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 32px; align-items: center; padding: 26px 0; }
-.genre-row + .genre-row { border-top: 1px solid var(--line); }
-.genre-about h2 { font-size: 28px; font-stretch: 118%; letter-spacing: -.01em; line-height: 1.08; }
+.genre-rows { display: grid; gap: 28px; list-style: none; padding: 0; margin-top: 20px; }
+.genre-row { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 24px; }
+.genre-about { position: relative; display: flex; flex-direction: column; align-items: start; min-height: 190px; padding: 18px 20px 20px; border-radius: 4px; background: oklch(from var(--tone) var(--under) min(c, var(--deep)) h); }
+.genre-about .button { position: relative; z-index: 1; margin-top: auto; }
+.genre-about h2 { position: relative; font-size: 30px; font-stretch: 118%; letter-spacing: -.01em; line-height: 1.08; }
+.genre-about h2 { position: static; }
+.genre-about h2 button { position: relative; }
 .genre-about h2 button:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
-.genre-about .bar { margin-top: 12px; }
-.genre-about .hint { margin: 8px 0 14px; }
+.genre-about .hint { position: relative; margin: 6px 0 14px; color: var(--ink-2); }
 .genre-people { display: grid; grid-template-columns: repeat(var(--places), minmax(0, 1fr)); gap: 18px; }
 .genre-songs { grid-column: var(--from) / -1; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 10px 32px; align-content: center; list-style: none; padding: 0 0 0 14px; }
 .genre-songs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
@@ -576,7 +594,9 @@ button.person:hover > :first-child, .today-cover:hover { translate: 0 -4px; }
 .people + div { padding-top: 24px; }
 .groups { display: grid; align-content: start; gap: 32px; min-width: 0; }
 .genre-head { position: relative; --backdrop: 100%; }
-.genre-in { position: relative; max-width: var(--page); margin: 0 auto; padding: 32px var(--gutter); }
+.genre-in { display: flex; align-items: end; gap: 32px; position: relative; max-width: var(--page); margin: 0 auto; padding: 32px var(--gutter); }
+.genre-in .mosaic { flex: none; width: 290px; }
+.genre-in .mosaic + div { min-width: 0; }
 .genre-head p { margin: 10px 0 20px; font-size: 15px; color: var(--ink-2); }
 
 /* Settings */
@@ -590,17 +610,16 @@ button.person:hover > :first-child, .today-cover:hover { translate: 0 -4px; }
 .settings { position: relative; }
 .page-end { position: absolute; bottom: 0; height: 1px; width: 1px; }
 .settings section > h2 { margin-bottom: 10px; font-size: 20px; font-stretch: 112%; outline: 0; }
-.setting-list { display: grid; gap: 1px; border-radius: var(--radius-m); overflow: hidden; }
-[data-name=accounts] .setting-list { min-height: 146px; background: var(--raised); } /* the accounts answer a moment later, and nothing below may move */
-[data-name=accounts] .setting-list > * + * { border-top: 1px solid var(--surface); }
-.setting-list > * { padding: 14px 18px; background: var(--raised); }
+.setting-list { display: grid; }
+[data-name=accounts] .setting-list { min-height: 146px; } /* the accounts answer a moment later, and nothing below may move */
+.setting-list > * { padding: 16px 0; border-top: 1px solid var(--line); }
 .setting, .service { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 24px; align-items: center; }
 .service { grid-template-columns: 44px minmax(0, 1fr) auto; column-gap: 16px; }
-.service-sign { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: var(--hover); color: var(--ink-2); }
+.service-sign { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: var(--raised); color: var(--ink-2); }
 .setting-list h3 { display: flex; align-items: center; gap: 10px; }
-.setting-list .button:not(.primary) { background: var(--hover); }
+.setting-list .button:not(.primary) { background: var(--raised); }
 .setting-list .button:not(.primary):hover:not(:disabled), .setting-list .icon-button:hover { background: var(--line); }
-.setting-list .segmented { background: var(--hover); }
+.setting-list .segmented { background: var(--raised); }
 .setting-list .row { flex-wrap: nowrap; gap: 6px; }
 .setting-list details[open] > summary { margin-bottom: 6px; }
 .list.accounts { padding-left: 78px; }
@@ -764,12 +783,13 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
   .song-facts .art { width: 84px; height: 84px; }
   .song-facts h3 { font-size: 17px; }
   .song-facts b { font-size: 15px; }
-  .genre-row { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 22px 0; }
-  .genre-about { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; }
+  .genre-row { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .genre-about { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; min-height: 0; padding: 14px 16px; }
   .genre-about h2 { font-size: 24px; }
-  .genre-about .button { grid-area: 1 / 2 / 4 / 3; align-self: end; }
+  .genre-about .button { grid-area: 1 / 2 / 3 / 3; align-self: center; margin: 0; }
   .genre-about .hint { margin-bottom: 0; }
-  .genre-in { padding-block: 20px; }
+  .genre-in { gap: 20px; padding-block: 20px; }
+  .genre-in .mosaic { width: 190px; }
 }
 @container main (max-width: 820px) {
   .sentence { font-size: 19px; }
@@ -799,8 +819,8 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
   .today:has(.today-beside) { grid-template-columns: auto minmax(0, 1fr) auto; }
   .today-beside { display: block; }
   .today h2 { font-size: 64px; }
-  .genre-row { grid-template-columns: 264px minmax(0, 1fr); gap: 40px; }
-  .genre-about h2 { font-size: 32px; }
+  .genre-row { grid-template-columns: 300px minmax(0, 1fr); gap: 28px; }
+  .genre-about h2 { font-size: 34px; }
 }
 /* Little room: the reason follows the artist, on the same line. */
 /* With this much room the artist gets a column of their own, so the length does not stand far from the words. */

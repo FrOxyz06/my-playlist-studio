@@ -6,7 +6,7 @@ import { button, clock, download, duration, h, icon, iconButton, keepFocus, menu
 import { addPlaylist, ask, catalog, colorOf, keep, nameFor, newRecipe, online, periodName, periodSelect, recentStarts, removePlaylist, saveSoon, state } from './state.js';
 import { fewOwn, widen } from './advice.js';
 import { inOrder, performers } from './answers.js';
-import { reach } from './backdrop.js';
+import { reach, waves } from './backdrop.js';
 import { art } from './covers.js';
 import { artistName, visit } from './face.js';
 import { askOnline } from './lookups.js';
@@ -33,7 +33,7 @@ export function renderMake(main, playlist = null) {
   const own = playlist || (state.draft ??= { id: 'draft', name: '', recipe: newRecipe(), tracks: [], sent: {} });
   page = { playlist: own, list: h('ol', { class: 'tracks', 'aria-label': 'Songs' }), head: h('div', { class: 'playlist-head' }), sleeve: sleeve(colorOf, (tone) => { page.root?.style.setProperty('--tone', tone); page.behind?.(tone); }), name: nameField(own), find: findField(), tools: h('div', { class: 'tools' }), notes: h('div', {}), foot: h('div', { class: 'list-end' }), root: null, run: 0 };
   page.start = playlist ? null : startField();
-  page.root = h('div', { class: 'studio' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), (page.pane = h('section', { class: 'pane', 'aria-label': 'The playlist' }, page.head)), playlist ? null : recipeBar(), h('div', { class: 'songs' }, page.tools, page.notes, page.list, page.foot));
+  page.root = h('div', { class: 'studio' }, h('h1', { class: 'hidden' }, playlist ? 'Kept playlist' : 'Make a playlist'), (page.pane = h('section', { class: 'pane', 'aria-label': 'The playlist' }, waves(), page.head)), playlist ? null : recipeBar(), h('div', { class: 'songs' }, page.tools, page.notes, page.list, page.foot));
   page.picking = createPicking(page.list, { focus: focusRow, actions: forChosen, onChange: (n) => { if (page.find.parentNode) page.tools.classList.toggle('picking', n > 0); } });
   wireList(page.list);
   main.replaceChildren(page.root);

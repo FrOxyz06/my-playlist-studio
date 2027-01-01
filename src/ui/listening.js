@@ -1,4 +1,5 @@
 import { artistLink, artistName, visit } from './face.js';
+import { backdrop } from './backdrop.js';
 import { once } from './covers.js';
 import { button, day, empty, fill, h, keepFocus, number, plural, shelf, toast } from './kit.js';
 import { askOnline } from './lookups.js';
@@ -23,24 +24,26 @@ export async function renderListening(main) {
     menu.setAttribute('aria-label', 'Time');
     when.replaceChildren(menu);
   });
-  let run = 0;
+  let run = 0, back = null, tone = 'var(--c-rest)'; // the colour of who is played most
   async function draw() {
     const mine = ++run, o = await ask('overview', { period });
     if (mine !== run) return;
     make.disabled = !o?.plays;
     if (!o?.plays) { fill(top, empty('Nothing played here', 'Choose another time at the top.')); return fill(hours); }
+    tone = colorOf(o.topArtists[0].key);
+    back?.tint(tone);
     fill(top, sentence(o), people(o.topArtists), songs(o.topSongs));
     fill(hours, h('h2', {}, 'When you listen'), heat(o.clock));
   }
   choose();
   await draw(); // the page appears whole, so nothing below jumps
   if (main.dataset.view !== 'listening ') return;
-  fill(main, h('div', { class: 'page wide listening' },
+  fill(main, h('div', { class: 'listening-page' }, back = backdrop(tone), h('div', { class: 'page wide listening' },
     h('div', { class: 'page-head listening-head' }, h('h1', {}, 'Your listening'), offer, when, make), top,
     h('section', { class: 'section block' }, h('h2', {}, 'Who you played over time'),
       h('p', { class: 'hint' }, 'The thicker a color, the more you played that artist. Drag across it to look at one part only.'), chart,
         legend(chart.shown)),
-    h('div', { class: 'section listening-foot' }, h('section', { class: 'block' }, hours), honesty()), extra));
+    h('div', { class: 'section listening-foot' }, h('section', { class: 'block' }, hours), honesty()), extra)));
   suspects(extra);
 }
 
