@@ -5,7 +5,7 @@ import { createStorage } from './storage-stand-in.js';
 // The library in the worker, on a storage that fails on demand. Each `open()` is a start of the app on what is stored.
 const storage = createStorage(), waiting = new Map(), every = globalThis.setInterval;
 globalThis.indexedDB = storage.indexedDB;
-globalThis.setInterval = (...args) => every(...args).unref();
+globalThis.setInterval = (...args) => every(...args).unref(); // the worker's own; a test that waits for a timer uses `every`, or Node 22 ends before it
 let service = null; // answers what the worker asks the local service
 globalThis.fetch = async (url, options) => service(String(url), options);
 globalThis.self = globalThis;
@@ -157,7 +157,7 @@ test('new music that was asked for before an import is not offered to the histor
   let began; const asked = new Promise((r) => { began = r; });
   service = (url) => { if (!url.includes('/similar')) return Response.json({ areas: [], answers: [] }); count++; began(); return new Promise((r) => { held.push(() => r(answer())); }); };
   const recipe = { seeds: [], flavor: 'favorites', newness: 1, length: 10, perArtist: 3, order: 'flow', salt: 1, locked: [], exclude: [] };
-  const release = setInterval(() => { for (const go of held.splice(0)) go(); }, 300);
+  const release = every(() => { for (const go of held.splice(0)) go(); }, 300);
   try {
     const list = ask('compose', { recipe }); list.catch(() => {}); await asked;
     await ask('import', { files: [file(basic(3, 'Other'))] });
