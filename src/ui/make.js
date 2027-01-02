@@ -84,9 +84,9 @@ export function openReady({ name, recipe, tracks }) {
 function replaceDraft(draft) {
   const old = state.draft;
   state.draft = draft;
-  saveSoon(draft);
+  save(draft);
   go('make');
-  if (old?.tracks.length) toast('Started a new playlist.', { label: 'Bring back the last one', run: () => { state.draft = old; saveSoon(old); go('make'); } });
+  if (old?.tracks.length) toast('Started a new playlist.', { label: 'Bring back the last one', run: () => { state.draft = old; save(old); go('make'); } });
 }
 function drawRecipe() {
   keepFocus(() => page.start, () => { const old = page.start; page.start = startField(); old.replaceWith(page.start); });
