@@ -249,7 +249,8 @@ app.whenReady().then(async () => {
     await run(async () => { await (await import('/src/ui/state.js')).online.set(false); }); // so no cover is asked for that a later check waits for
     await drop('StreamingHistory_music_0.json', JSON.stringify(rows)); await until(() => /“Elsewhere” is now in your kept playlists/.test(document.getElementById('toasts').innerText), 'said');
     assert.deepEqual(await run(async () => (await import('/src/ui/state.js')).state.playlists.map((p) => [p.name, p.tracks.map((t) => t.title)])), [['Elsewhere', made]]);
-    await run(async () => { const { ask } = await import('/src/ui/state.js'); await ask('clear'); localStorage.clear(); }); await reload(); await until(() => document.querySelector('.welcome'), 'empty again'); lookups.length = 0;
+    await run(async () => { const { ask } = await import('/src/ui/state.js'); await ask('clear'); await ask('gone', { part: 'earlier' }); localStorage.clear(); }); // both halves, or the next start deletes what the next check puts there
+    await reload(); await until(() => document.querySelector('.welcome'), 'empty again'); lookups.length = 0;
   });
   await check('history and genres saved by version 1 are carried over, and the original is left alone', async () => {
     await run(() => new Promise((resolve, reject) => {
@@ -315,13 +316,16 @@ app.whenReady().then(async () => {
       await sleep(800); assert.deepEqual(await run(() => document.getAnimations().map((a) => [a.animationName || a.transitionProperty, a.effect.target.className || a.effect.target.id])), []);
       assert.deepEqual(await run(async () => { const m = document.getElementById('main'), at = []; for (const y of [100, 1e6, 0]) { m.scrollTop = y; await new Promise((r) => setTimeout(r, 100)); at.push(Math.abs(parseFloat(getComputedStyle(m).backgroundPositionY) + Math.min(m.scrollTop, m.querySelector('.backdrop').offsetHeight)) < 1); } return at; }), [true, true, true], 'the colour beside the header still goes along with the page');
     });
-    const size = window.getSize();
+    const size = window.getSize(), widest = [], looked = await run(async () => { const { online } = await import('/src/ui/state.js'), on = online.on(); await online.set(false); return on; }); // with lookups off there is one button more
     try {
-      for (const width of [760, 1060, 1500]) {
-        window.setSize(width, 640); await sleep(150);
-        for (const view of [['home'], ['genres'], ['artist', 'artist3'], ['make'], ['listening']]) { await run(async (v) => { await (await import('/src/ui/route.js')).go(...v); }, view); await sleep(60); assert.ok(await run(() => { const m = document.getElementById('main'); return m.scrollWidth <= m.clientWidth && document.documentElement.scrollWidth <= innerWidth; }), view[0] + ' at ' + width); }
+      for (const width of [744, 760, 1060, 1500]) {
+        // The window is some pixels wider inside than asked for, so the smallest page is set directly.
+        if (width === 744) await page.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width, height: 560, deviceScaleFactor: 1, mobile: false }); else { await page.debugger.sendCommand('Emulation.clearDeviceMetricsOverride'); window.setSize(width, 640); }
+        await sleep(150);
+        for (const view of [['home'], ['genres'], ['artist', 'artist3'], ['make'], ['listening']]) { await run(async (v) => { await (await import('/src/ui/route.js')).go(...v); }, view); await sleep(60); if (view[0] === 'listening') await until(() => document.querySelector('.listening-head'), 'the whole page'); widest.push(await run(() => document.querySelector('.listening-head')?.innerText.includes('Show covers') || false)); assert.ok(await run(() => { const m = document.getElementById('main'); return m.scrollWidth <= m.clientWidth && document.documentElement.scrollWidth <= innerWidth; }), view[0] + ' at ' + width); }
       }
-    } finally { window.setSize(...size); await sleep(100); }
+      assert.equal(widest.filter(Boolean).length, 4, 'seen with its extra button');
+    } finally { await page.debugger.sendCommand('Emulation.clearDeviceMetricsOverride'); window.setSize(...size); if (looked) await run(async () => { await (await import('/src/ui/state.js')).online.set(true); }); await sleep(100); }
   });
   await check('changing the recipe rebuilds the playlist at once', async () => {
     await click('Make a playlist'); await until(() => document.querySelectorAll('.track').length === 25, 'full playlist'); await run(() => { const i = document.querySelector('.length input[type=number]'); i.value = 30; i.dispatchEvent(new Event('change')); }); await until(() => document.querySelectorAll('.track').length === 30, 'longer playlist');
@@ -1078,7 +1082,7 @@ app.whenReady().then(async () => {
     await click('Settings'); await click('Delete everything'); await run(() => document.querySelector('dialog .button.danger').click()); await until(() => document.querySelector('.welcome'), 'empty');
   }, { bare: true });
   await check('every page opens in every state: no history, no genres, lookups off, running or failing, and everything there', async () => {
-    await run(async () => { const { online, state, ask } = await import('/src/ui/state.js'); await online.set(false); if (state.summary.ready) { await ask('clear'); location.reload(); } }).catch(() => {}); await sleep(600); await until(() => document.querySelector('.welcome'), 'nothing here yet'); const text = () => run(() => document.getElementById('main').innerText);
+    await run(async () => { const { online, state, ask } = await import('/src/ui/state.js'); await online.set(false); if (state.summary.ready) { await ask('clear'); await ask('gone', { part: 'earlier' }); location.reload(); } }).catch(() => {}); await sleep(600); await until(() => document.querySelector('.welcome'), 'nothing here yet'); const text = () => run(() => document.getElementById('main').innerText);
     await everyPage('no history'); await click('Home'); assert.ok(await run(() => document.querySelector('.welcome') && !document.querySelector('#sidebar [aria-current]')), 'the first screen is none of the places');
     await drop('StreamingHistory_music_0.json', JSON.stringify(rows)); await within(200, () => document.querySelector('.home') && !document.querySelector('dialog.sheet'), 'home');
     await everyPage('no genres', ['artist', 'artist1'], ['artist', 'nobody']); await click('Artists and genres'); await sleep(200); assert.match(await text(), /No genres yet[^]*Look up genres/);

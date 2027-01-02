@@ -151,3 +151,17 @@ test('a choice that cannot be stored is not shown as made', async () => {
   works(); const now = await ask('undoImport');
   assert.deepEqual(now.muted.artists, []); assert.deepEqual(now.genres, []); assert.equal(now.refused.songs.length, 1);
 });
+test('new music that was asked for before an import is not offered to the history after it', async () => {
+  const { ask } = await open(); await ask('import', { files: [file(basic(40))] }); await ask('lookups', { on: true });
+  let count = 0; const held = [], answer = () => Response.json({ reached: true, lists: [] });
+  let began; const asked = new Promise((r) => { began = r; });
+  service = (url) => { if (!url.includes('/similar')) return Response.json({ areas: [], answers: [] }); count++; began(); return new Promise((r) => { held.push(() => r(answer())); }); };
+  const recipe = { seeds: [], flavor: 'favorites', newness: 1, length: 10, perArtist: 3, order: 'flow', salt: 1, locked: [], exclude: [] };
+  const release = setInterval(() => { for (const go of held.splice(0)) go(); }, 300);
+  try {
+    const list = ask('compose', { recipe }); list.catch(() => {}); await asked;
+    await ask('import', { files: [file(basic(3, 'Other'))] });
+    await assert.rejects(list, /history changed/); const before = count;
+    await ask('compose', { recipe }); assert.ok(count > before, 'and the next list asks anew');
+  } finally { clearInterval(release); }
+});

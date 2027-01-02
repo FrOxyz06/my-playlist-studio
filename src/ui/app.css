@@ -791,6 +791,8 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
 }
 @container main (max-width: 820px) {
   :is(.genre-page > .page-head, .listening-head, .settings .page-head, .settings) > h1 { font-size: 30px; }
+  .listening-head { gap: 12px; }
+  .listening-head select { min-width: 120px; }
   .sentence { font-size: 19px; }
   .rank.flowing { columns: 1; }
   .people.led { grid-template-columns: repeat(6, minmax(0, 1fr)); }
