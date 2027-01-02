@@ -68,7 +68,14 @@ sidebar.addEventListener('focusin', ({ target }) => {
   tip.textContent = target.title; tip.style.left = right + 8 + 'px'; tip.style.top = top + height / 2 + 'px';
   document.body.append(tip);
 });
+// Remember the order only for this session. Never reorder the stored playlists.
+const lastOpened = new WeakMap();
+let recentFirst = false, opened = 0;
 function drawSidebar() {
+  const selected = state.playlists.find((p) => p.id === state.openId);
+  if (selected) lastOpened.set(selected, ++opened);
+  const shelf = recentFirst ? state.playlists.slice().sort((a, b) =>
+    (lastOpened.get(b) || 0) - (lastOpened.get(a) || 0)) : state.playlists;
   tip.remove();
   // `brief` is the name under the icon, where the window is too narrow for the one beside it.
   const isOn = (view) => !isWelcome(state.view, state.openId) && (state.view === view || (view === 'genres' && state.view === 'artist'));
@@ -76,8 +83,18 @@ function drawSidebar() {
   const item = (view, label, glyph, brief = label) => h('button', { type: 'button', class: 'nav', title: label, 'aria-label': label, dataset: { brief }, 'aria-current': isOn(view) ? 'page' : null, onClick: () => go(view) }, isOn(view) && h('span', { class: 'nav-mark' }), icon(glyph), h('span', {}, label));
   const about = tellApart(state.playlists), focused = sidebar.contains(document.activeElement) ? document.activeElement.title : null, scroll = sidebar.querySelector('.shelf')?.scrollTop || 0;
   sidebar.replaceChildren(item('home', 'Home', 'home'), item('make', 'Make a playlist', 'make', 'Make'), item('genres', 'Artists and genres', 'artist', 'Artists'), item('listening', 'Your listening', 'listening', 'Listening'),
-    h('h2', {}, 'Kept playlists'),
-    state.playlists.length ? h('ul', { class: 'shelf' }, state.playlists.map((p) => h('li', {}, h('button', { type: 'button', class: 'shelf-item', title: p.name + ', ' + about.get(p.id), 'aria-current': state.openId === p.id ? 'page' : null, onClick: () => go('playlist', p.id) }, thumbnail(p), h('span', {}, h('b', {}, p.name), h('small', { class: 'figures' }, about.get(p.id)))))))
+    state.summary.ready && h('section', { class: 'library-counts' },
+      h('b', {}, state.summary.sample ? 'Sample library' : 'Your library'),
+      h('span', {}, plural(state.summary.songs, 'song') + ' · ' + plural(state.summary.artists, 'artist')),
+      h('small', {}, 'Through ' + day(state.summary.last))),
+    h('h2', { class: 'shelf-heading' }, 'Kept playlists',
+      shelf.length > 1 && h('button', { type: 'button', class: 'recent-sort', 'aria-pressed': String(recentFirst),
+        title: 'Recently opened first this session', onClick: () => {
+          recentFirst = !recentFirst;
+          drawSidebar();
+          sidebar.querySelector('.shelf').scrollTop = 0;
+        } }, 'Recent')),
+    state.playlists.length ? h('ul', { class: 'shelf' }, shelf.map((p) => h('li', {}, h('button', { type: 'button', class: 'shelf-item', title: p.name + ', ' + about.get(p.id), 'aria-current': state.openId === p.id ? 'page' : null, onClick: () => go('playlist', p.id) }, thumbnail(p), h('span', {}, h('b', {}, p.name), h('small', { class: 'figures' }, about.get(p.id)))))))
       : h('div', { class: 'shelf' }, h('p', { class: 'hint shelf-empty' }, 'Playlists you keep appear here.')),
     h('hr', {}), h('button', { type: 'button', class: 'nav', title: 'Import history', 'aria-label': 'Import history', dataset: { brief: 'Import' }, onClick: importHistory }, icon('upload'), h('span', {}, 'Import history')),
     h('button', { type: 'button', class: 'nav', title: 'Open a shared playlist', 'aria-label': 'Open a shared playlist', dataset: { brief: 'Open' }, onClick: openShared }, icon('file'), h('span', {}, 'Open a shared playlist')),

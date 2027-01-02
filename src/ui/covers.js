@@ -2,7 +2,7 @@ import { artistKey } from '../core/text.js';
 import { arrive } from './motion.js';
 import { drawnCover, isInvented } from './drawn.js';
 import { h } from './kit.js';
-import { arriving, createQueue, LATE } from './queue.js';
+import { arriving, createQueue, shareRequests, LATE } from './queue.js';
 import { catalog, colorOf, online, state } from './state.js';
 
 /* Pictures of songs: where they come from, the colour they are remembered by, and the small square that shows one. */
@@ -36,7 +36,7 @@ export const loadPicture = (address) => async (again) => {
   return keep(address, image);
 };
 /** Pictures seen or got ready in this session, in memory only. One that is held is there at once the next time. */
-const held = new Map(), HELD = 400;
+const claimed = new WeakSet(), held = new Map(), HELD = 400;
 function keep(address, image) {
   if (image) held.set(address, image);
   if (held.size > HELD) held.delete(held.keys().next().value);
@@ -54,6 +54,9 @@ export const CALM = 4000; // how long a place looks as if its picture were on it
 export function whenSeen(node, run) { waiting.set(node, run); observer.observe(node); }
 const waiting = new WeakMap();
 const observer = new IntersectionObserver((entries) => {
+  // The observer also sees a 300px prefetch margin. Give the viewport first choice.
+  const visible = ({ boundingClientRect: r }) => r.bottom > 0 && r.top < innerHeight;
+  entries.sort((a, b) => Number(visible(b)) - Number(visible(a)));
   for (const { isIntersecting, target } of entries) if (isIntersecting) {
     observer.unobserve(target);
     if (target.classList.contains('waiting')) setTimeout(() => target.classList.remove('waiting'), CALM);
@@ -67,13 +70,22 @@ const observer = new IntersectionObserver((entries) => {
  * `ahead` is for the leading cover of a page, or -1 for a page that is not open yet. `best` is for a big place where another song can stand in: it leaves out a cover that is only
  * a single's, or may be a collection's. Finding none then says nothing about the song, which still has its usual cover.
  */
-const archiveLine = createQueue(1);
+const archiveLine = createQueue(1), shared = shareRequests();
 export async function coverOf(track, wanted = () => true, patient = true, ahead = false, best = false) {
   if (isInvented(track)) return loadImage(drawnCover(track));
   const { artist, title, uri } = track;
   const artwork = async (more) => {
     const address = '/api/artwork?' + new URLSearchParams({ artist, title, ...more });
-    return await again(address) || arriving(ahead < 0 ? quietly : pictures, loadPicture(address), { wanted, ahead: ahead ? 2 : 1 });
+    const cached = await again(address);
+    if (cached || !wanted()) return cached;
+    const priority = ahead < 0 ? -1 : ahead ? 2 : 1;
+    const image = await shared(priority + address, wanted, (needed) =>
+      arriving(priority < 0 ? quietly : pictures, loadPicture(address), { wanted: needed, ahead: priority }));
+    // A DOM node can only belong to one row. Reuse its loaded source for other consumers.
+    if (!image || image === LATE || !wanted()) return wanted() ? image : null;
+    if (claimed.has(image)) return loadImage(image.src);
+    claimed.add(image);
+    return image;
   };
   let late = false;
   if (!catalog.hasCover(track)) {
@@ -170,14 +182,15 @@ export function art(track, { wait = 0, after = null, isNew = () => true, ahead =
   whenSeen(box, async () => {
     // A list that changes with every letter typed only asks for what is still there after a pause.
     if (wait && online.on() && !catalog.hasCover(track)) { await new Promise((r) => setTimeout(r, wait)); if (!here()) return; }
-    await after;
     const image = await insist(here, async () => {
       const found = await coverOf(track, here, true, ahead);
       onTry?.(found);
       return found;
     });
+    // Resolve alongside the lead song. Only the duplicate check needs its result.
+    if (after) await after;
     box.classList.remove('waiting');
-    if (image && isNew(image)) place(box, image);
+    if (here() && image && isNew(image)) place(box, image);
   });
   return box;
 }

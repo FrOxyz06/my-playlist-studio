@@ -19,6 +19,16 @@ import { openShared } from './app.js';
 import { sendToSpotify, sendToYouTube } from './send.js';
 
 const FLAVORS = [['favorites', 'Favorites', 'The ones you return to'], ['lately', 'Lately', 'Most played in your latest weeks'], ['forgotten', 'Forgotten', 'Loved, but not played for two months'], ['surprise', 'Surprise me', 'Anything you know, mixed up']];
+const FLAVOR_ICONS = ['song', 'listening', 'again', 'swap'];
+function recipeSummary(recipe) {
+  return [
+    recipe.moment && MOMENTS[recipe.moment]?.label,
+    recipe.perArtist !== 3 && (recipe.perArtist === 200 ? 'Unlimited per artist' : 'Max ' + recipe.perArtist + ' per artist'),
+    recipe.order !== 'flow' && (recipe.order === 'ranked' ? 'Best match first' : 'Shuffled'),
+    recipe.newness && recipe.adventure != null && recipe.adventure !== 0.5 && (recipe.adventure > 0.5 ? 'Mostly new artists' : 'Mostly familiar artists'),
+    recipe.onlySeeds && 'Selected artists only',
+  ].filter(Boolean).join(' · ');
+}
 const NEW = ['None', 'A few songs', 'Half', 'Most', 'All'];
 const LENGTHS = [10, 25, 50];
 
@@ -207,6 +217,23 @@ function recipeBar() {
         (flavor) => update({ flavor, ...(allNew && { newness: 0.5 }) })),
       known && !recipe.friend && h('div', { class: 'newness' }, h('p', {}, h('b', {}, 'New music'), out), range),
       h('div', { class: 'sized' }, lengths, h('span', { 'aria-hidden': 'true' }, 'songs'))));
+  const flavors = page.recipe.querySelector('.segmented:not(.length)');
+  if (flavors) {
+    flavors.querySelectorAll('label > span').forEach((span, i) => span.prepend(icon(FLAVOR_ICONS[i], 15)));
+    const hint = h('p', { class: 'mix-hint', id: 'mix-hint' });
+    const explain = () => {
+      const portion = Number(range.value) / 4;
+      const mode = FLAVORS.find(([key]) => key === recipe.flavor)?.[2] || '';
+      hint.textContent = portion === 1 ? 'All new to you' : mode +
+        (portion ? ' · Aim for ' + plural(Math.round(recipe.length * portion), 'new song') : '');
+    };
+    range.addEventListener('input', explain);
+    explain();
+    flavors.setAttribute('aria-describedby', hint.id);
+    page.recipe.append(hint);
+  }
+  const summary = recipeSummary(recipe);
+  if (summary) page.recipe.append(h('p', { class: 'active-options' }, summary));
   return page.recipe;
 }
 function options(anchor) {
@@ -352,10 +379,13 @@ function drawPlaylist() {
   const playlist = current(), { tracks } = playlist, focus = page.list.contains(document.activeElement) ? document.activeElement.closest('.track')?.dataset.key : null;
   const total = tracks.reduce((sum, t) => sum + (t.durationMs || 210000), 0), artists = new Set(tracks.map((t) => artistKey(t.artist))).size, fresh = tracks.filter((t) => t.isNew).length;
   if (document.activeElement !== page.name) page.name.value = playlist.name;
-  if (!page.head.firstChild) { page.head.append(page.sleeve.root, h('p', { class: 'strip-name', 'aria-hidden': 'true' }, h('span', {})), h('div', { class: 'about' }, page.start, page.name, h('p', { class: 'meta figures' }), h('div', { class: 'actions' }))); page.tools.append(h('div', { class: 'change' }), page.find, page.picking.bar); }
+  if (!page.head.firstChild) { page.head.append(page.sleeve.root, h('p', { class: 'strip-name', 'aria-hidden': 'true' }, h('span', {})), h('div', { class: 'about' }, page.start, page.name, h('p', { class: 'meta figures', 'aria-live': 'polite' }), h('div', { class: 'actions' }))); page.tools.append(h('div', { class: 'change' }), page.find, page.picking.bar); }
   page.head.querySelector('.strip-name > span').textContent = playlist.name;
   page.sleeve.show(tracks, online.on(), online.on() || state.summary.sample || !tracks.length ? null : button('Show covers', () => askOnline(drawPlaylist), { glyph: 'image' }));
-  const facts = [plural(tracks.length, 'song'), duration(total), plural(artists, 'artist'), fresh && fresh + ' new to you'].filter(Boolean);
+  const locked = tracks.filter((t) => t.locked).length;
+  const length = (tracks.some((t) => !t.durationMs) ? 'About ' : '') + duration(total);
+  const facts = [plural(tracks.length, 'song'), length, plural(artists, 'artist'),
+    fresh && fresh + ' new to you', locked && locked + ' locked'].filter(Boolean);
   page.head.querySelector('.meta').textContent = tracks.length ? facts.join(', ') : isDraft() && !page.result ? '' : 'No songs';
   const actions = () => page.head.querySelector('.actions');
   keepFocus(actions, () => actions().replaceWith(h('div', { class: 'actions' },
@@ -434,7 +464,7 @@ function row(track, index, cover) {
     h('span', { class: 'track-length figures' }, track.durationMs ? clock(track.durationMs) : ''),
     h('div', { class: 'track-actions' },
       isDraft() && iconButton(locked ? 'Unlock' : 'Lock in place (L)', locked ? 'lock' : 'unlock', act(track, toggleLock), { class: 'icon-button later', 'aria-pressed': String(locked), tabIndex: -1 }),
-      iconButton('Swap for another song (S)', 'swap', (e) => swap(track, e.currentTarget), { tabIndex: -1 }),
+      iconButton('Swap for another song (S)', 'swap', (e) => swap(track, e.currentTarget), { tabIndex: -1, dataset: { action: 'swap' } }),
       iconButton('Remove (Del)', 'close', act(track, removeTrack), { tabIndex: -1 }),
       iconButton('More for ' + track.title, 'more', (e) => rowMenu(track, e.currentTarget), { tabIndex: -1, 'aria-haspopup': 'menu' })));
   node.track = track;
@@ -487,6 +517,8 @@ function toggleLock(i) {
   const { tracks } = current(), at = meant(i), locked = !at.every((n) => tracks[n].locked);
   for (const n of at) tracks[n].locked = locked;
   edited(); focusRow(i);
+  if (locked) for (const n of at) page.list.children[n]?.classList.add('just-locked');
+  // The row and header show the lock. Leave any outstanding removal Undo available.
 }
 /** One place up or down for the songs meant. While the list is filtered, past the next song on show. */
 function move(i, to) {

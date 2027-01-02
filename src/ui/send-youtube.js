@@ -1,6 +1,6 @@
 import { a as an, confidence, MONTH, pickVideo, scoreVideo, usable, versionNoted } from '../core/match.js';
 import { button, field, h, icon, iconButton, link, plural, popover, segmented, sheet } from './kit.js';
-import { againButtons, bar, changedThere, finished, goneThere, missingSongs, outcome, outside, overlap, problem } from './send-parts.js';
+import { transferSteps, againButtons, bar, changedThere, finished, goneThere, missingSongs, outcome, outside, overlap, problem } from './send-parts.js';
 import { ask, desktop, persist, state, working } from './state.js';
 import { setupSteps, youtube, youtubeSignIn } from './youtube-setup.js';
 
@@ -52,11 +52,11 @@ export function sendToYouTube(playlist, save) {
   const body = h('div', { class: 'stack' });
   const s = sheet('Send to YouTube', body, { wide: true, busy: () => active,
     onClose: () => { stopped = true; off?.(); signIn.cancel(); } });
-  const show = (...nodes) => body.replaceChildren(...nodes.flat(2).filter(Boolean));
+  const show = (step, ...nodes) => body.replaceChildren(transferSteps(step, playlist), ...nodes.flat(2).filter(Boolean));
   const off = desktop?.onYouTubeProgress(({ done, total }) => meter?.at(done, total, `Adding songs, ${done} of ${total}`));
   const { songs, keep, load, ready, ids } = matching(playlist);
 
-  if (!desktop) return void show(h('p', {}, 'YouTube playlists need the Windows app, which keeps your Google sign-in encrypted on this computer.'));
+  if (!desktop) return void show(0, h('p', {}, 'YouTube playlists need the Windows app, which keeps your Google sign-in encrypted on this computer.'));
   begin();
 
   async function begin(error) {
@@ -69,7 +69,7 @@ export function sendToYouTube(playlist, save) {
   function setup(error) {
     const { configured = false, project = null } = status || {};
     const go = signIn.button({ off: !!error?.off, disabled: !configured, onDone: () => begin(), onProblem: setup });
-    show(error && problem(error),
+    show(0, error && problem(error),
       h('p', {}, configured ? 'Almost there. This is only needed once.'
         : 'Free, once, and without payment details. YouTube only lets an app save playlists with a key, and this one is yours alone.'),
       setupSteps({ configured, project, off: !!error?.off, connect: go, onLoaded: () => begin(), onProblem: setup }), openList(),
@@ -95,7 +95,7 @@ export function sendToYouTube(playlist, save) {
       && (x.match.other || confidence(x.match.score) !== 'high'));
     const order = [...unsure, ...missing, ...songs.filter((x) => x.match && !unsure.includes(x))], saved = status.saved;
     privacy ??= saved?.privacy || 'private';
-    show(error && error.known !== 'saved' && problem(error), earlier(saved), h('p', {}, summary(missing)), searchNote(missing),
+    show(1, error && error.known !== 'saved' && problem(error), earlier(saved), h('p', {}, summary(missing)), searchNote(missing),
       h('ul', { class: 'matches' }, order.map(matchRow)), openList(), ready().length > 0 && saveForm(saved));
   }
   function earlier(saved) {
@@ -175,7 +175,7 @@ export function sendToYouTube(playlist, save) {
   async function findAll(list) {
     active = true; stopped = false;
     const progress = bar('Searching YouTube');
-    show(progress.node, h('div', { class: 'sheet-actions' }, button('Stop', () => { stopped = true; })));
+    show(1, progress.node, h('div', { class: 'sheet-actions' }, button('Stop', () => { stopped = true; })));
     let failure = null;
     await working(async () => {
       for (const [i, song] of list.entries()) {
@@ -196,7 +196,7 @@ export function sendToYouTube(playlist, save) {
     const { name, done, total, uncertain, update } = status.unfinished;
     const text = uncertain ? `YouTube never confirmed that it created “${name}”. The app looks for it on your channel first, and only makes one if there is none.`
       : `“${name}” has ${done} of ${total} songs. Continuing ${update ? 'finishes the changes to' : 'adds the rest to'} the same playlist, with no repeats.`;
-    show(error && (error.known !== 'uncertain' || error.url) && problem(error), error?.url && h('p', {}, link('Open that playlist', error.url)),
+    show(2, error && (error.known !== 'uncertain' || error.url) && problem(error), error?.url && h('p', {}, link('Open that playlist', error.url)),
       !error?.url && h('p', {}, text),
       !uncertain && h('progress', { max: total, value: done, 'aria-label': 'Songs saved' }),
       h('p', { class: 'hint' }, uncertain ? 'If you stop, the app still looks for it the next time you save.'
@@ -208,15 +208,15 @@ export function sendToYouTube(playlist, save) {
   async function saveAll(action, value) {
     active = true;
     meter = bar(action === 'save' ? 'Preparing the playlist' : 'Looking at the playlist');
-    show(meter.node);
+    show(2, meter.node);
     try { const result = await working(() => request(action, value)); active = false; done(result); } catch (error) {
       active = false;
       const again = (theirs) => () => saveAll(action, { ...value, theirs, shown: error.shown, ...(action === 'save' ? { mode: 'update' } : {}) });
       const copy = () => saveAll('save', { name: playlist.name, privacy: privacy || 'private', ids: ids(), ...(action === 'save' ? value : {}), theirs: null, mode: 'new' });
       if (!s.dialog.isConnected) return;
-      if (error.known === 'changed') show(changedThere('YouTube', error, { keep: again('keep'), replace: again('replace'),
+      if (error.known === 'changed') show(1, changedThere('YouTube', error, { keep: again('keep'), replace: again('replace'),
         copy: action === 'save' ? copy : async () => { await youtube('abandon'); copy(); } }));
-      else if (error.known === 'gone') show(goneThere(error, { look: again(null), copy: action === 'save' && copy }),
+      else if (error.known === 'gone') show(1, goneThere(error, { look: again(null), copy: action === 'save' && copy }),
         action === 'resume' && h('div', { class: 'sheet-actions' }, button('Stop this save', stop)));
       else await begin(error);
     } finally { meter = null; }
@@ -257,7 +257,7 @@ export function sendToYouTube(playlist, save) {
     const other = (track, take) => h('div', { class: 'row' }, link('Find on YouTube', searchPage(track)),
       button('Paste a link', (e) => choose(byTrack.get(track), e.currentTarget,
         (v) => take({ title: v.title, take: () => add(byTrack.get(track), v) }))));
-    show(top, missingSongs([...byTrack.keys()], { find, other }));
+    show(3, top, missingSongs([...byTrack.keys()], { find, other }));
     body.querySelector('.sent .primary')?.focus();
   }
 

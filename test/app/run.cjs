@@ -213,6 +213,42 @@ app.whenReady().then(async () => {
   page.debugger.attach('1.3'); await page.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
   await setMotion('no-preference'); // servers often have animations turned off
 
+  if (only.includes('studio-preview')) await check('studio-preview', async () => {
+    await until(() => document.querySelector('.welcome'), 'welcome');
+    await click('Try the sample');
+    await until(() => !document.querySelector('.welcome') && document.querySelectorAll('.tile').length === 6, 'sample');
+    await click('Make a playlist');
+    await until(() => document.querySelectorAll('.track').length === 25, 'playlist');
+    await run(() => document.querySelector('.track').focus());
+    await key('L');
+    await until(() => document.querySelector('.locked'), 'lock');
+    for (const [width, height, theme] of [[1360, 840, 'dark'], [760, 560, 'light']]) {
+      window.setContentSize(width, height);
+      await page.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await run((value) => { document.documentElement.dataset.theme = value; }, theme);
+      await sleep(600);
+      fs.writeFileSync(path.resolve('../studio-' + theme + '.png'), (await page.capturePage()).toPNG());
+      assert.ok(await run(() => document.querySelector('.mix-hint') && document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth));
+    }
+    assert.match(await run(() => document.querySelector('.meta').textContent), /1 locked/);
+    await click('Send to Spotify');
+    await until(() => document.querySelector('.transfer-guide'), 'transfer guide');
+    await sleep(350);
+    fs.writeFileSync(path.resolve('../studio-transfer.png'), (await page.capturePage()).toPNG());
+    await key('Escape');
+    await page.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
+    window.setContentSize(1320, 800);
+    await click('Keep');
+    await until(() => document.querySelector('.shelf-item'), 'first playlist');
+    await click('Make a playlist');
+    await until(() => document.querySelector('.recipe') && document.querySelectorAll('.track').length === 25 && !document.querySelector('.loading'), 'recipe');
+    await click('Keep');
+    await until(() => document.querySelector('.recent-sort'), 'recent option');
+    await run(() => document.querySelectorAll('.shelf-item')[1].click());
+    await until(() => document.querySelectorAll('.shelf-item')[1]?.hasAttribute('aria-current'), 'older playlist');
+    await click('Recent');
+    assert.ok(await run(() => document.querySelector('.shelf-item').hasAttribute('aria-current')));
+  });
   await check('first run explains itself and offers a sample', async () => { await until(() => document.querySelector('.welcome'), 'welcome'); assert.match(await run(() => document.body.innerText), /Choose your history file/); });
   await check('the first screen shows Home as it will look, with drawn covers, and asks nobody for them', async () => {
     await until(() => document.querySelectorAll('.preview .mosaic img').length > 8 && document.querySelectorAll('.preview .face img').length > 3, 'a filled Home');

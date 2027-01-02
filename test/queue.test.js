@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { arriving, createQueue, LATE } from '../src/ui/queue.js';
+import { shareRequests, arriving, createQueue, LATE } from '../src/ui/queue.js';
 
 test('slow requests wait their turn, and songs that left the screen are never asked for', async () => {
   const ask = createQueue(2), asked = [], finish = {}; let onScreen = true;
@@ -32,6 +32,8 @@ test('a picture under way is asked for again until it is there, and one that is 
     const line = createQueue(1), wait = async (ms) => { waits.push(ms); clock += ms; };
     assert.equal(await arriving(line, async (again) => { asked++; clock += 1200; return again < 5 ? LATE : 'picture'; }, { wait }), 'picture');
     assert.deepEqual([asked, waits], [6, []], 'the wait for the answer is pause enough');
+    assert.equal(await arriving(line, async (again) => { clock += 250; return again ? 'picture' : LATE; }, { wait }), 'picture');
+    assert.deepEqual(waits.splice(0), [50], 'the server already waited 250 ms of the first 300 ms');
     asked = 0; const from = clock;
     assert.equal(await arriving(line, async () => { asked++; return LATE; }, { wait }), LATE);
     assert.ok(asked <= 20 && clock - from <= 15000, asked + ' times'); assert.ok(waits[0] >= 300 && waits.at(-1) === 1000);
@@ -39,4 +41,19 @@ test('a picture under way is asked for again until it is there, and one that is 
     let here = true; asked = 0;
     assert.equal(await arriving(line, async () => { asked++; here = false; return LATE; }, { wanted: () => here, wait }), LATE); assert.equal(asked, 1);
   } finally { Date.now = now; }
+});
+
+test('shared covers survive navigation, skip abandoned work and release finished requests', async () => {
+  const share = shareRequests();
+  let calls = 0, attached = true;
+  const start = (needed) => { calls++; return needed() && 'image'; };
+  const first = share('a', () => attached, start);
+  attached = false;
+  const second = share('a', () => true, start);
+  assert.equal(await first, 'image');
+  assert.equal(await second, 'image');
+  assert.equal(calls, 1);
+  assert.equal(await share('a', () => false, start), null);
+  assert.equal(await share('a', () => true, start), 'image');
+  assert.equal(calls, 2);
 });

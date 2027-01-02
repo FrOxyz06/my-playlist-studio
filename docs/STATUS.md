@@ -6,6 +6,14 @@ The shared record of the work on 2.0. Decisions and their reasons are in [DECISI
 
 Above 9 out of 10, honestly, in every category an independent reviewer rates. Something not verified live does not pass.
 
+## Local Windows preview on da7e730
+
+The Make view now explains the selected mix and active options, marks approximate times and locked songs, and uses a record behind the artwork. The library offers session-only Recent sorting. Both transfer dialogs show the current step. Spotify can preview the track list before matching. The app retains the existing consent rules, connection limits and save recovery.
+
+Visible covers lead each observer batch. Concurrent consumers at the same priority share a lookup. Home starts companion covers alongside its lead, reserving the lead image before duplicate checks. Retries count elapsed server time and give ongoing work 600 ms. A synthetic 12-cover run with four slots and 1,200 ms responses finished in 1,746 ms with 24 requests, previously 2,074 ms with 36. This measures queue timing only.
+
+The local x64 build passed 434 unit checks with three workers, 70 desktop scenarios, seven shutdown checks and six packaged checks. The optional `node test/app/start.js --only=studio-preview` checks the sample, keyboard locking, transfer guide and recent sorting and captures both themes. Accounts were simulated. Live service latency, real transfers and an installation over existing data remain unverified. No release was published.
+
 ## Work
 
 | Task | State |

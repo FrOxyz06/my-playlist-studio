@@ -27,22 +27,9 @@ export function glide(list, draw, anew = false) {
   }
 }
 
-const TOGETHER = 50, STEP = 14, RIPPLE = 12; // milliseconds pictures are gathered for, between two of them, and pictures in one wave
-let coming = [];
-/** Pictures that come at about the same time appear as one wave, in the order they are read, and not each when it happens to be there. */
+// Fade together on the next paint, without sorting or delaying later rows.
 export function arrive(image) {
-  if (still.matches || document.hidden) return;
-  if (image.closest('.track')) return void image.animate([{ opacity: 0 }, { opacity: 1 }], COME); // its row has a motion of its own
-  image.style.opacity = 0;
-  if (coming.push(image) > 1) return;
-  setTimeout(() => {
-    const wave = coming.map((node) => ({ node, at: node.getBoundingClientRect() })).sort((a, b) => Math.round((a.at.top - b.at.top) / 40) || a.at.left - b.at.left);
-    coming = [];
-    wave.forEach(({ node }, i) => {
-      node.style.opacity = '';
-      node.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: GLIDE, easing: EASE, delay: Math.min(i, RIPPLE) * STEP, fill: 'backwards' });
-    });
-  }, TOGETHER);
+  if (!still.matches && !document.hidden) image.animate([{ opacity: 0 }, { opacity: 1 }], COME);
 }
 /** A page that was opened comes in from below, one part after the other. Going back only fades, because the page was there before. */
 export function enter(main, { back = false, travelled = false } = {}) {

@@ -1,6 +1,13 @@
 import { art } from './covers.js';
 import { button, h, icon, link, plural } from './kit.js';
 
+export function transferSteps(current, playlist) {
+  return h('div', { class: 'transfer-guide' },
+    h('b', {}, playlist.name + ' · ' + plural(playlist.tracks.length, 'song')),
+    h('ol', { 'aria-label': 'Transfer progress' }, ['Connect', 'Review', 'Save', 'Results'].map((label, i) =>
+      h('li', { 'aria-current': current === i ? 'step' : null }, label))));
+}
+
 export const problem = (error) => h('p', { class: 'error', role: 'alert' }, error.message);
 export function bar(text) {
   const label = h('p', {}, text), meter = h('progress', { max: 1, 'aria-label': text });

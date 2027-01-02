@@ -20,6 +20,23 @@ export function createQueue(limit) {
   });
 }
 
+/** One request per address and priority. A detached first consumer must not cancel the others. */
+export function shareRequests() {
+  const pending = new Map();
+  return (key, wanted, start) => {
+    let entry = pending.get(key);
+    if (!entry) {
+      const users = [wanted];
+      const needed = () => users.some((check) => check());
+      const result = Promise.resolve().then(() => needed() ? start(needed) : null)
+        .finally(() => pending.delete(key));
+      entry = { users, result };
+      pending.set(key, entry);
+    } else entry.users.push(wanted);
+    return entry.result;
+  };
+}
+
 /** The answer for what is still under way. */
 export const LATE = Symbol('late');
 const UNDER_WAY = 15000, ROUND = 300, LONGEST = 1000; // milliseconds it is waited for, and the first and the longest pause between two times of asking
@@ -36,7 +53,8 @@ export async function arriving(line, ask, { wanted, ahead, until = Date.now() + 
       return found;
     }, wanted, { ahead });
     if (answer !== LATE) return answer;
-    const rest = took < pause ? pause : 0;
+    // Count time already spent waiting on the server toward the retry interval.
+    const rest = Math.max(0, pause - took);
     if (Date.now() + rest > until || wanted?.() === false) return LATE;
     if (rest) { await wait(rest); pause = Math.min(pause * 1.5, LONGEST); }
   }
