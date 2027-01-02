@@ -57,6 +57,8 @@ A second review, for security and correctness, found 12 security weaknesses and 
 
 A third review compared every control of both versions and found features that 2.0 had lost. They are listed under *Brought back* in [DECISIONS.md](DECISIONS.md). Using both versions side by side then showed that 2.0 drifted away from a chosen song, and that the benchmark had compared it with the wrong part of 1.0.21. Both are corrected in [BENCHMARKS.md](BENCHMARKS.md).
 
+A fourth review came from outside, by OpenAI Codex, with 23 findings. The five about lost or left-over data were all real. What was done about each, and why some were left as they are, is in [ENGINEERING-AUDIT.md](ENGINEERING-AUDIT.md).
+
 ## Not verified
 
 - Signing in to YouTube and saving a real playlist. It is tested against simulated services only. Spotify was tried with the owner's account and worked, before search and covers from Spotify were added; those two are tested against simulated services only.

@@ -25,9 +25,10 @@ Above 9 out of 10, honestly, in every category an independent reviewer rates. So
 | Second rating | Done. Its ten most useful changes set the order of work |
 | Fixes from the second use by the tester, from the rating and from two reviews | In at `553a939` |
 | Playlists from an artist, thumbs up and down | In, reviewed. Measured on made-up listeners only |
-| Windows installer | Built from `f1980c3`, 6 of 6 checks on the program inside. Installing and updating not tested |
-| Full test | 397 of 397 unit tests and 76 of 76 app checks, with simulated services. Two app checks failed in the full run of `4be5b21` (a button past the edge of a narrow window, a pulse in song lists), were fixed, and passed again with the four others the fix touches |
-| One look on every page | In, not uploaded. Checked in dark, light and a small window. See [DECISIONS.md](DECISIONS.md) |
+| Windows installer | Built from `b26da5b`, 6 of 6 checks on the program inside. Installing and updating not tested |
+| Full test | 433 of 433 unit tests and 77 of 77 app checks, with simulated services, at `b26da5b` (full run before its last two style lines, what they touch again after). Before that, two app checks failed in the full run of `4be5b21` (a button past the edge of a narrow window, a pulse in song lists), were fixed, and passed again with the four others the fix touches |
+| Outside review by Codex: 23 findings | Each one checked by running it. See [ENGINEERING-AUDIT.md](ENGINEERING-AUDIT.md). Not uploaded |
+| One look on every page | In, uploaded. Checked in dark, light and a small window. See [DECISIONS.md](DECISIONS.md) |
 | Third rating | Done at `a424083`. Its faults set the order of work |
 | Faults from the third rating: failures taken for "none", odd covers, long gray places, album search, a pause ordered by Wikidata | In. Live, one run at `5fa41f4` with no pause met: all of Home 15.6 s, second start 8.7 s (before: 27.8 and 40.3 s). One album cover never came; since `f1980c3` it comes through MusicBrainz and Spotify, seen live with the archive blocked. Not rated again. Still open: no albums on an artist page while Wikidata is paused, a few odd covers, weak discovery outside English-language music, the code work the rating names |
 

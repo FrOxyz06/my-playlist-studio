@@ -56,7 +56,15 @@ Read directly in the linked pages. These are individual complaints, not measured
 
 **The other pages get their pictures while Home is on show.** They used to begin when a page was opened. Now Home's own pictures go first, then those at the top of *Artists and genres*, *Your listening* and the ready playlists, into memory only. This work goes last in the line, holds at most two pictures and one question about a photo at a time, and rests while the page of an artist or a playlist is open. Live, one run: half of the pictures of *Your listening* after 0.07 s instead of 1.9 s, and Home whole again after 0.08 s. Pictures that come together appear as one wave in reading order. All of this motion is left out when Windows is set to less motion.
 
-**Old data is copied, not moved.** 2.0 reads the 1.x history once and leaves the original in place until you choose *Delete everything*.
+**Old data is copied, not moved.** 2.0 reads the 1.x history once and leaves the original in place until you choose *Delete everything*. When it cannot be read, the app says so and offers to try again. It joins a history that was imported meanwhile only when someone asks for that.
+
+**A failed read is never an empty answer.** "There is no file" and "the file cannot be read now" are different things, for saved sign-ins (`desktop/vault.cjs`) as for the 1.x history. After a failed read nothing is written. A sign-in file that can never be read again, as after moving to another computer, is put aside as `.unreadable` and not deleted.
+
+**What is shown is what is stored.** An import, an undo, a genre or a *Never suggest* is stored first and shown after. If storing fails, nothing changes on screen, the message says so, and it can be tried again.
+
+**Delete everything has two halves.** The library goes in one step: all of it or nothing. The 1.x history, saved lookups and the app's temporary files follow, each whatever happens to the others. What is left is written down by name, offered in Settings and tried again at the next start. Accounts stay connected, and playlists on Spotify and YouTube stay there.
+
+**Two plays of a song within one minute are two plays when their exact times are known.** The basic export only knows the minute, so a play from there counts as one of the exact ones of that minute and length, never as a further one. Two equal plays within one minute that are only in a basic export cannot be told apart and count once. Before this, the second exact play was lost: importing the same extended files again brings it back.
 
 ## Security decisions
 
