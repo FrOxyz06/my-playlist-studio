@@ -30,6 +30,6 @@ export function createSources({ loadLastfmKey = async () => null, keepAfter, tid
     stop() { stop(); net.stop(); },
     /** Whether the newer text about what is sent was agreed to. Until this says so, nothing goes out that only that text names. */
     agree: net.agree,
-    async clearCache() { stop(); songs.forget(); photos.forgetPhotos(); await net.clear(); },
+    async clearCache() { stop(); songs.forget(); photos.forgetPhotos(); await net.clear(net.written); },
   };
 }

@@ -1,9 +1,11 @@
 // Shared building blocks. Every screen uses these, so controls look and behave the same everywhere.
+/** What someone pressed never fails in silence. A place that can say more about a failure catches it itself. */
+const heard = (run) => (event) => { run(event)?.catch?.((error) => toast(error?.message || 'That did not work. Try again.')); };
 export function h(tag, props, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props || {})) {
     if (value === undefined || value === null || value === false) continue;
-    if (key.startsWith('on')) node.addEventListener(key.slice(2).toLowerCase(), value);
+    if (key.startsWith('on')) node.addEventListener(key.slice(2).toLowerCase(), heard(value));
     else if (key === 'class') node.className = value;
     else if (key === 'dataset') Object.assign(node.dataset, value);
     else if (key === 'vars') for (const [name, v] of Object.entries(value)) node.style.setProperty(name, v);
@@ -140,7 +142,6 @@ export function confirmSheet(title, text, action, run) {
   const s = sheet(title, [h('p', {}, text), h('div', { class: 'sheet-actions' }, button('Cancel', () => s.close()), button(action, () => { s.dialog.close(); run(); }, { kind: 'danger' }))]);
 }
 
-export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const number = (n) => Math.round(n).toLocaleString('en');
 export const plural = (n, one, many = one + 's') => number(n) + ' ' + (Math.round(n) === 1 ? one : many);
 export const clock = (ms) => { const s = Math.round(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };

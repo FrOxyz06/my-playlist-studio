@@ -10,7 +10,7 @@ import { renderGenres } from './genres.js';
 import { remindHome, renderHome } from './home.js';
 import { renderListening } from './listening.js';
 import * as store from './store.js';
-import { deleteEverything, renderSettings } from './settings.js';
+import { deleteEverything, finishDeleting, renderSettings } from './settings.js';
 import { askOnline, enrich } from './lookups.js';
 import { back, canGoBack, go, onRoute, refresh, startOver } from './route.js';
 import { openSearch } from './search.js';
@@ -43,7 +43,7 @@ const isWelcome = (view, id) => !state.summary.ready && !id && !WAITING[view] &&
 /** Pages to draw again when lookups go on or off. The first screen shows nothing from outside, and someone may be typing there. */
 const hasPictures = (view, id) => ['home', 'artist', 'genres', 'listening'].includes(view) && !isWelcome(view, id) && !isWaiting(view, id);
 function drawPage(view, id, returning) {
-  if (view === 'settings') return renderSettings(main, { id, returning, importFiles, go });
+  if (view === 'settings') return renderSettings(main, { id, returning, importFiles, moveOver, go });
   if (isWaiting(view, id)) return renderWaiting(main, view, WAITING[view], { importHistory });
   if (isWelcome(view, id)) return renderWelcome(main, { importHistory, trySample });
   if (view === 'home') return renderHome(main, { importHistory });
@@ -150,6 +150,14 @@ async function blend(text) {
 }
 export const openShared = async () => openFiles(await pickFile('.json'), { shared: true });
 
+/** For the first history here. A playlist made before there was any is kept, and a new one starts from that history. */
+async function keepEarlier() {
+  state.draft = null; await loadPlaylists();
+  const kept = state.draft?.tracks.length ? await keep(state.draft) : null;
+  state.draft = null;
+  return kept;
+}
+const nowKept = (kept) => (kept ? ` “${kept.name}” is now in your kept playlists.` : '');
 let importing = false;
 async function importFiles(files) {
   if (!files.length || importing) return;
@@ -162,28 +170,35 @@ async function importFiles(files) {
       return void problemSheet('No listening history found', result.notes); // what was here, sample or history, stays
     }
     const first = !state.summary.ready || state.summary.sample;
-    let kept = null;
     setSummary(result);
-    if (first) {
-      state.draft = null; await loadPlaylists();
-      // A playlist made before there was any history is kept, and a new one starts from what was imported.
-      if (state.draft?.tracks.length) kept = await keep(state.draft);
-      state.draft = null;
-    }
+    const kept = first ? await keepEarlier() : null;
     // More history means a better playlist, unless someone has already arranged this one by hand.
     if (result.added && state.draft && !state.draft.tracks.some((t) => t.locked)) state.draft.tracks = [];
     startOver('home');
-    toast((result.added ? `Added ${plural(result.added, 'play')}, back to ${day(result.first)}.` + (result.duplicates ? ` ${number(result.duplicates)} were already here.` : '') : 'You already had all of these plays.')
-      + (kept ? ` “${kept.name}” is now in your kept playlists.` : ''), result.canUndo ? { label: 'Undo', run: undoImport } : undefined);
+    toast((result.added ? `Added ${plural(result.added, 'play')}, back to ${day(result.first)}.` + (result.duplicates ? ` ${number(result.duplicates)} were already here.` : '') : 'You already had all of these plays.') + nowKept(kept),
+      result.canUndo ? { label: 'Undo', run: undoImport } : undefined);
     if (result.notes.length) problemSheet('Some files were skipped', result.notes);
     if (first && !online.asked()) askOnline(); else enrich();
   } catch (error) { importing = false; s.close(); problemSheet('The import did not finish', [error.message]); } finally { importing = false; state.busy--; }
 }
 async function undoImport() {
-  setSummary(await ask('undoImport'));
+  try { setSummary(await working(() => ask('undoImport'))); } catch (error) {
+    return toast('Those plays are still here. ' + error.message, { label: 'Try again', run: undoImport });
+  }
   if (state.draft && !state.draft.tracks.some((t) => t.locked)) state.draft.tracks = [];
   startOver('home'); toast('Those plays were taken out again.');
 }
+/** What version 1 left could not be read at the start. Asked for by hand, so it never joins another history by itself. */
+async function moveOver() {
+  const first = !state.summary.ready;
+  let summary;
+  try { summary = await working(() => ask('moveOver')); } catch { return cannotMove(); }
+  setSummary(summary);
+  const kept = first && summary.ready ? await keepEarlier() : null;
+  if (summary.migrated) { startOver('home'); enrich(); } else refresh();
+  toast(summary.migrated ? `Moved ${plural(summary.migrated, 'play')} over from your earlier version.` + nowKept(kept) : 'Your earlier version has nothing that is not here already.');
+}
+const cannotMove = () => toast('The history of your earlier version could not be read. It was not deleted.', { label: 'Try again', run: moveOver });
 const problemSheet = (title, notes, hint = 'Playlist Studio reads files named StreamingHistory or Streaming_History, or the ZIP that Spotify sends.') => sheet(title, [h('ul', { class: 'list' }, notes.map((n) => h('li', {}, h('span', { class: 'wrap' }, n)))), hint && h('p', { class: 'hint' }, hint)]);
 
 const KEYS = [['Ctrl K', 'Search and commands'], ['Ctrl F', 'Find in this playlist'], ['Ctrl 1 to Ctrl 4', 'Home, make a playlist, artists and genres, your listening'], ['Alt Left', 'Back to the page before'], ['Ctrl ,', 'Settings'], ['Ctrl Z', 'Undo the last change to a playlist'], ['Up, Down', 'Move through songs'], ['Ctrl or Shift click, Ctrl A', 'Choose several songs'], ['L', 'Lock a song in place'], ['S', 'Swap a song'], ['Delete', 'Remove a song'], ['Alt Up, Alt Down', 'Move a song'], ['Enter', 'Open a song’s menu']];
@@ -261,6 +276,8 @@ async function start() {
     if (!early) await loadPlaylists();
     if (!early || summary.plays !== early.plays) startOver(summary.ready ? 'home' : 'make');
     if (summary.migrated) { toast(`Moved ${plural(summary.migrated, 'play')} over from your earlier version.`); if (!online.asked()) askOnline(); }
+    else if (summary.unmoved) cannotMove();
+    if (summary.left) finishDeleting(); // the rest of what was to be deleted before the app was closed
   } catch (error) { main.replaceChildren(h('div', { class: 'welcome' }, h('div', {}, h('h1', {}, 'Your library could not be opened'), h('p', { class: 'lead' }, error.message + ' Nothing has been deleted.')), h('div', { class: 'row' }, button('Try again', () => location.reload(), { kind: 'primary' }), button('Delete everything', () => confirmSheet('Start over with an empty library?', 'This deletes the listening history, kept playlists and taste settings on this computer. You can import your history again afterwards.', 'Delete everything', () => deleteEverything(go)), { kind: 'danger' })))); return; }
   await session;
   await welcomeBack(problem, signedIn);

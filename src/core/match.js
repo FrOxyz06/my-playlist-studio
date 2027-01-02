@@ -1,4 +1,4 @@
-import { EDITION, FEATURE, fold, isTrackUri, songKey, splitTitle, squash, words } from './text.js';
+import { EDITION, FEATURE, fold, isTrackUri, splitTitle, squash, words } from './text.js';
 
 const overlap = (wanted, found) => { const set = new Set(found); return wanted.length ? wanted.filter((w) => set.has(w)).length / wanted.length : 0; };
 
@@ -206,6 +206,3 @@ export function forgetOldDetails(match, now = Date.now()) {
 }
 /** Matches saved before versions had their own field say it in their notes. */
 export const versionNoted = ({ other, notes = [] }) => other ?? /^(?:Looks like an?|Not the) (.+) version$/.exec(notes.find((n) => / version$/.test(n)) || '')?.[1] ?? null;
-
-/** Matches are remembered per song, so a second transfer costs no search quota. */
-export const matchKey = (song) => songKey(song.artist, song.title);

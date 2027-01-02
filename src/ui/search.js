@@ -1,6 +1,6 @@
 import { genreTitle } from '../core/portrait.js';
 import { tellApart } from './shelf-names.js';
-import { inOrder } from './answers.js';
+import { firstMarked, inOrder, nextMarked, showMarked } from './answers.js';
 import { importHistory, openShared, shortcuts, switchTheme } from './app.js';
 import { art, playlistArt } from './covers.js';
 import { face, visit } from './face.js';
@@ -43,16 +43,7 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
   const dialog = h('dialog', { class: 'palette', 'aria-label': title }, h('div', { class: 'palette-field' }, icon('search'), input), list);
   let items = [], active = 0, run = 0, wanted = false; // `wanted`: Enter was pressed while better answers may be on their way
 
-  const mark = (n) => {
-    active = n;
-    input.removeAttribute('aria-activedescendant');
-    [...list.querySelectorAll('.result')].forEach((node, i) => {
-      node.setAttribute('aria-selected', String(i === n));
-      if (i !== n) return;
-      node.scrollIntoView({ block: 'nearest' });
-      input.setAttribute('aria-activedescendant', node.id);
-    });
-  };
+  const mark = (n) => { active = n; showMarked(input, list, n); };
   const choose = (item) => { dialog.close(); item.run(); };
 
   async function show() {
@@ -63,7 +54,7 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
     const again = () => openSearch({ title, songsOnly, pick, query: input.value.trim() });
     const more = everywhere(query, found.songs, late, again);
     draw(query, found, ['', more.offer ? [more.offer] : []], more.waiting || more.hint, !!more.offer);
-    mark(more.waiting && (!items.length || items[0].near) ? -1 : items.length ? 0 : -1); // a guess is not marked before the rest is here
+    mark(firstMarked(items, more.waiting));
     const { found: others, problem } = await more.result;
     if (mine !== run || !more.waiting) return;
     const chosen = items[active]; // what is marked stays marked where it lands, so Enter never takes something else
@@ -85,8 +76,7 @@ export function openSearch({ title = 'Search', songsOnly = false, pick = null, q
 
   input.addEventListener('input', show);
   dialog.addEventListener('keydown', (e) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (step && items.length) { e.preventDefault(); mark(active < 0 && step < 0 ? items.length - 1 : (active + step + items.length) % items.length); }
+    if (/^Arrow(Down|Up)$/.test(e.key) && items.length) { e.preventDefault(); mark(nextMarked(e.key, active, items.length)); }
     if (e.key === 'Enter') { e.preventDefault(); if (items[active]) choose(items[active]); else wanted = true; }
   });
   dialog.addEventListener('mousedown', (e) => { if (e.target === dialog) dialog.close(); });

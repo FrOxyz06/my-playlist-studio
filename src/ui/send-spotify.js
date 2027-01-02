@@ -1,7 +1,7 @@
 import { spotifyUrl } from '../core/share.js';
 import { button, field, h, link, plural, segmented, sheet } from './kit.js';
 import { againButtons, bar, changedThere, finished, goneThere, missingSongs, outcome, overlap, problem } from './send-parts.js';
-import { bus, changed, desktop, online, persist, spotify, working } from './state.js';
+import { bus, desktop, online, persist, spotify, working } from './state.js';
 
 /** A free second source of track links, for songs Spotify's own search does not find. */
 async function lookup({ artist, title }) {
@@ -96,7 +96,6 @@ export function sendToSpotify(playlist, save) {
   }
 
   function done(result, missing, mode = null) {
-    changed('sent');
     const left = new Set(missing), total = playlist.tracks.length;
     /** One click: the chosen version takes the song's place, here and in the playlist on Spotify. */
     const take = (song, uri) => () => working(async () => {

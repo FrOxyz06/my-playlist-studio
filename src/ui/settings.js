@@ -1,22 +1,23 @@
 import { spotifyMark } from './brand.js';
 import { artistName } from './face.js';
 import {
-  button, confirmSheet, day, download, field, fill, h, icon, iconButton, keepFocus, link, menu, number, pickFile, plural, segmented, sheet, toast, toggle,
+  button, confirmSheet, day, download, field, fill, h, icon, iconButton, keepFocus, link, menu, pickFile, plural, segmented, sheet, toast, toggle,
 } from './kit.js';
 import { SENT } from './lookups.js';
+import { refresh } from './route.js';
 import { problem } from './send-parts.js';
 import { chooseClient, connectButton, setupSteps, youtube, youtubeSignIn } from './send.js';
-import { ask, bus, changed, desktop, forgetSaves, forgetSent, loadPlaylists, online, recentStarts, setSummary, spotify, state, working } from './state.js';
+import { ask, bus, changed, desktop, flushAll, forgetSaves, forgetSent, loadPlaylists, online, recentStarts, setSummary, spotify, state, working } from './state.js';
 
 const SECTIONS = [['accounts', 'Accounts', accounts], ['lookups', 'Online lookups', lookups], ['history', 'Your history', history],
   ['taste', 'Your taste', taste], ['appearance', 'Appearance', appearance], ['about', 'About', about], ['delete', 'Start over', removal]];
 let follow = null; // hears of accounts changed elsewhere, for the page on screen only
 
 /** One page of settings. `id` is the section to start at. */
-export function renderSettings(main, { id, returning, importFiles, go }) {
-  const parts = SECTIONS.filter(([name]) => state.summary.ready || (name === 'taste' ? putAside().length : name === 'delete' ? state.playlists.length || state.draft : true)).map(([name, title, make]) => {
+export function renderSettings(main, { id, returning, importFiles, moveOver, go }) {
+  const parts = SECTIONS.filter(([name]) => state.summary.ready || (name === 'taste' ? putAside().length : name === 'delete' ? state.playlists.length || state.draft || state.summary.left : true)).map(([name, title, make]) => {
     const body = h('div', { class: 'setting-list' }), node = h('section', { dataset: { name } }, h('h2', { tabIndex: -1 }, title), body);
-    return { name, title, node, draw: () => make(body, { importFiles, go }) };
+    return { name, title, node, draw: () => make(body, { importFiles, moveOver, go }) };
   });
   const list = h('nav', { class: 'settings-nav', 'aria-label': 'Settings' }, parts.map(({ name, title }) =>
     h('button', { type: 'button', dataset: { name }, onClick: () => open(name) }, title)));
@@ -80,7 +81,7 @@ async function leave(step) {
   try { await step; await forgetSent(); return true; } catch (error) { fail(error); } finally { done(); }
 }
 async function spotifyAccounts() {
-  const list = await spotify.accounts().catch(() => []), me = spotify.connected() && spotify.profile(),
+  const list = await spotify.accounts().catch((error) => { fail(error); return []; }), me = spotify.connected() && spotify.profile(),
     connect = (options) => spotify.connect(options).catch(fail);
   const ownApp = { label: 'Use your own Spotify app', glyph: 'settings', run: ownClient };
   const others = list.filter((a) => !a.active);
@@ -120,7 +121,7 @@ function ownClient() {
 async function youtubeAccount(draw) {
   const base = { glyph: 'play', name: 'YouTube', state: 'Not connected' };
   if (!desktop) return service({ ...base, about: 'Available in the Windows app.' });
-  const s = await youtube('status').catch(() => ({}));
+  const s = await youtube('status').catch((error) => { fail(error); return {}; });
   const replace = { label: 'Replace the key', glyph: 'file', run: async () => {
     try { if (await chooseClient()) draw(); } catch (error) { fail(error); }
   } };
@@ -183,13 +184,14 @@ function lastfmKey(draw) {
 }
 
 /* What the app knows */
-function history(node, { importFiles }) {
+function history(node, { importFiles, moveOver }) {
   const { summary } = state;
   fill(node, setting(!summary.ready ? 'Nothing imported yet' : summary.sample ? 'A made-up listener' : plural(summary.plays, 'play'),
     !summary.ready ? 'Bring the file Spotify sends you.' : summary.sample ? 'Import your own history to replace it.'
       : `From ${day(summary.first)} to ${day(summary.last)}, stored on this computer.`,
     button(summary.ready && !summary.sample ? 'Import more' : 'Import history',
-      async () => importFiles(await pickFile('.json,.zip', { multiple: true })), { glyph: 'upload' })));
+      async () => importFiles(await pickFile('.json,.zip', { multiple: true })), { glyph: 'upload' })),
+    summary.unmoved && !summary.sample && setting('From your earlier version', 'Its history could not be read, so it is not here yet. Nothing of it was deleted.', button('Try again', moveOver)));
 }
 /** Everything the person does not want suggested, in lists. */
 const putAside = () => [['Never suggest these songs', 'never', 'songs'], ['Never suggest these artists', 'never', 'artists'],
@@ -233,7 +235,11 @@ function removal(node, { go }) {
     return fill(node, setting('This is the sample', 'Your own playlists and settings are kept, and come back when you close it.', button('Close the sample', () => (made
       ? confirmSheet('Close the sample?', `The ${plural(made, 'playlist')} you kept in it will be gone. Your own playlists stay.`, 'Close the sample', close) : close()))));
   }
-  fill(node, setting('An empty app again', 'Your history, kept playlists, taste and saved lookups, removed from this computer.',
+  const { left } = state.summary;
+  fill(node, left && setting('Not everything is gone yet', `Still on this computer: ${leftNames(left)}.`,
+    button('Delete the rest', finishDeleting, { kind: 'danger' })),
+  (plays || state.playlists.length || state.draft || !left) && setting('An empty app again',
+    'Your history, kept playlists, taste and saved lookups, removed from this computer.',
     button('Delete everything', () => confirmSheet('Delete your history and playlists?',
       `This removes ${plays ? plural(plays, 'play') + ', ' : ''}your ${plural(state.playlists.length, 'kept playlist')}, all taste settings and saved lookups from this computer. `
       + 'It cannot be undone. Playlists already on Spotify or YouTube stay there.', 'Delete everything', () => deleteEverything(go)),
@@ -246,15 +252,37 @@ async function closeSample(go) {
   await loadPlaylists();
   go('home');
 }
+/**
+ * The library goes first, in one step: when that fails nothing was deleted and everything stays on screen. What is kept elsewhere follows,
+ * and whatever is left of that can be tried again, also after a restart.
+ */
 export async function deleteEverything(go) {
   if (state.busy) return toast('Finish the current import or save first.');
   if (state.summary.sample) return closeSample(go);
-  forgetSaves(); state.draft = null; recentStarts.clear();
-  try {
-    setSummary(await ask('clear'));
-    localStorage.removeItem('studio-recent-recommendations'); // left by version 1
-    await fetch('/api/lookups', { method: 'DELETE', headers: { 'Content-Type': 'application/json' } });
-    await desktop?.forget(); // cover images kept by the browser engine, and the last YouTube save
-  } catch (error) { toast('Not everything could be deleted. ' + error.message); }
-  state.playlists = []; changed('playlists'); go('make');
+  flushAll(); // so that nothing typed a moment ago is stored afterwards, or lost when this fails
+  try { setSummary(await working(() => ask('clear', { also: ['lookups', ...(desktop ? ['computer'] : [])] }))); } catch (error) {
+    return toast('Nothing was deleted. ' + error.message, { label: 'Try again', run: () => deleteEverything(go) });
+  }
+  forgetSaves(); state.draft = null; state.playlists = []; recentStarts.clear();
+  localStorage.removeItem('studio-recent-recommendations'); // left by version 1
+  changed('playlists'); go('make'); // nothing on screen asks for the old covers any more
+  await finishDeleting();
+}
+/** What is not part of the library, and how it is deleted. */
+const ELSEWHERE = {
+  earlier: ['the history of your earlier version', () => {}], // the worker does that one
+  lookups: ['saved lookups', async () => {
+    const answer = await fetch('/api/lookups', { method: 'DELETE', headers: { 'Content-Type': 'application/json' } });
+    if (!answer.ok) throw new Error('The lookups could not be deleted.');
+  }],
+  computer: ['saved pictures and notes about YouTube playlists', async (at) => { if (!(await desktop.forget(at))) throw new Error('Something could not be deleted.'); }],
+};
+const leftNames = ({ parts }) => new Intl.ListFormat('en').format(parts.map((part) => ELSEWHERE[part][0]));
+/** Delete what is left, each part whatever happens to the others. Only what is really gone is crossed off. */
+export async function finishDeleting() {
+  if (!state.summary.left) return;
+  const { at, parts } = state.summary.left;
+  await working(() => Promise.allSettled(parts.map(async (part) => { await ELSEWHERE[part][1](at); setSummary(await ask('gone', { part })); })));
+  if (state.summary.left) toast(`Not everything could be deleted. Still on this computer: ${leftNames(state.summary.left)}.`, { label: 'Try again', run: finishDeleting });
+  if (state.view === 'settings') refresh();
 }

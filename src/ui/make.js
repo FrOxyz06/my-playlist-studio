@@ -5,7 +5,7 @@ import { artistKey, fold, songKey } from '../core/text.js';
 import { button, clock, download, duration, h, icon, iconButton, keepFocus, menu, plural, popover, segmented, select, field, toast } from './kit.js';
 import { addPlaylist, ask, catalog, colorOf, keep, nameFor, newRecipe, online, periodName, periodSelect, recentStarts, removePlaylist, saveSoon, state } from './state.js';
 import { fewOwn, widen } from './advice.js';
-import { inOrder, performers } from './answers.js';
+import { firstMarked, inOrder, nextMarked, performers, showMarked } from './answers.js';
 import { reach, waves } from './backdrop.js';
 import { art } from './covers.js';
 import { artistName, visit } from './face.js';
@@ -255,7 +255,7 @@ export function startField(recipe = current().recipe, pick = null) {
     recentStarts.add(item.seed);
     quietly(() => update({ seeds: [...recipe.seeds, item.seed].slice(-6), friend: undefined }));
   };
-  const mark = (next) => { active = next; input.removeAttribute('aria-activedescendant'); [...results.querySelectorAll('[role=option]')].forEach((node, i) => { node.setAttribute('aria-selected', String(i === active)); if (i === active) { node.scrollIntoView({ block: 'nearest' }); input.setAttribute('aria-activedescendant', node.id); } }); };
+  const mark = (n) => { active = n; showMarked(input, results, n); };
   const option = (item, i) => h('div', { class: 'result', role: 'option', id: 'start-' + i, 'aria-selected': 'false', onMousedown: (e) => { e.preventDefault(); choose(item); } }, item.seed?.type === 'song' ? art(item.seed, { wait: input.value.trim() ? 400 : 0 }) : icon(item.glyph), h('span', {}, h('b', {}, item.title), h('small', {}, item.detail)), item.plays ? h('em', { class: 'figures' }, plural(item.plays, 'play')) : h('span', {}));
   function draw(groups, waiting) {
     let n = 0;
@@ -282,7 +282,7 @@ export function startField(recipe = current().recipe, pick = null) {
     const more = everywhere(query, songs, late, () => { input.focus(); show(); });
     const nothing = more.offer ? more.hint : mine[1].length ? '' : known ? 'Nothing in your history matches “' + query + '”.' : 'Keep typing the name of a song';
     draw([...inOrder(query, mine), ['', more.offer ? [more.offer] : []]], more.waiting || nothing);
-    mark(more.waiting && (!items.length || items[0].near) ? -1 : items.length ? 0 : -1); // a guess is not marked before the rest is here
+    mark(firstMarked(items, more.waiting));
     const { found, problem } = await more.result;
     if (late() || more.offer || !more.waiting) return;
     const chosen = items[active]; // what is marked stays marked where it lands, so Enter never takes something else
@@ -295,7 +295,7 @@ export function startField(recipe = current().recipe, pick = null) {
   input.addEventListener('input', show); input.addEventListener('focus', () => { if (!quiet) show(); }); input.addEventListener('blur', close);
   input.addEventListener('click', () => { if (results.hidden) show(); });
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (results.hidden) show(); else if (items.length) mark(active < 0 && e.key === 'ArrowUp' ? items.length - 1 : (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (results.hidden) show(); else if (items.length) mark(nextMarked(e.key, active, items.length)); }
     else if (e.key === 'Enter' && !results.hidden && (items[active] || input.value.trim())) { e.preventDefault(); if (items[active]) choose(items[active]); else wanted = true; }
     else if (e.key === 'Escape') { if (!results.hidden) { e.stopPropagation(); close(); } }
     else if (e.key === 'Backspace' && !input.value && recipe.seeds.length) drop(recipe.seeds.at(-1));

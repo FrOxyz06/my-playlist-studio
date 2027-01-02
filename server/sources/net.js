@@ -80,8 +80,8 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
     if (less) stop();
   }
   const sleep = (ms, signal) => new Promise((r) => {
-    const timer = setTimeout(r, ms);
-    signal.addEventListener('abort', () => { clearTimeout(timer); r(); }, { once: true });
+    const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); r(); }, timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
   });
 
   const rests = () => (resting ??= fs.readFile(restFile, 'utf8').then((text) => new Map(Object.entries(JSON.parse(text))), () => new Map()));
@@ -116,13 +116,14 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
         line.at = performance.now() + (pace[host] ?? 300);
         const mine = alone ? {} : null; // whose turn it is. It ends once, also when everything is given up
         line.busy = mine;
-        const over = () => { if (mine && line.busy === mine) { line.busy = null; next(); } };
+        const over = () => { first.signal.removeEventListener('abort', over); if (mine && line.busy === mine) { line.busy = null; next(); } };
         if (mine) first.signal.addEventListener('abort', over, { once: true });
         first.go(over); next();
       }, Math.max(0, Math.max(line.at, chosen().from) - performance.now()));
     };
     return new Promise((go) => {
-      const mine = { rank, go, signal, from: alone && rank > RANK.page ? performance.now() + GRACE : 0 };
+      // The signal lives as long as lookups are on, so nobody who had their turn stays on its list.
+      const mine = { rank, signal, go: (over) => { signal.removeEventListener('abort', leave); go(over); }, from: alone && rank > RANK.page ? performance.now() + GRACE : 0 };
       const leave = () => { const i = line.waiting.indexOf(mine); if (i >= 0) line.waiting.splice(i, 1); go(); };
       signal.addEventListener('abort', leave, { once: true });
       line.waiting.push(mine);
@@ -261,9 +262,11 @@ export function createNet({ cacheDir, fetch: request = globalThis.fetch, pace = 
       if (!oneByOne || !asking) timer ??= setTimeout(send, wait);
     });
   }
-  async function clear() {
+  /** Give everything up and empty the cache. `settled` waits for what is still being written by others. */
+  async function clear(settled = async () => {}) {
     await Promise.allSettled(stop());
-    await fs.rm(cacheDir, { recursive: true, force: true });
+    await settled();
+    await fs.rm(cacheDir, { recursive: true, force: true, maxRetries: 3 }); // on Windows a file that is just being read stays a moment
     await keepRests(await rests()); // emptying the cache is no reason to ask a resting service again
   }
   /** Forget that a host said no, because the reason is gone. */

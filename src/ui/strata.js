@@ -50,16 +50,14 @@ export function strata(data, { height = 150, period = null, onPeriod = () => {},
   /** Name a band only where it is truly thick enough to hold the name. */
   function label(layer, upper, lower, width, px) {
     const step = width / Math.max(1, count - 1), needed = layer.artist.length * 6.6 + 14, span = Math.ceil(needed / step / 2);
-    let best = -1, room = 0;
+    let best = -1, room = 0, middle = 0;
     for (let i = span; i < count - span; i++) {
       let low = Infinity, top = -Infinity;
       for (let j = i - span; j <= i + span; j++) { low = Math.min(low, lower[j]); top = Math.max(top, upper[j]); }
-      if (low - top > room) { room = low - top; best = i; }
+      if (low - top > room) { room = low - top; best = i; middle = (low + top) / 2; }
     }
     if (room < 15) return;
-    let low = Infinity, high = -Infinity;
-    for (let j = best - span; j <= best + span; j++) { low = Math.min(low, lower[j]); high = Math.max(high, upper[j]); }
-    labels.append(h('span', { vars: { '--x': px(best) + 'px', '--y': (low + high) / 2 + 'px' } }, layer.artist));
+    labels.append(h('span', { vars: { '--x': px(best) + 'px', '--y': middle + 'px' } }, layer.artist));
   }
   function ticks(width) {
     const months = (end - start) / (30.4 * 86400000), step = [1, 2, 3, 6, 12, 24].find((m) => (width / months) * m > 74) || 36, d = new Date(start);

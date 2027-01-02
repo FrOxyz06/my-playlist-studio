@@ -20,7 +20,7 @@ worker.onmessage = ({ data }) => {
 worker.onerror = () => { for (const call of waiting.values()) call.reject(new Error('Playlist Studio’s engine stopped. Restart the app.')); waiting.clear(); };
 // Requests that store something. The window waits for these before it closes; anything else may be cut short.
 const WRITES = new Set(['savePlaylist', 'deletePlaylist', 'shown', 'feedback', 'takeBack', 'taste', 'setGenres', 'importGenres', 'saveMatch',
-  'import', 'undoImport', 'clear']), writing = new Set();
+  'import', 'moveOver', 'undoImport', 'clear', 'gone']), writing = new Set();
 export function ask(action, value, onProgress) {
   const answer = new Promise((resolve, reject) => {
     const id = ++nextId;
@@ -181,7 +181,7 @@ function flush(id) {
   persist(playlist).then(() => { if (id !== 'draft') changed('playlists'); }, (error) => onError?.(error));
 }
 export const forgetSaves = (ids = [...waitingToSave.keys()]) => { for (const id of ids) { clearTimeout(waitingToSave.get(id)?.timer); waitingToSave.delete(id); } };
-const flushAll = () => [...waitingToSave.keys()].forEach(flush);
+export const flushAll = () => [...waitingToSave.keys()].forEach(flush);
 addEventListener('pagehide', flushAll);
 if (desktop?.close) globalThis.close = () => { desktop.close(); }; // the page's own close would skip the step below
 /** The window is closing: finish what is being typed, then wait until everything is stored. */

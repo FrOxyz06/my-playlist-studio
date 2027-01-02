@@ -1,7 +1,7 @@
 import { a as an, confidence, MONTH, pickVideo, scoreVideo, usable, versionNoted } from '../core/match.js';
 import { button, field, h, icon, iconButton, link, plural, popover, segmented, sheet } from './kit.js';
 import { againButtons, bar, changedThere, finished, goneThere, missingSongs, outcome, outside, overlap, problem } from './send-parts.js';
-import { ask, changed, desktop, persist, state, working } from './state.js';
+import { ask, desktop, persist, state, working } from './state.js';
 import { setupSteps, youtube, youtubeSignIn } from './youtube-setup.js';
 
 const watch = (id) => 'https://www.youtube.com/watch?v=' + id;

@@ -254,8 +254,12 @@ function createYouTube({ fetch: request = globalThis.fetch, openExternal, store 
     if (key) await saving.setAside(key);
     return status();
   }
-  /** Forget every playlist saved from here, for "Delete everything". The playlists themselves stay on YouTube. */
-  async function forget() { await ready(); state.saved = {}; await persist(); }
+  /** Forget every playlist saved from here until `at`, for "Delete everything". The playlists themselves stay on YouTube. */
+  async function forget(at = Infinity) {
+    await ready();
+    state.saved = Object.fromEntries(Object.entries(state.saved).filter(([, record]) => record.at > at));
+    await persist();
+  }
 
   return { status, configure, connect, cancel: () => { cancelAuth?.(); return status(); }, disconnect, search, videos, lookup, save, resume, abandon, forget };
 }

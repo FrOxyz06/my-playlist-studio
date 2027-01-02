@@ -155,6 +155,24 @@ test('turning lookups off gives up queued requests and writes nothing more', asy
   const soFar = asked; await new Promise((r) => setTimeout(r, 120));
   assert.equal(asked, soFar); assert.ok(asked < 8); await assert.rejects(fs.access(cacheDir));
 });
+test('a picture that arrives while the cache is emptied does not stay in it', async () => {
+  const cacheDir = path.join(dir, 'c4b'), ID = '3'.repeat(8) + '-0000-0000-0000-000000000000', big = Buffer.alloc(1_500_000, 7);
+  const s = createSources({ cacheDir, pace: {}, fetch: async () => new Response(big, { headers: { 'Content-Type': 'image/jpeg' } }) });
+  for (const wait of [0, 2, 5, 10]) { const cover = s.albumCover(ID).catch(() => {}); await new Promise((r) => setTimeout(r, wait)); await s.clearCache(); await cover; await assert.rejects(fs.access(cacheDir), 'after ' + wait + ' ms'); }
+});
+test('while saved lookups are deleted nobody can ask for new ones, and a failure is not called a success', async () => {
+  let done, fails = false; const asked = [];
+  const own = createServer({ dataDir: dir, fetch: async () => { throw new Error('no network here'); }, sources: { agree() {}, stop() {}, genres: async () => { asked.push(1); return []; }, clearCache: () => (fails ? Promise.reject(new Error('EBUSY')) : new Promise((r) => { done = r; })) } });
+  await new Promise((r) => own.listen(0, '127.0.0.1', r));
+  const ask = (route, method, body) => new Promise((resolve, reject) => { const req = http.request({ port: own.address().port, host: '127.0.0.1', path: route, method, headers: { Host: HOST, Origin: ORIGIN, 'Content-Type': 'application/json' } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); }); req.on('error', reject); req.end(body); });
+  const genres = () => ask('/api/genres', 'POST', JSON.stringify({ artists: [{ name: 'A', songs: ['B'] }] }));
+  try {
+    await ask('/api/lookups?on=1', 'POST'); assert.equal(await genres(), 200);
+    const deleting = ask('/api/lookups', 'DELETE'); while (!done) await new Promise((r) => setTimeout(r, 2));
+    assert.equal(await genres(), 403); assert.equal(asked.length, 1); done(); assert.equal(await deleting, 200); assert.equal(await genres(), 200);
+    fails = true; assert.equal(await ask('/api/lookups', 'DELETE'), 500); assert.equal(await genres(), 200, 'and lookups go on');
+  } finally { own.close(); }
+});
 test('covers come from Spotify in one request for the whole list, and from the free archive only when asked', async () => {
   const cacheDir = path.join(dir, 'c8'), calls = [], ID = (i) => String(i).padStart(22, 'x'), picture = (text) => new Response(text, { headers: { 'Content-Type': 'image/jpeg' } });
   let host = 'https://image-cdn-ak.spotifycdn.com/';

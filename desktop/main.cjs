@@ -2,6 +2,7 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, screen, session: sessions, shell } = require('electron');
 const crypto = require('node:crypto'), fs = require('node:fs/promises'), path = require('node:path');
 const log = require('electron-log/main');
+const { createVault } = require('./vault.cjs');
 
 const ORIGIN = 'http://127.0.0.1:8791';
 const CHROME = { dark: { color: '#1C1A21', symbolColor: '#EDEAF2' }, light: { color: '#E9E7EE', symbolColor: '#211E29' } };
@@ -17,22 +18,7 @@ else {
   });
 }
 
-/** One small encrypted JSON file. Writes are queued and atomic, so a crash cannot leave half a token behind. */
-function vault(file) {
-  let queue = Promise.resolve();
-  const run = (task) => { const result = queue.then(task); queue = result.catch(() => {}); return result; };
-  return {
-    load: () => run(async () => {
-      try { return JSON.parse(safeStorage.decryptString(await fs.readFile(file))); } catch (error) { if (error.code === 'ENOENT') return null; throw new Error('Saved sign-in details could not be read. Connect again.'); }
-    }),
-    save: (value) => run(async () => {
-      if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows secure storage is unavailable, so sign-in cannot be saved.');
-      await fs.writeFile(file + '.tmp', safeStorage.encryptString(JSON.stringify(value)));
-      await fs.rename(file + '.tmp', file);
-    }),
-    clear: () => run(() => fs.rm(file, { force: true })),
-  };
-}
+const vault = (file) => createVault(file, { safeStorage, warn: (text) => log.warn(text, path.basename(file)) });
 
 function handle(channel, run) {
   ipcMain.handle(channel, (event, ...args) => {
@@ -54,7 +40,7 @@ async function start() {
   const spotify = createSpotifySession({
     fetch: (url, options) => net.fetch(url, { ...options, credentials: 'omit', redirect: 'error' }),
     open: (url) => shell.openExternal(url),
-    store: { load: () => session.load().catch(() => null), save: session.save, clear: session.clear, loadAccounts: () => accounts.load().catch(() => null), saveAccounts: accounts.save, loadPending: () => pending, savePending: (value) => { pending = value; } },
+    store: { load: session.load, save: session.save, clear: session.clear, loadAccounts: accounts.load, saveAccounts: (list) => (list.length ? accounts.save(list) : accounts.clear()), loadPending: () => pending, savePending: (value) => { pending = value; } },
   });
   handle('spotify', async (action, value) => {
     if (!SPOTIFY_ACTIONS.includes(action)) return { ok: false, error: 'Unknown Spotify step.' };
@@ -65,7 +51,7 @@ async function start() {
   const store = vault(at('youtube.bin')), oldClient = vault(at('youtube-client.bin'));
   const youtube = require('./youtube.cjs').createYouTube({
     openExternal: (url) => shell.openExternal(url),
-    store: { load: async () => (await store.load().catch(() => null)) || { config: await oldClient.load().catch(() => null) }, save: store.save },
+    store: { load: async () => (await store.load()) || { config: await oldClient.load() }, save: store.save },
     onProgress: (value) => { if (window && !window.isDestroyed()) window.webContents.send('youtube:progress', value); },
   });
   setInterval(() => youtube.status().catch(() => {}), 6 * 3600000).unref(); // also drops what may no longer be kept
@@ -78,7 +64,13 @@ async function start() {
   handle('open', (url) => external(url));
   handle('open:website', (url) => external(url, true));
   const lookups = require('./lookups.cjs').createLookups(sessions);
-  handle('data:forget', async () => { await youtube.forget(); await window.webContents.session.clearCache(); await lookups.forget(); });
+  /** What "Delete everything" means outside the library. One part that fails does not keep the others. */
+  handle('data:forget', async (at) => {
+    const parts = [youtube.forget(Number.isFinite(at) ? at : undefined), window.webContents.session.clearCache(), lookups.forget()];
+    const failed = (await Promise.allSettled(parts)).filter((r) => r.status === 'rejected');
+    for (const { reason } of failed) log.error('Could not forget', reason?.code || reason?.message);
+    return !failed.length;
+  });
 
   // Other programs on this computer can reach the local server too. Only this window knows the secret it asks for.
   const { createServer } = await import('../server/server.js'), secret = crypto.randomBytes(32).toString('base64url');

@@ -117,3 +117,36 @@ test('a library saved under older rules is brought up to date once', () => {
   const fixed = refresh(library);
   assert.deepEqual(fixed.tracks.map((t) => t.key), [songKey('A', 'One'), songKey('A', 'Two')]); assert.equal(fixed.song.length, 2);
 });
+
+/* The same play or another one. The basic export knows the minute, the extended one the exact time. */
+const at = (time, ms = 2000, more = { skipped: true, reason_end: 'fwdbtn' }) => extended('A', 'One', '2026-01-02T' + time + 'Z', ms, more), rough = (time, ms = 2000) => basic('A', 'One', '2026-01-02 ' + time, ms);
+const join = (...imports) => imports.reduce((library, rows) => addPlays(library, parseRows(rows)).library, emptyLibrary());
+const times = (library) => [...library.date].map((d) => new Date(d).toISOString().slice(11, 19));
+
+test('two plays of a song within one minute are two plays when their exact times are known', () => {
+  const both = [at('03:04:10'), at('03:04:40')], first = addPlays(emptyLibrary(), parseRows(both));
+  assert.deepEqual([first.added, first.duplicates], [2, 0]); assert.deepEqual(times(first.library), ['03:04:10', '03:04:40']);
+  const again = addPlays(first.library, parseRows(both)); assert.deepEqual([again.added, again.duplicates], [0, 2], 'the same file brings nothing new');
+  assert.deepEqual(times(join([at('03:04:00'), at('03:04:20'), at('03:04:40'), at('03:04:40')])), ['03:04:00', '03:04:20', '03:04:40'], 'one of them on the minute');
+  assert.deepEqual(times(join([at('03:04:59'), at('03:05:00')])), ['03:04:59', '03:05:00']);
+});
+test('a play from the basic export is one of the exact ones, in whatever order they come', () => {
+  const exact = [at('03:04:10'), at('03:04:40')], minute = [rough('03:04')], all = ['03:04:10', '03:04:40'];
+  for (const library of [join(minute, exact), join(exact, minute), join([...minute, ...exact]), join([exact[0], ...minute, exact[1]]), join(minute, [exact[0]], minute, [exact[1]], minute, exact)]) {
+    assert.deepEqual(times(library), all); assert.deepEqual([...library.flags].map((f) => readFlag(f, 'skip')), [2, 2]); assert.equal(library.tracks[0].album, 'Album');
+  }
+  assert.equal(join(minute, minute).song.length, 1); assert.deepEqual(times(join(minute, [at('03:05:01')])), ['03:04:00', '03:05:01'], 'another minute is another play');
+  assert.equal(join(minute, [at('03:04:10', 2001)]).song.length, 2, 'another length too');
+});
+test('a library stored by an earlier version keeps its plays, and its export brings back what was merged', () => {
+  const stored = join([at('03:04:10')]), { added, library } = addPlays(structuredClone(stored), parseRows([at('03:04:10'), at('03:04:40')]));
+  assert.equal(added, 1); assert.deepEqual(times(library), ['03:04:10', '03:04:40']);
+  assert.equal(refresh(library), library); const moved = { ...library, tracks: library.tracks.map((t) => ({ ...t, key: 'older rule' })) };
+  assert.deepEqual(times(refresh(moved)), ['03:04:10', '03:04:40'], 'also when it is brought up to date');
+});
+test('plays from version 1 keep their exact times and are completed by the extended export', () => {
+  const old = (time, skipped) => ({ title: 'One', artist: 'A', ms: 2000, date: Date.parse('2026-01-02T' + time + 'Z'), skipped, uri: '' });
+  const { library } = fromLegacy({ plays: [old('03:04:10', true), old('03:04:40', false)] }); assert.equal(library.song.length, 2);
+  const more = addPlays(library, parseRows([at('03:04:10', 2000, { skipped: true, shuffle: true, reason_end: 'fwdbtn' }), at('03:04:40')])); assert.equal(more.added, 0);
+  assert.deepEqual([...more.library.flags].map((f) => [readFlag(f, 'skip'), readFlag(f, 'shuffle'), readFlag(f, 'end')]), [[2, 2, 2], [2, 0, 2]]);
+});

@@ -70,6 +70,7 @@ function publicFiles() {
  */
 export function createServer({ dataDir = path.join(root, '.data'), keys = fileKeys(path.join(dataDir, 'lastfm.local.json')), sources, secret = null, onCallback = null, fetch: request } = {}) {
   let allowed = false; // until the page says lookups are on
+  let emptying = 0; // while saved lookups are deleted, nobody may ask for new ones
   const files = publicFiles(), SECURITY = security(onCallback ? '' : ' https://accounts.spotify.com https://api.spotify.com');
   sources ??= createSources({ cacheDir: path.join(dataDir, 'lookups'), loadLastfmKey: keys.read, fetch: request });
 
@@ -99,16 +100,16 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
       }
       if (route === '/api/lookups' && ['DELETE', 'POST'].includes(req.method)) {
         if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');
-        if (req.method === 'DELETE') await sources.clearCache();
+        if (req.method === 'DELETE') { emptying++; try { await sources.clearCache(); } finally { emptying--; } }
         else { allowed = url.searchParams.get('on') === '1'; sources.agree(allowed && agreedTo(url.searchParams.get('terms'))); if (!allowed) sources.stop(); }
         return reply(200, {});
       }
       if (['/api/genres', '/api/prepare', '/api/ahead', '/api/areas'].includes(route)) {
         if (req.method !== 'POST') return send(405);
         if (req.headers.origin !== ORIGIN || req.headers['content-type'] !== 'application/json') return send(403, 'Not allowed');
-        if (!allowed) return send(403, 'Lookups are off.');
+        if (!allowed || emptying) return send(403, 'Lookups are off.');
         const body = await readBody(req, 200_000);
-        if (!allowed) return send(403, 'Lookups are off.'); // they may have been turned off while the question arrived
+        if (!allowed || emptying) return send(403, 'Lookups are off.'); // they may have been turned off while the question arrived
         if (route === '/api/prepare') {
           const songs = readSongs(body);
           if (songs) sources.prepare(songs).catch(() => {});
@@ -127,7 +128,7 @@ export function createServer({ dataDir = path.join(root, '.data'), keys = fileKe
       if (req.method !== 'GET') return send(405);
 
       if (route.startsWith('/api/')) {
-        if (!allowed) return send(403, 'Lookups are off.');
+        if (!allowed || emptying) return send(403, 'Lookups are off.');
         if (route === '/api/search') {
           const query = url.searchParams.get('q')?.trim();
           if (!query || query.length > 150) return reply(400, { error: 'Invalid search.' });

@@ -34,6 +34,7 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
 
   // Several accounts can be kept. Each keeps its own session and client.
   const locked = (task) => { const result = queue.then(task); queue = result.catch(() => {}); return result; };
+  /** Throws when they cannot be read. Nothing may be written on top of a list nobody has seen. */
   const readAccounts = async () => { const list = await store.loadAccounts(); return Array.isArray(list) ? list.filter((a) => typeof a?.profile?.id === 'string') : []; };
 
   /** What Spotify answered, on top of what was known about this sign-in. Spotify may replace the refresh token, which ends the old one. */
@@ -44,7 +45,7 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
   }
   /** Keep a session with its account in the list. An account that was forgotten in the meantime stays forgotten. */
   async function file(session) {
-    const list = await readAccounts(), entry = list.find((a) => a.profile.id === session.accountId);
+    const list = await readAccounts().catch(() => []), entry = list.find((a) => a.profile.id === session.accountId); // unread, the next `loadProfile` does it
     if (entry) { entry.session = session; await store.saveAccounts(list); }
   }
   async function remember(data, before, clientId) {
@@ -108,7 +109,7 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
         if (active.accountId) await locked(() => file(renewed(data, active)));
         throw otherAccount();
       })
-      .catch(async (error) => { if (error.expired && mine === turn) { await spent(active.accountId); await end(); } throw error; })
+      .catch(async (error) => { if (error.expired && mine === turn) { await spent(active.accountId).catch(() => {}); await end(); } throw error; })
       .finally(() => { if (refreshing?.task === task) refreshing = null; });
     refreshing = { turn: mine, task };
     return task;
@@ -142,7 +143,12 @@ export function createSpotifySession({ store, open, fetch: request = (...args) =
   /** Spotify refused this saved sign-in, so the account is listed as needing a new one. */
   const spent = (id) => locked(async () => { const list = await readAccounts(), entry = list.find((a) => a.profile.id === id); if (entry) { entry.session = null; await store.saveAccounts(list); } });
   /** Forget the sign-in and the account. Spotify's terms ask for that when someone disconnects. */
-  async function disconnect() { const id = tokens?.accountId; store.savePending(null); await end(); if (id) await removeAccount(id); }
+  async function disconnect() {
+    const id = tokens?.accountId;
+    store.savePending(null);
+    await end();
+    if (id) await removeAccount(id).catch((error) => { throw new Error('You are signed out, but this account is still in the list of saved ones. Choose Forget beside it. ' + error.message); });
+  }
 
   const tidy = (p) => ({ id: p.id, display_name: p.display_name || p.id, images: (p.images || []).filter((i) => trustedImage(i.url)).slice(0, 3) });
   async function loadProfile() {

@@ -6,7 +6,7 @@ import { REFUSED, alternatives, compose, resolveSong, wanted } from '../core/com
 import { anchors, collect, ENOUGH, mergeCandidates, songsBy } from '../core/discover.js';
 import { createEngine } from '../core/engine.js';
 import { fillGenres } from '../core/fill.js';
-import { addPlays, emptyLibrary, fromLegacy, refresh } from '../core/history.js';
+import { addPlays, emptyLibrary, fromLegacy, playsOf, refresh } from '../core/history.js';
 import { ideas, overview, suspects, timeline } from '../core/insights.js';
 import { artistStory, everyArtist, genreMap, genreStory, home, pictured, songOfTheDay } from '../core/portrait.js';
 import { sampleLibrary } from '../core/sample.js';
@@ -22,6 +22,8 @@ let shelves = {}; // what Home showed last
 let library = emptyLibrary(), engine = null, sample = false, genres = table(), autoGenres = table();
 const blankTaste = () => ({ songs: table(), artists: table(), shown: table(), names: table(), never: { songs: [], artists: [] }, muted: { songs: [], artists: [] } });
 let taste = blankTaste(), before = null; // the library as it was before the last import, for undo
+let left = null; // after "Delete everything": { at, parts } that are still to be deleted, kept in storage until they are gone
+let unmoved = false; // version 1's history could not be read, so it is still to be moved over
 let epoch = 0; // rises whenever the library is replaced, so late background answers can tell they are out of date
 let pools = new Map(), filling = {}; // who has been asked about for genres, in this library
 let lookups = false; // set by the page; nothing below may contact the network while this is off
@@ -49,10 +51,9 @@ function learn() {
 /** Without a history there is still a playlist to make: all of it new, around the songs that were chosen. */
 const bare = () => createEngine(emptyLibrary(), { feedback: taste, never: sets(taste.never) });
 const saveTaste = () => (sample ? null : store.put('kv', 'taste', taste));
-const saveLibrary = () => (sample ? null : store.put('kv', 'library', library));
 
 function summary() {
-  const said = { never: describeTaste('never'), muted: describeTaste('muted'), refused: refused() };
+  const said = { never: describeTaste('never'), muted: describeTaste('muted'), refused: refused(), left, unmoved };
   if (!engine) return { ready: false, ...said };
   const { profile } = engine;
   let artists = 0, songs = 0, hours = 0;
@@ -167,7 +168,7 @@ let searching = 0; // background lookups step aside while someone waits for new 
 /** Unheard songs for a recipe. Lists are fetched once per starting song and kept for the session. */
 async function discover(engine, recipe, report) {
   const chosen = recipe.seeds.some((s) => s.type !== 'genre'), starts = anchors(engine, recipe, chosen ? ENOUGH : 2 * ENOUGH);
-  const id = starts.map((a) => a.key ?? a.artist).join();
+  const id = starts.map((a) => a.key ?? a.artist).join(), plays = library, old = () => mine !== epoch || plays !== library; // an import adds songs that are then no longer new
   if (pools.get(id)?.until > Date.now()) return pools.get(id);
   const mine = epoch, limit = AbortSignal.timeout(PATIENCE), answers = new Map(), lists = [], queue = starts.filter((a) => a.title);
   let reached = false, found;
@@ -198,7 +199,7 @@ async function discover(engine, recipe, report) {
     }));
     found = await collect(queue, similar, { enough: chosen ? Infinity : ENOUGH, report });
   } finally { searching--; }
-  if (mine !== epoch) throw new Error('Your history changed. Try again.');
+  if (old()) throw new Error('Your history changed. Try again.');
   const { answered, asked, failed } = found, little = !chosen && answered < asked / 2 ? { answered, asked } : null;
   const pool = mergeCandidates(engine, [...lists, ...found.lists]);
   if (!pool.length && found.unsure) reached = false; // say so, and ask again next time
@@ -206,7 +207,7 @@ async function discover(engine, recipe, report) {
   // The service may take long to say where artists are from. A better order that comes late is there for the next list.
   const ordered = nearHome(pool, home, areasOf).then((better) => { result.pool = better; });
   await Promise.race([ordered, new Promise((r) => setTimeout(r, SHORT_WAIT))]);
-  if (mine !== epoch) throw new Error('Your history changed. Try again.');
+  if (old()) throw new Error('Your history changed. Try again.');
   if (reached) { if (pools.size > 20) pools.delete(pools.keys().next().value); pools.set(id, result); }
   return result;
 }
@@ -261,15 +262,30 @@ function testMonths(library) {
 }
 
 /** Keep the summary for the next start, so the window can show the last playlist before the history has been read. */
-function remembered() {
-  const now = summary();
+function remembered(now = summary()) {
   if (!sample) store.put('kv', 'opening', now).catch(() => {}); // only a head start: the next opening does without
   return now;
 }
 let loaded = Promise.resolve();
+const giveUp = () => { asking.abort(); asking = new AbortController(); readied = null; };
+
+/** Version 1's history beside the plays that are here, none of them twice. Library and genres are stored together or not at all. */
+async function moveOver(old) {
+  const found = fromLegacy(old), here = library.song.length;
+  const next = here ? addPlays(library, playsOf(found.library)).library : found.library, names = table(found.genres, genres);
+  await store.putAll('kv', { library: next, genres: names, unmoved: undefined });
+  library = next; genres = names; unmoved = false;
+  return next.song.length - here;
+}
+/** Change what the person typed. When it cannot be stored, it was not said. */
+async function nameGenres(change) {
+  const was = table(genres);
+  change();
+  try { if (!sample) await store.put('kv', 'genres', genres); } catch (error) { genres = was; throw error; }
+}
 
 const actions = {
-  lookups({ on }) { lookups = on; if (!on) { asking.abort(); asking = new AbortController(); readied = null; } },
+  lookups({ on }) { lookups = on; if (!on) giveUp(); },
   async load() {
     let migrated = 0;
     const saved = await store.get('kv', 'library');
@@ -277,16 +293,28 @@ const actions = {
     genres = await readGenres();
     // Earlier versions kept "nothing found" for good, also when the service had only failed. Those artists are asked about again.
     autoGenres = await readAutoGenres();
-    if (saved) { library = refresh(saved); if (library !== saved) await saveLibrary(); }
-    else {
-      const old = await store.readLegacy().catch(() => null);
-      if (old?.plays?.length) {
-        const result = fromLegacy(old);
-        library = result.library; genres = result.genres; migrated = library.song.length;
-        await saveLibrary(); await store.put('kv', 'genres', genres);
+    left = (await store.get('kv', 'left')) || null;
+    unmoved = !!(await store.get('kv', 'unmoved'));
+    if (saved) { library = refresh(saved); if (library !== saved) await store.put('kv', 'library', library); }
+    else if (!left?.parts.includes('earlier')) { // what was to be deleted does not come back
+      let old = null;
+      try { old = await store.readLegacy(); unmoved = false; } catch {
+        // It may well be there. That is remembered, so a history that is imported first does not hide it for good.
+        if (!unmoved) await store.put('kv', 'unmoved', unmoved = true).catch(() => {});
       }
+      if (old?.plays?.length) migrated = await moveOver(old);
+      else if (!unmoved) await store.putAll('kv', { unmoved: undefined });
     }
     learn();
+    return { ...remembered(), migrated };
+  },
+  /** Once more, when the person asks for it. By now there may be another history here, which stays. */
+  async moveOver() {
+    if (sample || !unmoved) return { ...summary(), migrated: 0 };
+    const old = await store.readLegacy();
+    let migrated = 0;
+    if (old?.plays?.length) migrated = await moveOver(old); else { await store.putAll('kv', { unmoved: undefined }); unmoved = false; }
+    before = null; pools.clear(); learn();
     return { ...remembered(), migrated };
   },
   async import({ files }, report) {
@@ -311,14 +339,19 @@ const actions = {
     if (result.added || result.duplicates) library = result.library;
     let learned;
     // Save only what has been read back successfully, so no file can leave a library that will not open.
-    try { learn(); learned = remembered(); if (library !== old) await saveLibrary(); }
+    try { learn(); learned = summary(); if (library !== old) await store.put('kv', 'library', library); remembered(learned); }
     catch (error) { ({ library, genres, taste, autoGenres, sample } = shown); learn(); throw error; }
     pools.clear();
     before = result.added && old.song.length ? old : null;
     return { ...learned, canUndo: !!before, added: result.added, duplicates: result.duplicates, notes, read };
   },
-  async undoImport() { if (!before || sample) return summary(); library = before; before = null; epoch++; pools.clear(); learn();
-    await saveLibrary(); return remembered(); },
+  /** Stored first. When that fails everything stays as it is, and it can be tried again. */
+  async undoImport() {
+    if (!before || sample) return summary();
+    await store.put('kv', 'library', before);
+    library = before; before = null; epoch++; pools.clear(); learn();
+    return remembered();
+  },
   sample() { before = null; ({ library, genres } = sampleLibrary({ end: Date.now() - 6 * 3600000 })); sample = true; epoch++; taste = blankTaste(); autoGenres = table(); pools.clear(); learn(); return summary(); },
   /** A look at the made-up listener's Home for the first screen, without opening their library. */
   preview() {
@@ -330,13 +363,23 @@ const actions = {
     before = null; library = emptyLibrary(); sample = false; epoch++; pools.clear();
     return actions.load();
   },
-  async clear() {
+  /** Everything stored here goes in one step, or nothing does. `also`: what the page has to delete elsewhere afterwards. */
+  async clear({ also = [] } = {}) {
     if (sample) return actions.leaveSample(); // whoever looks at the sample does not see what this would delete
-    epoch++; before = null;
-    library = emptyLibrary(); genres = table(); autoGenres = table(); sample = false; pools.clear(); taste = blankTaste();
-    await Promise.all(['kv', 'playlists', 'matches'].map(store.clear));
-    await store.deleteLegacy();
+    epoch++; // what is still on its way belongs to the history that goes
+    const gone = { at: Date.now(), parts: ['earlier', ...also] };
+    await store.empty(gone);
+    left = gone; unmoved = false; before = null; giveUp(); shelves = {}; filling = {};
+    library = emptyLibrary(); genres = table(); autoGenres = table(); pools.clear(); taste = blankTaste();
     learn();
+    return summary();
+  },
+  /** One part of what was left is deleted. The history of version 1 is deleted here, the other parts by the page. */
+  async gone({ part }) {
+    if (part === 'earlier') await store.deleteLegacy();
+    const parts = left?.parts.filter((p) => p !== part) || [];
+    left = parts.length ? { ...left, parts } : null;
+    await store.putAll('kv', { left: left || undefined });
     return summary();
   },
 
@@ -382,19 +425,20 @@ const actions = {
   },
   /** Takes back one press, exactly as it counted, or with `key` alone every thumb down of that song. */
   async takeBack({ key, act, by }) {
-    if (by) say(key, act, { song: -by.song, artist: -by.artist });
-    else {
+    if (!by) {
       const song = taste.songs[key] || 0, { artist } = refused().songs.find((t) => t.key === key) || {};
-      if (artist) say(key, (engine || bare()).acts.key(artist), { song: -song, artist: -song / 3 });
+      if (!artist) return nowRefused();
+      act = (engine || bare()).acts.key(artist); by = { song, artist: song / 3 };
     }
-    await saveTaste();
+    const now = say(key, act, { song: -by.song, artist: -by.artist });
+    try { await saveTaste(); } catch (error) { say(key, act, { song: -now.song, artist: -now.artist }); throw error; }
     return nowRefused();
   },
   async taste({ group, type, key, name, on }) {
-    const list = taste[group][type].filter((k) => k !== key);
+    const was = taste[group][type], list = was.filter((k) => k !== key);
     if (on) { list.push(key); if (name) taste.names[key] = name; }
     taste[group][type] = list;
-    await saveTaste();
+    try { await saveTaste(); } catch (error) { taste[group][type] = was; throw error; }
     learn();
     return remembered();
   },
@@ -478,7 +522,12 @@ const actions = {
     });
     return { ...summary(), genresFailed: failed, genresAgain: open() ? again : 0 };
   },
-  async setGenres({ artist, list }) { const key = artistKey(artist); if (list.length) genres[key] = list; else delete genres[key]; if (!sample) await store.put('kv', 'genres', genres); engine.genres = allGenres(); return summary(); },
+  async setGenres({ artist, list }) {
+    const key = artistKey(artist);
+    await nameGenres(() => { if (list.length) genres[key] = list; else delete genres[key]; });
+    engine.genres = allGenres();
+    return summary();
+  },
   /**
    * What the page of an artist shows, or null when nobody can tell who is meant. The songs the listener plays most say who it is, else
    * `titles` or `id`. Whether an artist is new to the listener is decided here, so nothing about plays leaves this computer.
@@ -502,8 +551,7 @@ const actions = {
   exportGenres() { if (!Object.keys(genres).length) throw new Error('You have not typed any genres yet.'); return encodeGenres(genres); },
   async importGenres({ text }) {
     const found = decodeGenres(text);
-    for (const [name, list] of found) genres[artistKey(name)] = list;
-    if (!sample) await store.put('kv', 'genres', genres);
+    await nameGenres(() => { for (const [name, list] of found) genres[artistKey(name)] = list; });
     if (engine) engine.genres = allGenres();
     return { ...summary(), read: found.length };
   },
@@ -528,13 +576,29 @@ setInterval(forgetOld, 6 * 3600000);
 
 // These do not need the history, so they are answered while it is still being read.
 const AT_ONCE = new Set(['load', 'lookups', 'playlists', 'savePlaylist', 'deletePlaylist', 'match', 'saveMatch', 'readTaste']);
+// These replace the history, so they wait for each other.
+const ALONE = new Set(['import', 'moveOver', 'undoImport', 'sample', 'leaveSample', 'clear']);
+// And these store something about the history on screen. While everything is being deleted they would bring a part of it back.
+const ABOUT = new Set(['savePlaylist', 'saveMatch', 'shown', 'feedback', 'takeBack', 'taste', 'setGenres']);
+let alone = Promise.resolve(), emptying = null;
 async function run(id, action, value) {
   if (!AT_ONCE.has(action)) await loaded;
+  if (ABOUT.has(action) && await emptying) throw new Error('Everything was just deleted.');
+  if (!ALONE.has(action)) return perform(id, action, value);
+  const turn = alone.then(() => {
+    const answer = perform(id, action, value);
+    if (action === 'clear' && !sample) { const mine = emptying = answer.then(() => true, () => false).finally(() => { if (emptying === mine) emptying = null; }); }
+    return answer;
+  });
+  alone = turn.catch(() => {});
+  return turn;
+}
+async function perform(id, action, value) {
   return actions[action](value || {}, (progress) => self.postMessage({ id, progress }));
 }
 self.onmessage = async ({ data: { id, action, value } }) => {
   const answer = run(id, action, value);
   if (action === 'load') loaded = answer.catch(() => {});
   try { self.postMessage({ id, value: await answer }); }
-  catch (error) { self.postMessage({ id, error: error.message || 'Something went wrong.' }); }
+  catch (error) { self.postMessage({ id, error: error?.message || 'Something went wrong.' }); }
 };

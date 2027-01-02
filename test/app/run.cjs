@@ -2,6 +2,7 @@
 // Drives the real desktop app in a temporary profile: npm run test:app
 // It never touches an installed copy's data. Close Playlist Studio first, because both use port 8791.
 const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path');
 const { app, BrowserWindow } = require('electron');
 if (!/playlist-studio-test-/.test(app.getPath('userData'))) { console.error('Run this with: npm run test:app'); process.exit(1); }
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -168,7 +169,7 @@ async function judge(name, task) { const began = Date.now(), took = () => ` (${(
 const seenNow = () => JSON.stringify({ page: document.querySelector('main h1')?.textContent, windows: [...document.querySelectorAll('dialog[open]')].map((d) => d.innerText.slice(0, 80)), focus: document.activeElement?.outerHTML.slice(0, 80), visible: document.visibilityState, focused: document.hasFocus(), size: [innerWidth, innerHeight] });
 const reload = async () => { page.reload(); await sleep(150); await until(() => document.readyState === 'complete' && document.querySelector('#main > *'), 'reload'); };
 // Keys go through the page's own debugger, so clicking another window during the test cannot swallow them.
-const KEY = { Enter: ['Enter', 13, '\r'], Escape: ['Escape', 27], Delete: ['Delete', 46], Space: [' ', 32, ' '], Down: ['ArrowDown', 40], Right: ['ArrowRight', 39], Left: ['ArrowLeft', 37], L: ['l', 76, 'l'], Z: ['z', 90], A: ['a', 65], F: ['f', 70] };
+const KEY = { Enter: ['Enter', 13, '\r'], Escape: ['Escape', 27], Delete: ['Delete', 46], Space: [' ', 32, ' '], Down: ['ArrowDown', 40], Up: ['ArrowUp', 38], Right: ['ArrowRight', 39], Left: ['ArrowLeft', 37], L: ['l', 76, 'l'], Z: ['z', 90], A: ['a', 65], F: ['f', 70] };
 const key = async (name, modifiers = []) => {
   const [value, code, text] = KEY[name], event = { key: value, code: name.length === 1 ? 'Key' + name : name === 'Space' ? 'Space' : value, windowsVirtualKeyCode: code, modifiers: (modifiers.includes('alt') ? 1 : 0) + (modifiers.includes('control') ? 2 : 0) + (modifiers.includes('shift') ? 8 : 0) };
   await page.debugger.sendCommand('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...event, text });
@@ -481,7 +482,17 @@ app.whenReady().then(async () => {
     await search('sonng 3', [['Sonng 3', 'Known', true]]); await until(() => document.querySelector('.palette .result b'), 'close ones'); await key('Enter'); await sleep(150); assert.equal(await took(), null, 'not a guess while better may come');
     await until(() => globalThis.took, 'the answer'); assert.equal(await took(), 'Sonng 3');
     await search('song 3', [['Song 3', 'Stranger', true]]); await until(() => document.querySelector('.palette [aria-selected=true] b'), 'theirs'); await key('Down'); const before = await marked(); await until(() => /Stranger/.test(document.querySelector('.palette').innerText), 'the rest'); assert.equal(await marked(), before, 'stays marked');
+    // The arrow keys go around the list, in the search and in the field on Make a playlist. What is marked is also what a screen reader hears.
+    const around = async (field, count) => {
+      const at = () => run((f) => { const i = document.querySelector(f), all = [...document.querySelectorAll('#' + i.getAttribute('aria-controls') + ' .result:not(.hint)')]; return [all.findIndex((r) => r.getAttribute('aria-selected') === 'true'), all.findIndex((r) => r.id === i.getAttribute('aria-activedescendant')), all.length, document.activeElement === i]; }, field);
+      const [from, , length] = await at(); assert.ok(length > 2, field); assert.equal(from, count);
+      for (const [press, to] of [['Up', from < 0 ? length - 1 : (from - 1 + length) % length], ['Down', from < 0 ? 0 : from], ['Down', from < 0 ? 1 : (from + 1) % length]]) { await key(press); assert.deepEqual(await at(), [to, to, length, true], field + ' ' + press); }
+    };
+    await run(() => { const i = document.querySelector('.palette input'); i.value = 'song 1'; i.dispatchEvent(new Event('input')); }); await until(() => /Stranger/.test(document.querySelector('.palette').innerText) && /^Song 1/.test(document.querySelector('.palette .result b').textContent), 'songs'); await around('.palette input', 0);
     await key('Escape'); await until(() => !document.querySelector('.palette'), 'closed'); await run(async () => { Object.assign((await import('/src/ui/state.js')).catalog, globalThis.own); });
+    await click('Make a playlist'); await until(() => document.querySelector('.start input'), 'the field'); await run(() => { const i = document.querySelector('.start input'); i.focus(); i.value = 'song 1'; i.dispatchEvent(new Event('input')); }); await until(() => /^Song 1/.test(document.querySelector('.results .result b')?.textContent), 'its songs'); await around('.start input', 0);
+    await key('Escape'); assert.ok(await run(() => document.querySelector('.results').hidden && document.querySelector('.start input').getAttribute('aria-expanded') === 'false'), 'Escape closes only the list');
+    await run(() => { const i = document.querySelector('.start input'); i.value = ''; i.dispatchEvent(new Event('input')); }); await until(() => !document.querySelector('.results').hidden && document.querySelectorAll('.results .result').length > 4, 'suggestions'); await around('.start input', -1); await key('Escape');
   });
   await check('the listening page, its time menu, chart and self test work', async () => {
     await click('Your listening'); await until(() => /You listened/.test(document.querySelector('.sentence')?.innerText || ''), 'overview');
@@ -1077,6 +1088,39 @@ app.whenReady().then(async () => {
     await click('Make a playlist'); await until(() => document.querySelectorAll('.track').length > 9 && !document.querySelector('.loading'), 'a playlist'); await click('Keep'); await until(() => document.querySelector('.shelf-item'), 'kept'); const kept = await run(async () => (await import('/src/ui/state.js')).state.playlists[0].id);
     await run(async () => { await (await import('/src/ui/state.js')).online.answer(true); }); await everyPage('everything there', ['artist', 'artist1'], ['genres', 'jazz'], ['genres', 'gone'], ['playlist', kept]); await run(async () => { await (await import('/src/ui/state.js')).online.set(false); });
     await click('Settings'); await click('Delete everything'); await run(() => document.querySelector('dialog .button.danger').click()); await until(() => document.querySelector('.welcome'), 'empty');
+  }, { bare: true });
+  await check('what fails is said, nothing is lost by it, and it can be tried again', async () => {
+    const said = () => run(() => document.getElementById('toasts').innerText), says = (text) => until((t) => document.getElementById('toasts').innerText.includes(t), text, text), again = (label) => run((l) => { [...document.querySelectorAll('#toasts button')].find((b) => b.textContent === l).click(); }, label);
+    /** Until `mend()` the worker does not know this action, as when its storage fails. */
+    const breaks = (action) => run((a) => { const { postMessage } = Worker.prototype; globalThis.mend = () => { Worker.prototype.postMessage = postMessage; }; Worker.prototype.postMessage = function post(m, ...more) { return postMessage.call(this, m.action === a ? { ...m, action: 'nonsense' } : m, ...more); }; }, action), mend = () => run(() => globalThis.mend());
+    const deletes = async () => { await click('Settings'); await until(() => document.querySelector('[data-name=delete] .button'), 'settings'); await click('Delete everything'); await run(() => document.querySelector('dialog .button.danger').click()); };
+    const here = () => run(async () => { const { ask, state } = await import('/src/ui/state.js'); return [state.summary.plays || 0, state.playlists.length, (await ask('playlists')).filter((p) => p.id !== 'draft').length, !!state.draft]; });
+    await run(async () => { await (await import('/src/ui/state.js')).online.set(false); });
+    await run(async () => { const { button } = await import('/src/ui/kit.js'), b = button('Try', async () => { throw new Error('No room on the disk.'); }); b.click(); }); await says('No room on the disk.');
+    await drop('StreamingHistory_music_0.json', JSON.stringify(rows)); await until(() => document.querySelector('.home') && !document.querySelector('dialog.sheet'), 'home'); await click('Make a playlist'); await until(() => document.querySelectorAll('.track').length > 9 && !document.querySelector('.loading'), 'a playlist'); await click('Keep'); await until(() => document.querySelector('.shelf-item'), 'kept');
+    // Undo
+    await drop('StreamingHistory_music_1.json', JSON.stringify([{ endTime: '2025-01-01 10:00', artistName: 'New', trackName: 'One more', msPlayed: 200000 }])); await says('Added 1 play'); const more = (await here())[0];
+    await breaks('undoImport'); await again('Undo'); await says('Those plays are still here.'); assert.equal((await here())[0], more); await again('Try again'); await sleep(150); assert.match(await said(), /still here/, 'as often as it takes');
+    await mend(); await again('Try again'); await says('Those plays were taken out again.'); assert.equal((await here())[0], more - 1);
+    // What version 1 left
+    await run(async () => { const { setSummary, state } = await import('/src/ui/state.js'); setSummary({ ...state.summary, unmoved: true }); }); await click('Settings'); await breaks('moveOver'); await until(() => /From your earlier version/.test(document.querySelector('.settings').innerText), 'an offer'); await click('Try again'); await says('could not be read. It was not deleted.');
+    await mend(); await again('Try again'); await says('has nothing that is not here already'); await until(() => !/From your earlier version/.test(document.querySelector('.settings').innerText), 'done with');
+    // Saved accounts, in a file that cannot be read: here a folder has its name
+    const file = path.join(app.getPath('userData'), 'spotify-accounts.bin'), aside = file + '.test'; const had = fs.existsSync(file); if (had) fs.renameSync(file, aside); fs.mkdirSync(file);
+    try { await click('Home'); await click('Settings'); await says('could not be read just now'); } finally { fs.rmdirSync(file); if (had) fs.renameSync(aside, file); }
+    // Delete everything: first nothing of it, then a part
+    const before = await here(), accounts = () => run(async () => [await desktop.spotify('status'), await desktop.youtube('status')]), signedIn = await accounts(); assert.ok(before[0] && before[1]);
+    await breaks('clear'); await deletes(); await says('Nothing was deleted.'); assert.deepEqual(await here(), before); await mend();
+    const { clearCache } = page.session, refusing = () => { page.session.clearCache = () => Promise.reject(new Error('busy')); }; refusing();
+    try {
+      await run(() => { const own = window.fetch; globalThis.calls = 0; window.fetch = (url, o) => (o?.method === 'DELETE' ? (globalThis.calls++ ? Promise.resolve(new Response('{}', { status: 500 })) : Promise.reject(new TypeError('Failed to fetch'))) : own(url, o)); });
+      await again('Try again'); await says('Still on this computer: saved lookups and '); await until(() => document.querySelector('.welcome'), 'the library is gone'); assert.deepEqual(await here(), [0, 0, 0, false]);
+      await again('Try again'); await until(() => globalThis.calls === 2, 'asked once more'); await says('Still on this computer: saved lookups and ');
+      await click('Settings'); await until(() => /Not everything is gone yet/.test(document.querySelector('section[data-name=delete]')?.innerText || ''), 'the offer stays with an empty library'); assert.ok(await run(() => ![...document.querySelectorAll('[data-name=delete] button')].some((b) => b.textContent === 'Delete everything')), 'nothing else to delete');
+      await reload(); await until(async () => (await import('/src/ui/state.js')).state.summary.left?.parts.join() === 'computer', 'the next start deletes what it can'); assert.ok(await run(() => document.querySelector('.welcome')));
+    } finally { page.session.clearCache = clearCache; }
+    await click('Settings'); await click('Delete the rest'); await until(async () => !(await import('/src/ui/state.js')).state.summary.left && !document.querySelector('section[data-name=delete]')?.innerText.includes('Not everything'), 'all of it');
+    assert.deepEqual(await accounts(), signedIn, 'sign-ins are not part of it'); await reload(); await until(() => document.querySelector('.welcome'), 'still empty'); assert.equal(await run(async () => (await import('/src/ui/state.js')).state.summary.left), null);
   }, { bare: true });
   await check('closing the sample keeps what the person made, and deleting counts it', async () => {
     await run(async () => { const { addPlaylist, state, newRecipe, saveSoon } = await import('/src/ui/state.js'), { go } = await import('/src/ui/route.js'), make = (id) => ({ id, name: 'Mine ' + id, created: Date.now(), recipe: newRecipe({}), tracks: [{ key: id, title: 'T' + id, artist: 'A' }], sent: {} });

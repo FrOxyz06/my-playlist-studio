@@ -3,7 +3,6 @@ import { artistKey, songKey } from './text.js';
 import { DAY, FEATURES, RECENT_DAYS } from './profile.js';
 import { hasNeighbors, related, similarity, strength } from './neighbors.js';
 
-export const FLAVORS = ['favorites', 'lately', 'forgotten', 'surprise'];
 export const MOMENTS = {
   morning: { label: 'Mornings', test: (hour) => hour >= 5 && hour < 11 },
   afternoon: { label: 'Afternoons', test: (hour) => hour >= 11 && hour < 17 },
@@ -154,8 +153,19 @@ function feedbackWeight(feedback, key, artist, now, byArtist) {
   return weight;
 }
 
+/** The act a song counts for when a playlist limits songs per artist. */
+const actOf = (engine, track) => track.act ?? engine.acts.key(track.artist);
+/**
+ * An empty list that holds the locked songs, and what is counted in it. `claim` counts a song in, `countOf` says how many an act has.
+ */
+export function startList(engine, { exclude, locked = [] }, length) {
+  const slots = new Array(length).fill(null), used = new Set(exclude), perAct = new Map();
+  const claim = (track) => { used.add(track.key); const act = actOf(engine, track); perAct.set(act, (perAct.get(act) || 0) + 1); };
+  placeLocked(slots, locked, claim);
+  return { slots, used, claim, countOf: (act) => perAct.get(act) || 0, actOf: (track) => actOf(engine, track) };
+}
 /** Locked songs keep their places. When the list has become shorter, they move into its last free places instead of vanishing. */
-export function placeLocked(slots, locked, claim) {
+function placeLocked(slots, locked, claim) {
   const late = [];
   for (const entry of locked) { if (entry.index < slots.length && !slots[entry.index]) { slots[entry.index] = { ...entry.track, locked: true }; claim(entry.track); } else late.push(entry.track); }
   for (const track of late.reverse()) { const free = slots.lastIndexOf(null); if (free < 0) break; slots[free] = { ...track, locked: true }; claim(track); }
@@ -245,7 +255,7 @@ function readRecipe(engine, options) {
     clock: engine.clock ?? Date.now(), never: engine.never || { songs: new Set(), artists: new Set() },
     only: recipe.onlySeeds && onlyArtists, window: recipe.period || recipe.moment ? windowed(engine, recipe) : null,
     ownLimit: cap !== DEFAULT_RECIPE.perArtist || !songArtists.size ? cap : Math.max(cap, Math.ceil((length * ownShare) / songArtists.size)),
-    actOf: (track) => track.act ?? engine.acts.key(track.artist),
+    actOf: (track) => actOf(engine, track),
     known: (c) => library.tracks[c.s],
     thumbs: (key) => feedback?.songs?.[key] || 0,
     // Variety comes from sampling in score order. A stronger spread for "surprise", a light one elsewhere.
@@ -254,11 +264,9 @@ function readRecipe(engine, options) {
 }
 
 /** The places of the playlist. Locked songs hold their positions, chosen songs open it, and `open` places are left. `claim` counts a song in. */
-function openPlaces({ engine, recipe, length, actOf }) {
-  const slots = new Array(length).fill(null), used = new Set(recipe.exclude), perArtist = new Map();
-  const claim = (track) => { used.add(track.key); const a = actOf(track); perArtist.set(a, (perArtist.get(a) || 0) + 1); };
+function openPlaces({ engine, recipe, length }) {
+  const list = startList(engine, recipe, length), { slots, claim } = list;
   for (const track of recipe.beside || []) claim(track); // songs already in the playlist, when looking for a replacement
-  placeLocked(slots, recipe.locked, claim);
   for (const seed of recipe.beside ? [] : recipe.seeds) {
     if (seed.type !== 'song') continue;
     const key = seed.key ?? songKey(seed.artist, seed.title), free = slots.indexOf(null);
@@ -267,7 +275,7 @@ function openPlaces({ engine, recipe, length, actOf }) {
     slots[free] = { ...song, isSeed: true, reason: { kind: 'seed', text: 'You started here' } };
     claim(slots[free]);
   }
-  return { slots, used, claim, countOf: (artist) => perArtist.get(artist) || 0, open: slots.filter((t) => !t).length };
+  return { ...list, open: slots.filter((t) => !t).length };
 }
 
 /** Songs from the history that may be used, with a score. */

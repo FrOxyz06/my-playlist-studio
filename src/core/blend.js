@@ -1,4 +1,4 @@
-import { compose, describe, placeLocked, randomFrom } from './compose.js';
+import { compose, describe, randomFrom, startList } from './compose.js';
 import { alreadyPlayed, unwanted } from './credits.js';
 
 /**
@@ -6,14 +6,10 @@ import { alreadyPlayed, unwanted } from './credits.js';
  * locked songs in place and leaves out what was removed or marked "never suggest".
  */
 export function blend(engine, friend, recipe, never = { songs: new Set(), artists: new Set() }) {
-  const length = Math.max(recipe.length, (recipe.locked || []).length), slots = new Array(length).fill(null), used = new Set(recipe.exclude), perArtist = new Map();
-  const actOf = (t) => t.act ?? engine.acts.key(t.artist);
-  const claim = (t) => { used.add(t.key); const a = actOf(t); perArtist.set(a, (perArtist.get(a) || 0) + 1); };
-  placeLocked(slots, recipe.locked || [], claim);
-
+  const length = Math.max(recipe.length, (recipe.locked || []).length), { slots, used, claim, countOf, actOf } = startList(engine, recipe, length);
   const open = slots.filter((t) => !t).length, picks = [];
   const add = (t, reason) => {
-    if (!t || picks.length >= open || used.has(t.key) || unwanted(never, t) || (perArtist.get(actOf(t)) || 0) >= recipe.perArtist) return;
+    if (!t || picks.length >= open || used.has(t.key) || unwanted(never, t) || countOf(actOf(t)) >= recipe.perArtist) return;
     claim(t); picks.push({ ...t, reason });
   };
   const random = randomFrom(recipe.salt || 1), weight = new Map(friend.songs.map((t) => [t.key, t.strength * (0.75 + 0.5 * random())]));

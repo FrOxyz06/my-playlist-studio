@@ -81,7 +81,4 @@ export function songKey(artist, title) {
 
 export const artistKey = (artist) => squash(artist);
 
-/** The key 1.x used, kept so saved genre labels and shared files still resolve. */
-export const legacyNorm = (value) => String(value || '').trim().toLocaleLowerCase();
-
 export const isTrackUri = (uri) => /^spotify:track:[A-Za-z0-9]{22}$/.test(uri || '');

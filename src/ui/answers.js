@@ -17,6 +17,21 @@ export function inOrder(query, [heading, mine], outside = ['', []]) {
   return named ? [exact, outside, close] : [exact, close, outside];
 }
 
+/** The answer that is marked when a list appears, or -1. A guess is not marked while better answers are on their way (`waiting`). */
+export const firstMarked = (items, waiting) => (!items.length || (waiting && items[0].near) ? -1 : 0);
+/** The answer an arrow key goes to, around the ends of the list. Nothing is marked at -1. */
+export const nextMarked = (key, marked, count) => (key === 'ArrowDown' ? (marked + 1) % count : (Math.max(marked, 0) - 1 + count) % count);
+/** Shows which answer is marked, also to a screen reader: the keyboard itself stays in the field. */
+export function showMarked(input, list, marked) {
+  input.removeAttribute('aria-activedescendant');
+  [...list.querySelectorAll('[role=option]')].forEach((node, i) => {
+    node.setAttribute('aria-selected', String(i === marked));
+    if (i !== marked) return;
+    node.scrollIntoView({ block: 'nearest' });
+    input.setAttribute('aria-activedescendant', node.id);
+  });
+}
+
 const slips = (word) => (word.length < 4 ? 0 : word.length < 8 ? 1 : 2);
 const inside = (word, text) => words(fold(text)).some((w) => mistakes(word, w, slips(word)) <= slips(word));
 /**

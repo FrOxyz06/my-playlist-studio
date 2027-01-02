@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { performers, resembling } from '../src/ui/answers.js';
+import { firstMarked, performers, resembling, nextMarked } from '../src/ui/answers.js';
 
 const songs = (...list) => list.map(([title, artist]) => ({ title, artist }));
 test('a name typed without its signs and spaces finds it', () => {
@@ -19,4 +19,10 @@ test('an artist stands above the songs only when several of the songs are theirs
   const found = songs(['Dummy', 'Portishead'], ['Roads', 'Portishead'], ['Portishead', 'Someone']);
   assert.deepEqual(performers('portishaed', found).map((a) => [a.name, a.several]), [['Portishead', true]]);
   assert.deepEqual(performers('jolene', songs(['Jolene', 'Dolly Parton'], ['Song', 'Jolene'])).map((a) => [a.name, a.several]), [['Jolene', false]]);
+});
+test('the arrow keys go around the list, and a guess is not marked while better answers are on their way', () => {
+  assert.deepEqual([-1, 0, 1, 2].map((n) => nextMarked('ArrowDown', n, 3)), [0, 1, 2, 0]);
+  assert.deepEqual([-1, 0, 1, 2].map((n) => nextMarked('ArrowUp', n, 3)), [2, 2, 0, 1]);
+  const sure = [{ title: 'A' }], guess = [{ title: 'A', near: true }];
+  assert.deepEqual([[sure, 'Searching'], [guess, 'Searching'], [guess, null], [[], null], [[], 'Searching']].map(([items, waiting]) => firstMarked(items, waiting)), [0, -1, 0, -1, -1]);
 });

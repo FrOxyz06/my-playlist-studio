@@ -65,15 +65,31 @@ export function emptyLibrary() {
   return { version: 2, tracks: [], song: new Int32Array(0), date: new Float64Array(0), ms: new Int32Array(0), flags: new Uint8Array(0) };
 }
 
-/** Add plays, returning a new library sorted by time. The same play in two export formats counts once. */
+/** The basic export says only the minute, and nothing else about a play. What it gave can be told by that, so nothing more is stored. */
+const roughly = (date, flags) => !flags && date % 60000 === 0;
+/** `flags` with the facts it lacks from `more`. */
+function filled(flags, more) {
+  for (const { shift } of Object.values(FLAG)) if (!((flags >> shift) & 3)) flags |= more & (3 << shift);
+  return flags;
+}
+
+/**
+ * Add plays, returning a new library sorted by time. The same play in two export formats counts once: with two exact times they must be
+ * equal, and where only the minute is known, one play of that length in that minute is it.
+ */
 export function addPlays(library, plays) {
   const tracks = library.tracks.map((t) => ({ ...t }));
   const index = new Map(tracks.map((t, i) => [t.key, i]));
-  const rows = new Map();
-  // The basic format rounds to the minute, so identity is song + minute + milliseconds played.
+  const rows = [], alike = new Map(); // song + minute + milliseconds played → the last such row, which leads to the one before it
   const id = (song, date, ms) => song + ':' + Math.floor(date / 60000) + ':' + ms;
-  for (let i = 0; i < library.song.length; i++)
-    rows.set(id(library.song[i], library.date[i], library.ms[i]), [library.song[i], library.date[i], library.ms[i], library.flags[i]]);
+  function put(key, song, date, ms, flags) {
+    const row = [song, date, ms, flags, alike.get(key)];
+    alike.set(key, row); rows.push(row);
+  }
+  for (let i = 0; i < library.song.length; i++) {
+    const song = library.song[i], date = library.date[i], ms = library.ms[i];
+    put(id(song, date, ms), song, date, ms, library.flags[i]);
+  }
 
   let added = 0, duplicates = 0;
   for (const play of plays) {
@@ -89,17 +105,19 @@ export function addPlays(library, plays) {
       if (!track.album && play.album) track.album = play.album;
       if (play.title.length < track.title.length) track.title = play.title; // prefer the plain title over "- Remastered"
     }
-    const rowId = id(song, play.date, play.ms), known = rows.get(rowId);
+    const place = id(song, play.date, play.ms), rough = roughly(play.date, play.flags);
+    let known = alike.get(place);
+    while (known && !(rough || known[1] === play.date || roughly(known[1], known[3]))) known = known[4];
     if (known) {
       duplicates++;
-      if (play.flags && !known[3]) { known[1] = play.date; known[3] = play.flags; } // the richer format wins
+      if (!rough) { if (roughly(known[1], known[3])) known[1] = play.date; known[3] = filled(known[3], play.flags); } // the richer format wins
       continue;
     }
-    rows.set(rowId, [song, play.date, play.ms, play.flags]);
+    put(place, song, play.date, play.ms, play.flags);
     added++;
   }
 
-  const sorted = [...rows.values()].sort((a, b) => a[1] - b[1]);
+  const sorted = rows.sort((a, b) => a[1] - b[1]);
   return {
     library: {
       version: 2, tracks,
@@ -112,13 +130,16 @@ export function addPlays(library, plays) {
   };
 }
 
+/** The plays of a library, as an export gives them. */
+export function playsOf({ tracks, song, date, ms, flags }) {
+  return Array.from(song, (s, i) => ({ ...tracks[s], date: date[i], ms: ms[i], flags: flags[i] }));
+}
+
 /** Bring a saved library up to date when the rules for "the same song" or for believable dates have changed. */
 export function refresh(library) {
-  const { tracks, song, date, ms, flags } = library;
+  const { tracks, date } = library;
   if (!date.length || (possible(date[0]) && possible(date.at(-1)) && tracks.every((t) => t.key === songKey(t.artist, t.title)))) return library;
-  const plays = [];
-  for (let i = 0; i < song.length; i++) if (possible(date[i])) plays.push({ ...tracks[song[i]], date: date[i], ms: ms[i], flags: flags[i] });
-  return addPlays(emptyLibrary(), plays).library;
+  return addPlays(emptyLibrary(), playsOf(library).filter((p) => possible(p.date))).library;
 }
 
 /** Convert what 1.x stored on this device: { plays: [{title, artist, ms, date, skipped, uri}], labels }. */
