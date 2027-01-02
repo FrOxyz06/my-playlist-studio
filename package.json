@@ -1,12 +1,16 @@
 {
   "name": "my-playlist-studio",
-  "version": "1.0.21",
+  "version": "2.0.0",
   "private": true,
-  "description": "Local Spotify listening-history playlist builder",
+  "type": "module",
+  "description": "Playlists from your own Spotify listening history, made on your computer",
   "scripts": {
-    "start": "node studio-server.cjs",
-    "test": "node --test test/*.test.cjs",
+    "start": "node server/server.js",
     "desktop": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "test:app": "node test/app/start.js",
+    "test:packaged": "node test/app/packaged.cjs",
+    "bench": "node bench/run.js",
     "dist:win": "electron-builder --win nsis --x64 --publish never"
   },
   "engines": {
@@ -22,23 +26,20 @@
     },
     "files": [
       "desktop/**",
-      "My Playlist Studio.html",
-      "playlist-*.js",
-      "playlist-studio.css",
-      "spotify-*.js",
-      "studio-polish.js",
-      "studio-server.cjs",
-      "package.json",
-      "lastfm-settings.cjs"
+      "server/**",
+      "src/**",
+      "assets/**",
+      "package.json"
     ],
     "win": {
       "target": "nsis",
-      "signAndEditExecutable": false
+      "icon": "build/icon.ico",
+      "signExecutable": false
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
+      "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "deleteAppDataOnUninstall": false
     },
@@ -51,18 +52,33 @@
         "releaseType": "release"
       }
     ],
-    "artifactName": "Playlist-Studio-Setup-${version}.${ext}"
+    "artifactName": "Playlist-Studio-Setup-${version}.${ext}",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    }
   },
   "devDependencies": {
-    "electron": "^45.0.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
-    "electron-log": "^5.4.4",
+    "electron-log": "^5.5.0",
     "electron-updater": "^6.8.11"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/FrOxyz06/my-playlist-studio.git"
+  },
+  "overrides": {
+    "semver@7": "^7.8.6",
+    "tar@7": "^8.2.3",
+    "minimatch@9": "^11.0.30",
+    "minimatch@10": "^11.0.30"
   }
 }

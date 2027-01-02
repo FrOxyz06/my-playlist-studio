@@ -22,3 +22,9 @@ client_secret*.json
 youtube-client*.json
 youtube-client*.bin
 *.playlist.json
+
+# Local lookups and settings of the browser version
+.data/
+
+# Saved answers for bench/discovery.js
+bench/.lists/
