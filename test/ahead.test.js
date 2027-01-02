@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { createAhead } from '../server/sources/ahead.js';
 import { folder, lookup, mbid, picture, rows, sources, spotifyId } from './stand-ins.js';
 
@@ -18,6 +18,10 @@ const answer = ({ host, path, body, query }) => {
   return [];
 };
 const calm = { calm: 0, rest: 0 };
+
+// The waits in ahead.js do not keep a process alive, so without this the run ends before the tests do.
+const alive = setInterval(() => {}, 1000);
+after(() => clearInterval(alive));
 
 test('ahead: the albums an artist page shows first are on disk, so the next start asks nobody for them', async () => {
   const cacheDir = folder(), first = sources(answer, { cacheDir, calm });
