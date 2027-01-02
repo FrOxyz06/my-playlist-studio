@@ -740,10 +740,10 @@ dialog::backdrop { background: rgb(20 18 25 / .55); }
 @container main (max-width: 820px) {
   .studio { --cover: 148px; --beside: 20px; }
   .strip-name { font-size: 13px; }
-  .controls { gap: 8px 12px; }
+  .controls { gap: 8px; }
   .segmented span { padding-inline: 9px; }
   .length input[type=number] { width: 48px; }
-  .newness { gap: 6px; } .newness p { width: 66px; } .newness input { width: 78px; }
+  .newness { gap: 6px; } .newness p { width: 66px; } .newness input { width: 66px; }
   .sized > span { display: none; }
   .sleeve-offer { bottom: 8px; } .sleeve-offer .icon { display: none; } .sleeve-offer .button { padding-inline: 10px; }
   .studio .name { font-size: 26px; }

@@ -16,7 +16,7 @@ An outside review (OpenAI Codex) read commit `2dc91c8` and listed 23 findings. E
 | Fixed | 15 of 23 |
 | Wrong findings | 0. Number 10 was no missing notification, as it might have been, only an unused name |
 | Kept on purpose | 8: one small duplicate (14) and seven long functions (17 to 23), where 19 and 23 were changed in part |
-| Further faults found here | 13, all fixed |
+| Further faults found here | 14, all fixed |
 | Blocked | Nothing |
 | Ready? | The code is ready to merge. Before a release, a few things need a real account: see section 10 |
 
@@ -80,6 +80,7 @@ Numbers 9 and 16 are the same piece of code, and so are 12 and 23. They are coun
 | Low | `worker.js` | An error without a text was not answered | The page would wait for ever | Always answered | Read |
 | Low | `make.js` | No message for a draft | A draft that could not be saved said nothing | Says so | Read |
 | Low | `app.css` | The heading row of *Your listening* has one button more with lookups off | In the smallest window the page was up to 17 pixels too wide and could be pushed sideways | Less space between the parts | App check: fails on the old styles, passes now |
+| Low | `app.css` | The choices on *Make* were up to 3 pixels too wide for the smallest window | They took a second line, and one song less was in view. Found by GitHub's test | Smaller gaps and a shorter slider there | App check: fails on the old styles, passes now |
 | Low | `app.css`, `send-spotify.js` | Left over | Two style rules and one signal nobody used | Removed | Search |
 
 Found in the own new code while checking, and fixed before the final run: moving 1.x data over would have dropped a playlist someone had already begun. It is now kept, as with an import.
@@ -139,7 +140,9 @@ Speed, 200,000 plays, best of five, two runs each:
 
 **Looked at, in the running app with a made-up listener:** Home, *Make*, the start field, the search window, *Your listening*, Settings with its new rows, the question before deleting, the messages when something fails, the first screen after a deletion and the YouTube dialog. Each in dark, in light, and in a window of 760 by 560 with less motion, using the keyboard for the lists. No errors on the page. The one fault seen, *Your listening* being too wide, is fixed. The dialogs for importing and for Spotify were covered by app checks and not looked at again. A screen reader was not tried.
 
-**After the full runs** two style lines and three checks changed. The 190 unit tests and the app checks they touch were run again and passed, and the program was built and tested again from the final code. The other results still hold, because nothing they cover changed.
+**On GitHub**, where the tests run on Node 22 and a smaller screen, three faults showed that this computer hid. Two were in the checks: a timer that Node 22 does not wait for, and a limit of about 4 seconds for a step in which the app itself waits 4.5. The third was the row on *Make* in section 3. All 433 unit tests pass there at `610215c`, and 63 of 70 app checks. After the fixes all 77 app checks were run again here and pass. Their run on GitHub comes with the next upload.
+
+**After the first full runs** two style lines and three checks changed. The 190 unit tests and the app checks they touch were run again and passed, and the program was built and tested again from the final code. The other results still hold, because nothing they cover changed.
 
 ## 7. What still works as before
 

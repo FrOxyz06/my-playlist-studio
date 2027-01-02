@@ -551,7 +551,7 @@ app.whenReady().then(async () => {
     // An earlier try stopped halfway. The playlist it made is finished, and that is said.
     await run(async () => { const { state } = await import('/src/ui/state.js'); state.playlists.find((p) => p.id === state.openId).sent = { spotify: { print: '["tester","Old name",false,[]]', id: 'half', complete: false } }; });
     await click('Close'); await click('Send to Spotify'); await until(() => /stopped halfway/.test(document.querySelector('dialog')?.innerText || ''), 'offers to finish');
-    await click('Finish saving'); await until(() => /earlier try/.test(document.querySelector('dialog')?.innerText || ''), 'where it went'); assert.equal(spotify.playlists.length, 0); assert.ok(spotify.items.half.length);
+    await click('Finish saving'); await within(160, () => /earlier try/.test(document.querySelector('dialog')?.innerText || ''), 'where it went'); /* the app itself waits 4.5 seconds before it looks again */ assert.equal(spotify.playlists.length, 0); assert.ok(spotify.items.half.length);
     await click('Done'); await run(async () => { const { state } = await import('/src/ui/state.js'); state.playlists.find((p) => p.id === state.openId).sent = {}; }); await click('Send to Spotify');
     const wanted = await titles(); await click('Save to Spotify'); await until(() => /is on Spotify/.test(document.querySelector('.sent')?.innerText || ''), 'saved');
     assert.deepEqual(spotify.playlists, [kept]); assert.equal(spotify.items.made1.length, wanted.length); await click('Done');
@@ -817,7 +817,8 @@ app.whenReady().then(async () => {
     const size = window.getContentSize(), whole = () => run(() => [...document.querySelectorAll('.track')].filter((r) => r.getBoundingClientRect().bottom <= innerHeight).length);
     try {
       for (const [w, h, least] of [[1280, 860, 6], [760, 560, 4]]) {
-        window.setContentSize(w, h); await run(() => { document.getElementById('main').scrollTop = 0; }); await sleep(250); assert.ok(await whole() >= least, `${await whole()} songs at ${w}x${h}`);
+        // The page gets exactly this size: a window can be some pixels wider inside than asked for, which hid a row that did not fit.
+        window.setContentSize(w, h); await page.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await run(() => { document.getElementById('main').scrollTop = 0; }); await sleep(250); assert.ok(await whole() >= least, `${await whole()} songs at ${w}x${h}`);
         const parts = (top) => run(async (t) => {
           const main = document.getElementById('main'); main.scrollTop = t; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           const box = (q) => document.querySelector(q).getBoundingClientRect(), edge = main.getBoundingClientRect().top, cover = box('.sleeve'), name = document.querySelector('.strip-name');
@@ -828,7 +829,7 @@ app.whenReady().then(async () => {
         const small = await parts(400); assert.equal(small.cover, 44); assert.equal(small.name, 1);
         await run(() => { document.activeElement.blur(); document.querySelector('.name').focus(); }); await sleep(80); assert.equal(await run(() => document.getElementById('main').scrollTop), 0, 'the name comes back when it is reached with the keyboard');
       }
-    } finally { window.setContentSize(...size); await sleep(150); }
+    } finally { await page.debugger.sendCommand('Emulation.clearDeviceMetricsOverride'); window.setContentSize(...size); await sleep(150); }
   });
   await check('several songs can be chosen with Ctrl, Shift or the keyboard, then moved, locked and removed as one step', async () => {
     const pick = (i, keys = {}) => run((n, o) => document.querySelectorAll('.track b a')[n].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...o })), i, keys);
